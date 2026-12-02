@@ -8,6 +8,7 @@
 #include "../authoring/project.h"
 #include "../lighting/study.h"
 extern "C" void ps_hub_native_close();
+extern "C" void ps_hub_wall_maintain();
 extern "C" void bsl_host_authoring_pause(bool);
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -58,7 +59,7 @@ bool test_injecting=false;
 bool frame_open=false;
 bool ready=false,visible=false,scene_level=false,editing=false,was_editing=false,blocked=false,keyboard=false,handled=false;
 bool drawer=true,user_hidden=false,log_open=false,details=false,help=false,modal=false,focus=true,release_block=false,wait_release=false;
-bool save_and_resume=false,save_and_reload=false;
+bool save_and_resume=false,save_and_reload=false,save_and_menu=false;
 int last_severity=0;
 bool game_ui_capture=false;
 bool final_capture=false;
@@ -149,13 +150,14 @@ bool command_button(const char* label,const char* command,double value=0,bool en
  if(pressed)submit(command,value);ImGui::EndDisabled();if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("%s",label);ImGui::PopID();return pressed;
 }
 void tool_button(const char* label,int value){
- if(state.tool==value)ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
+ bool highlighted=value==0||(value==1&&state.tool==0&&state.terrain&&!state.selection&&tab==1&&!ps_hub_wall_open())||(state.tool==value&&tab!=2&&!ps_hub_wall_open())||(state.tool==0&&state.selection&&((value==4&&strstr(state.name,"Decoration /"))||(value==2&&!strstr(state.name,"Decoration /")&&strcmp(state.name,"BSL Event Anchor"))||(value==3&&!strcmp(state.name,"BSL Event Anchor")))); if(highlighted)ImGui::PushStyleColor(ImGuiCol_Button,value==0?ImVec4(.28f,.58f,.78f,1.f):ImVec4(.18f,.72f,.68f,1.f));
  ImGui::BeginDisabled(value==1&&!state.terrain);
- if(ps::ui::icon_button(label)){ps_hub_wall_detach();submit("tool",value);tool=value;if(!user_hidden){drawer=true;tab=value==0?1:0;}if(value==1)palette_kind=2;else if(value==4)palette_kind=1;else palette_kind=0;}
+ if(ps::ui::icon_button(label)){ps_hub_wall_detach();submit("tool",value);tool=value;tab=value==0?1:0;if(!user_hidden)drawer=true;if(value==1)palette_kind=2;else if(value==4)palette_kind=1;else palette_kind=0;}
  ImGui::EndDisabled();if(value==1&&!state.terrain&&ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("This level has no cell terrain attachment. Configure one through level properties.");
- if(state.tool==value)ImGui::PopStyleColor();
+ if(highlighted)ImGui::PopStyleColor();
 }
 void want_depart(const char* target){
+ if(!strcmp(target,"mainmenu")&&ps_hub_has_drafts()){note("navigation","Save or resolve database, wall and background drafts before returning to the main menu.",1);return;}
  if(state.terrain_dirty||state.placements_dirty){intent=target;modal=true;}
  else submit(target);
 }
@@ -172,6 +174,7 @@ void menu(){
   ImGui::Separator();
   menu_item("Save all level edits","Ctrl+S","save",0,!state.readonly);
   if(ImGui::MenuItem("Reload level...","Ctrl+R"))want_depart("reload");
+  if(ImGui::MenuItem("Return to main menu..."))want_depart("mainmenu");
   ImGui::Separator();menu_item("Database...","F10","database");ImGui::EndMenu();
  }
  if(ImGui::BeginMenu("Edit")){
@@ -181,8 +184,8 @@ void menu(){
  }
  if(ImGui::BeginMenu("Level")){
   menu_item("Level properties",nullptr,"level");
-  if(ImGui::MenuItem("Wall Tool..."))ps_hub_wall_toggle();
-  if(ImGui::MenuItem("Background layers")){drawer=true;user_hidden=false;tab=2;}
+  if(ImGui::MenuItem("Wall Tool...")){ps_hub_wall_toggle();if(ps_hub_wall_open()){drawer=true;user_hidden=false;tab=1;}}
+  if(ImGui::MenuItem("Background layers")){ps_hub_wall_detach();drawer=true;user_hidden=false;tab=2;}
   menu_item("Go to spawn","Home","home");menu_item("Next teleporter","Page Up","door",1);menu_item("Previous teleporter","Page Down","door",-1);
   ImGui::EndMenu();
  }
@@ -246,17 +249,18 @@ void toolbar(){
  ImGui::SetNextWindowPos(ImVec2(0,top));ImGui::SetNextWindowSize(ImVec2(width,0));
  ImGui::Begin("##toolbar",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings);
  if(width>1100*scale){
-  tool_button("Select / Inspect",0);ImGui::SameLine();tool_button("Terrain",1);ImGui::SameLine();tool_button("Objects",2);
+  tool_button("Pick",0);ImGui::SameLine();tool_button("Terrain",1);ImGui::SameLine();tool_button("Objects",2);
   ImGui::SameLine();tool_button("Events",3);ImGui::SameLine();tool_button("Decoration",4);
  }else{
-  const char* names[]={"Select / Inspect","Terrain","Objects","Events","Decoration"};
+  const char* names[]={"Pick","Terrain","Objects","Events","Decoration"};
   ImGui::SetNextItemWidth(std::min(width-20,480*scale));
   if(ImGui::BeginCombo("##active_tool",names[state.tool])){
    for(int i=0;i<5;i++){ImGui::BeginDisabled(i==1&&!state.terrain);if(ImGui::Selectable(names[i],state.tool==i))submit("tool",i);ImGui::EndDisabled();}
    ImGui::EndCombo();
   }else{int at=state.tool;if(ps::ui::wheel_selection(at,5)&&(at!=1||state.terrain))submit("tool",at);}
  }
- if(width>1100*scale)ImGui::SameLine();if(ps::ui::icon_button(ps_hub_wall_open()?"Walls (active)":"Walls"))ps_hub_wall_toggle();
+ if(width>1100*scale)ImGui::SameLine();bool walls_active=ps_hub_wall_open();if(walls_active)ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.18f,.72f,.68f,1.f));if(ps::ui::icon_button("Walls")){ps_hub_wall_toggle();if(ps_hub_wall_open()){drawer=true;user_hidden=false;tab=1;}}if(walls_active)ImGui::PopStyleColor();
+ ImGui::SameLine();bool backgrounds_active=tab==2;if(backgrounds_active)ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.18f,.72f,.68f,1.f));bool backgrounds_clicked=ps::ui::icon_button("Backgrounds");if(backgrounds_active)ImGui::PopStyleColor();if(backgrounds_clicked){ps_hub_wall_detach();drawer=true;user_hidden=false;tab=2;}
  if(state.tool==1){
   int action=state.paint_action;const char* actions[]={"Paint","Erase","Line"};ImGui::SetNextItemWidth(std::min(130*scale,width*.3f));if(ps::ui::combo("##action",&action,actions,3))submit("terrain.action",action);
   ImGui::SameLine();int grid=state.grid;ImGui::SetNextItemWidth(std::min(130*scale,width*.3f));
@@ -265,7 +269,7 @@ void toolbar(){
   ImGui::SameLine();ImGui::SetNextItemWidth(std::min(150*scale,width*.32f));int mode=state.mode;const char* modes[]={"Linear","Over","Under"};if(ps::ui::combo("##smoothing",&mode,modes,3))submit("terrain.mode_set",mode);
   if(width>1200*scale){ImGui::SameLine();command_button("New shape","terrain.new_shape");}
  }
- if(width>1100*scale)ImGui::TextDisabled("Tool: %s",state.tool==0?"Select / Inspect":state.tool==1?"Terrain (Shift + two clicks: line)":state.tool==2?"Objects":state.tool==3?"Events":"Decoration");
+ if(width>1100*scale)ImGui::TextDisabled("Tool: %s",state.tool==0?"Pick":state.tool==1?"Terrain (Shift + two clicks: line)":state.tool==2?"Objects":state.tool==3?"Events":"Decoration");
  if(state.ready_kind>=0&&state.ready_index>=0)ImGui::TextWrapped("Ready: %s",bsl_shell_palette_name(state.ready_kind,state.ready_index));
  float total=ImGui::GetWindowPos().y+ImGui::GetWindowHeight();regions.push_back({0,0,width,total});top=total;
  ImGui::End();
@@ -396,10 +400,7 @@ void right_drawer(float dt){
  ImGui::SetNextWindowPos(ImVec2(x,top));ImGui::SetNextWindowSize(ImVec2(panel_width,h));
  ImGui::Begin("Inspector",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
  actual_drawer_width=ImGui::GetWindowSize().x;regions.push_back({x,top,actual_drawer_width,h});
- const char* tabs[]={"Palette","Properties","Backgrounds"};
- if(ImGui::GetContentRegionAvail().x<ImGui::CalcTextSize("Palette Properties Backgrounds").x+70*scale){ImGui::SetNextItemWidth(-1);if(ImGui::BeginCombo("##tab",tabs[std::clamp(tab,0,2)])){for(int i=0;i<3;i++)if(ImGui::Selectable(tabs[i],tab==i))tab=i;ImGui::EndCombo();}else ps::ui::wheel_selection(tab,3);}
- else {for(int i=0;i<3;++i){if(i)ImGui::SameLine();if(ps::ui::icon_button(tabs[i]))tab=i;}}
- ImGui::Separator();if(tab==0)palette();else if(tab==2)ps_hub_background_frame();else {auto identity=std::to_string(state.selection)+":"+std::to_string(state.selected_shape);ImGui::PushID(identity.c_str());properties();ImGui::PopID();}
+ if(tab==2)ps_hub_background_frame();else if(ps_hub_wall_open())ps_hub_wall_frame();else if(tab==0&&state.tool!=0)palette();else {auto identity=std::to_string(state.selection)+":"+std::to_string(state.selected_shape);ImGui::PushID(identity.c_str());properties();ImGui::PopID();}
  ImGui::End();
 }
 void status_bar(){
@@ -437,7 +438,7 @@ void dialogs(){
  }
 
  if(help){ImGui::SetNextWindowSize(ImVec2(std::min(width,700*scale),0),ImGuiCond_Appearing);ImGui::Begin("Editor controls",&help);
-  ImGui::TextWrapped("Choose Select / Inspect, Terrain or Objects from the tool row. Select mode never paints. Palette searches placeable runtime objects; Properties edits supported fields.");
+  ImGui::TextWrapped("Choose Pick, Terrain or Objects from the tool row. Select mode never paints. Palette searches placeable runtime objects; Properties edits supported fields.");
   ImGui::TextWrapped("Level > Background layers edits or attaches a composition in this drawer. Database > Backgrounds / Background Layers creates records from an owner level or a PNG below images/background. Legacy .bg paths remain valid. Arrange layers: click/drag, release to commit one undo step; Esc/right click cancels. Eye/solo/lock are editor-only. Reset runtime layer clears overrides at the next update. Ctrl+Z/Y undo/redo; Ctrl+S saves the composition. Preview drafts applies shared background/template drafts; Save records separately. Undo/recovery can make a preview stale. Terrain: cyan outlines mark every region of the selected shape. Drag to paint; right drag erases; Shift + two clicks draws a line. Esc or right click cancels its first point. Middle click samples the active tool; middle drag pans. Ctrl + wheel zooms this editor view (20%%-1000%%); View resets zoom. G changes the grid/brush.");
   ImGui::TextWrapped("F10: Database. Levels/Sequences/Items/Effects/Dialogue/Switches/Variables/Events/Fields use shared records. Terrain, Lights, Lighting and Shader Profiles add rendering contracts; static terrain lighting, normal maps and contour bevels are supported. Level > Level properties opens this scene. Sequences > Test saved sequence uses disposable progress; Stop returns to source.");
   ImGui::TextWrapped("File > New/Open project uses a permanent chosen folder. Save project copy preserves a laboratory as a new project. Recent projects reopens it. Existing level/database save controls write into that source; tests stay disposable.");
@@ -452,8 +453,8 @@ void dialogs(){
  if(modal){ImGui::OpenPopup("Unsaved level edits");modal=false;}
  if(ImGui::BeginPopupModal("Unsaved level edits",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
   ImGui::TextUnformatted("Terrain and/or placements contain unsaved changes.");
-  if(ps::ui::icon_button("Save and continue")){submit("save");save_and_reload=intent=="reload";save_and_resume=intent=="resume";ImGui::CloseCurrentPopup();}
-  ImGui::SameLine();if(ps::ui::icon_button("Discard and reload")){submit("reload");ImGui::CloseCurrentPopup();}
+  if(ps::ui::icon_button("Save and continue")){submit("save");save_and_reload=intent=="reload";save_and_resume=intent=="resume";save_and_menu=intent=="mainmenu";ImGui::CloseCurrentPopup();}
+  ImGui::SameLine();if(ps::ui::icon_button("Discard and continue")){submit(intent.c_str(),intent=="mainmenu"?1:0);ImGui::CloseCurrentPopup();}
   ImGui::SameLine();if(ps::ui::icon_button("Cancel"))ImGui::CloseCurrentPopup();ImGui::EndPopup();
  }
 }
@@ -545,8 +546,8 @@ extern "C" void bsl_shell_tick(bool is_level){
  }
  if(!io.WantTextInput&&ps::ui::pressed("database")){ps_hub_toggle();handled=true;}
  status_bar();if(editing&&!ps_hub_open())right_drawer(std::min(.1f,io.DeltaTime));if(!ps_hub_open())dialogs();
- if(icon_legend_open){ps::ui::icon_legend(&icon_legend_open);++icon_legend_draws;}ps_hub_frame();ps_hub_wall_frame();ps_project_ui();ps_lighting_study_frame(editing);bsl_host_authoring_pause(ps_hub_open()||ps_lighting_study_visible());if(ps_project_ui_open()){view_middle=view_dragging=palette_active=palette_released=false;}
- bool wall_handled=false;bool wall_capture=ps_hub_wall_view(editing&&!ps_hub_open()&&!ps_project_ui_open()&&!help&&!details&&!icon_legend_open&&view_canvas(io.MousePos.x,io.MousePos.y)&&!io.WantCaptureMouse&&owner[1]!=1&&!ImGui::IsAnyItemActive(),focus,view_middle||io.MouseWheel!=0,&wall_handled);handled|=wall_handled;
+ if(icon_legend_open){ps::ui::icon_legend(&icon_legend_open);++icon_legend_draws;}ps_hub_frame();ps_project_ui();ps_lighting_study_frame(editing);bsl_host_authoring_pause(ps_hub_open()||ps_lighting_study_visible());if(ps_project_ui_open()){view_middle=view_dragging=palette_active=palette_released=false;}
+ bool wall_handled=false;bool wall_capture=ps_hub_wall_view(editing&&!ps_hub_open()&&!ps_project_ui_open()&&!help&&!details&&!icon_legend_open&&view_canvas(io.MousePos.x,io.MousePos.y)&&!io.WantCaptureMouse&&owner[1]!=1&&!ImGui::IsAnyItemActive(),focus,view_middle||io.MouseWheel!=0,&wall_handled);handled|=wall_handled;if(editing&&!ps_hub_open())ps_hub_wall_maintain();
  bool background_handled=false;bool background_capture=ps_hub_background_view(editing&&!ps_hub_wall_open()&&!ps_hub_open()&&!ps_project_ui_open()&&tab==2&&drawer&&!help&&!details&&!icon_legend_open&&!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId),view_canvas(io.MousePos.x,io.MousePos.y)&&!io.WantCaptureMouse&&owner[1]!=1&&!ImGui::IsAnyItemActive(),focus,view_middle||io.MouseWheel!=0,&background_handled);handled|=background_handled;
  view_keys=editing&&!ps_hub_open()&&focus&&!io.WantTextInput&&!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId)&&!help&&!details&&!icon_legend_open&&!ImGui::IsAnyItemActive();
  if(editing&&!ps_hub_open()&&!wall_capture&&!io.WantTextInput&&!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId)){
@@ -571,7 +572,7 @@ extern "C" void bsl_shell_tick(bool is_level){
  if(!io.WantTextInput&&ImGui::IsKeyPressed(ImGuiKey_Escape,false)&&(help||details||icon_legend_open)){help=details=icon_legend_open=false;handled=true;wait_release=true;}
  if(!io.WantTextInput&&!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId)&&ps::ui::pressed("log")){log_open=!log_open;handled=true;}
  if(editing&&!ps_hub_open()&&!wall_capture)palette_drag();
- if(editing&&!ps_hub_open()&&view_canvas(mouse.x,mouse.y)&&!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId)&&!palette_active&&
+ if(editing&&!ps_hub_open()&&view_canvas(mouse.x,mouse.y)&&!io.WantCaptureMouse&&!ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)&&!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId)&&!palette_active&&
     (ImGui::IsMouseClicked(ImGuiMouseButton_Left)||ImGui::IsMouseClicked(ImGuiMouseButton_Middle))){
   ImGui::ClearActiveID();ImGui::SetWindowFocus(nullptr);keyboard=false;
  }
@@ -581,7 +582,7 @@ extern "C" void bsl_shell_tick(bool is_level){
  game_ui_capture=(keyboard&&((!ps_ui_enabled()&&!ps_ui_menu_active())||io.WantTextInput||ImGui::IsAnyItemActive()))||handled||ui||release_block||wait_release||!focus;
  release_block=false;
  if(save_and_lab){if(!state.terrain_dirty&&!state.placements_dirty){submit(("lab."+lab_intent).c_str());save_and_lab=false;}else if(commands.empty()){save_and_lab=false;note("save","Lab was not started: some edits could not be saved.",2);}}
- if(save_and_resume||save_and_reload){if(!state.terrain_dirty&&!state.placements_dirty){submit(save_and_reload?"reload":"resume");save_and_resume=save_and_reload=false;}else if(commands.empty()){save_and_resume=save_and_reload=false;note("save","Save incomplete; remaining edits are retained.",2);}}
+ if(save_and_resume||save_and_reload||save_and_menu){if(!state.terrain_dirty&&!state.placements_dirty&&!ps_hub_has_drafts()){submit(save_and_menu?"mainmenu":save_and_reload?"reload":"resume");save_and_resume=save_and_reload=save_and_menu=false;}else if(commands.empty()){save_and_resume=save_and_reload=save_and_menu=false;note("save","Save incomplete; remaining edits are retained.",2);}}
  test_tick();
 }
 extern "C" void bsl_shell_render(){
@@ -597,6 +598,11 @@ namespace {
 void test_pointer(int type,float x,float y,int button=0){
  test_injecting=true;ALLEGRO_EVENT event{};event.type=type;event.mouse.display=al_get_current_display();event.mouse.x=(int)x;event.mouse.y=(int)y;event.mouse.button=button;bsl_shell_event(&event);test_injecting=false;
 }
+} // namespace
+extern "C" void bsl_shell_wall_focus(){drawer=true;user_hidden=false;tab=1;}
+extern "C" void bsl_shell_wall_test_show(){if(!ps_lab_automatic())return;ps_hub_wall_toggle();drawer=true;user_hidden=false;tab=1;}
+extern "C" void bsl_shell_wall_test_pointer(int type,float x,float y){if(!ps_lab_automatic())return;test_pointer(type==0?ALLEGRO_EVENT_MOUSE_AXES:type==1?ALLEGRO_EVENT_MOUSE_BUTTON_DOWN:ALLEGRO_EVENT_MOUSE_BUTTON_UP,x,y,type?1:0);}
+namespace {
 void test_view_capture(const char* report,const char* suffix){
  auto* shot=video_take_snapshot();if(!shot)throw std::runtime_error("View capture failed");
  auto* previous=al_get_new_file_interface();al_set_standard_file_interface();
@@ -618,7 +624,7 @@ void test_tick(){
   auto check=[&](bool value,const char* why){if(!value)throw std::runtime_error(why);checks++;};
   if(step==0&&frames>15){bsl_cell_editor_open();step++;}
   else if(step==1&&editing&&frames>30){
-   check(state.tool==0,"F12 entry is not Select / Inspect");
+   check(state.tool==0,"F12 entry is not Pick");
    check(ImGui::GetIO().Fonts!=nullptr,"font atlas missing");
    check(bsl_shell_palette_count(0)>0,"entity palette empty");
    for(auto* name:{"BOR Bar","BOR Bar Curve","BOR Bar Peak","BOR Bar Straight","BOR Ladder","BOR Moving Ledge","BOR Pole","BSL Alternate Michio","BSL Arcade Michio","BSL Event Anchor","BSL Permanent Checkpoint","BSL Pickup","BSL Progress Gate","BSL Sequence Exit","BSL Teleporter","BSL Temporary Checkpoint"}){auto missing=std::string("Missing custom editor icon: ")+name;check(sprite_animation_exists(name,0),missing.c_str());auto* frame=animation_image(sprite_get_animation(name,0),0);check(image_width(frame)==32&&image_height(frame)==32,"Custom marker is not a32px square");}
@@ -738,4 +744,4 @@ extern "C" int ps_editor_bevel_ui_check(int phase){
  return -1;
 }
 
-extern "C" void bsl_shell_background_open(){drawer=true;user_hidden=false;tab=2;progress=1;}
+extern "C" void bsl_shell_background_open(){ps_hub_wall_detach();drawer=true;user_hidden=false;tab=2;progress=1;}

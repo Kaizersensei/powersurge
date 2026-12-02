@@ -12,6 +12,9 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <vector>
+#include <limits>
+#include <stdexcept>
 #include <string>
 namespace {
 constexpr unsigned voice_limit=32;
@@ -19,7 +22,7 @@ constexpr unsigned master_slot=FILTERS_PER_STREAM-1;
 constexpr size_t encoded_limit=16*1024*1024;
 constexpr uint64_t decoded_limit=64*1024*1024;
 BslCachedVoiceProbe counters{};
-uint64_t next_voice=1;
+uint64_t next_voice=1,next_music=1;
 // SoLoud buffers are planar with an explicit stride. Bounded stack conversion preserves stereo.
 template<class Processor> void planar(Processor& processor,float* data,unsigned frames,unsigned stride,unsigned channels){
  if(channels!=2)return;
@@ -63,17 +66,26 @@ struct Sample {
  double duration(){return stream?stream->getLength():wave.getLength();}
  unsigned frames(){return stream?stream->mSampleCount:wave.mSampleCount;}
 };
+// A native SoLoud group changes all member pause states under one mixer mutex.
+// Timing is carried by each output bus delay; no callback-side scheduler is added.
+struct MusicCue {
+ SoLoud::Soloud& engine;SoLoud::handle group=0;uint64_t owner=0,clock_base=0;bool paused=false,gated=true;
+ std::vector<uint64_t> voices;
+ explicit MusicCue(SoLoud::Soloud& core):engine(core){}
+ ~MusicCue(){if(group)engine.destroyVoiceGroup(group);}
+};
 struct Voice {
- SoLoud::Soloud& engine;std::shared_ptr<Sample> sample;SpatialFilter filter;SoLoud::Bus bus;
+ SoLoud::Soloud& engine;std::shared_ptr<Sample> sample;std::shared_ptr<MusicCue> cue;SpatialFilter filter;SoLoud::Bus bus;
  SoLoud::handle source=0,output=0,group=0;uint64_t owner=0;double gain=0,rate=1,balance=0,cutoff=20000;bool requested=false,looping=false;unsigned scope=0;bool monitored=true;
  Voice(SoLoud::Soloud& core,std::shared_ptr<Sample> data,unsigned frequency):engine(core),sample(std::move(data)),filter(frequency){}
  ~Voice(){if(source)engine.stop(source);if(output)engine.stop(output);if(group)engine.destroyVoiceGroup(group);if(scope==BSL_AUDIO_OWNED){counters.released++;counters.active--;}}
 };
 struct Context {
- SoLoud::Soloud engine;MasterFilter master;BslAudioAssets assets{};bool offline=false,paused=false;unsigned rate=44100,bank=BSL_AUDIO_BANK_A,monitor_mask=15;double sound_gain=1,music_gain=1,sound_cutoff=20000,music_cutoff=20000;bool suspended=false;
+ SoLoud::Soloud engine;MasterFilter master;BslAudioAssets assets{};bool offline=false,paused=false;unsigned rate=44100,bank=BSL_AUDIO_BANK_A,monitor_mask=15;double sound_gain=1,music_gain=1,sound_cutoff=20000,music_cutoff=20000;bool suspended=false,editor_music=false;
  std::map<std::string,std::shared_ptr<Sample>> samples;
  std::map<uint64_t,std::unique_ptr<Voice>> voices;
- ~Context(){voices.clear();samples.clear();engine.setGlobalFilter(master_slot,nullptr);engine.deinit();}
+ std::map<uint64_t,std::shared_ptr<MusicCue>> music;
+ ~Context(){voices.clear();music.clear();samples.clear();engine.setGlobalFilter(master_slot,nullptr);engine.deinit();}
 };
 std::unique_ptr<Context> context;
 bool valid_path(const char* path){return path&&(!std::strncmp(path,"samples/",8)||!std::strncmp(path,"musics/",7))&&std::strlen(path)<1024&&!std::strstr(path,"..")&&!std::strchr(path,'\\')&&!std::strchr(path,':');}
@@ -86,7 +98,7 @@ void apply(Voice& voice){
  const double cutoff=std::min(voice.cutoff,music?context->music_cutoff:context->sound_cutoff);
  core.setVolume(voice.source,float(std::max(1.0,voice.gain)));
  core.setFilterParameter(voice.output,0,1,float(std::min(1.0,voice.gain)*category));core.setFilterParameter(voice.output,0,2,float(voice.balance));core.setFilterParameter(voice.output,0,3,float(cutoff));
- const bool held=context->suspended||(voice.scope==BSL_AUDIO_OWNED?context->paused:voice.scope!=BSL_AUDIO_MUSIC&&voice.scope!=bsl_soloud_current_bank());
+ const bool held=context->suspended||(music&&context->editor_music)||(voice.cue&&(voice.cue->paused||voice.cue->gated))||(voice.scope==BSL_AUDIO_OWNED?context->paused:voice.scope!=BSL_AUDIO_MUSIC&&voice.scope!=bsl_soloud_current_bank());
  core.setPause(voice.group,!voice.requested||held);
 }
 bool preload_source(const char* path,bool streaming);
@@ -142,15 +154,91 @@ extern "C" bool bsl_soloud_control(uint64_t id,double gain,double rate,double ba
  auto p=context->voices.find(id);if(p==context->voices.end())return false;auto& voice=*p->second;if(!context->engine.isValidVoiceHandle(voice.source))return false;
  voice.gain=gain;voice.rate=rate;voice.balance=balance;voice.requested=playing;if(context->engine.setRelativePlaySpeed(voice.source,float(rate))!=SoLoud::SO_NO_ERROR)return false;apply(voice);return true;
 }
+extern "C" uint64_t bsl_soloud_music_layers(uint64_t owner,const BslMusicLayer* layers,unsigned count,uint64_t* ids){return bsl_soloud_music_layers_at(owner,layers,count,ids,0,false);}
+extern "C" uint64_t bsl_soloud_music_layers_at(uint64_t owner,const BslMusicLayer* layers,unsigned count,uint64_t* ids,double elapsed,bool paused){
+ if(count>8)return 0;
+ if(ids)for(unsigned i=0;i<count;i++)ids[i]=0;
+ if(!context||!owner||!layers||!count||count>8||!std::isfinite(elapsed)||elapsed<0||elapsed>1e9||context->music.size()>=16||context->voices.size()+count>120)return 0;
+ for(unsigned i=0;i<count;i++){
+  const auto& layer=layers[i];
+  if(!valid_path(layer.path)||!std::isfinite(layer.offset_seconds)||layer.offset_seconds<0||layer.offset_seconds>3600||!std::isfinite(layer.gain)||layer.gain<0||layer.gain>4||!context->samples.count(source_key(layer.path,true)))return 0;
+ }
+ std::shared_ptr<MusicCue> cue;uint64_t identity=0,prepared_ids[8]{};
+ try {
+  cue=std::make_shared<MusicCue>(context->engine);cue->owner=owner;cue->paused=paused;cue->clock_base=uint64_t(std::llround(elapsed*context->rate));cue->voices.reserve(count);
+  cue->group=context->engine.createVoiceGroup();if(!cue->group)return 0;
+  for(unsigned i=0;i<count;i++){
+   const double age=elapsed-layers[i].offset_seconds;
+   const double duration=context->samples.at(source_key(layers[i].path,true))->duration();
+   if(!layers[i].looping&&age>=duration)continue;
+   auto id=create(layers[i].path,owner,layers[i].looping,true,BSL_AUDIO_MUSIC,true);
+   if(!id)throw std::runtime_error("Music layer voice allocation failed");
+   cue->voices.push_back(id);prepared_ids[i]=id;auto& voice=*context->voices.at(id);voice.cue=cue;voice.gain=layers[i].gain;voice.requested=true;
+   if(context->engine.addVoiceToGroup(cue->group,voice.source)!=SoLoud::SO_NO_ERROR||context->engine.addVoiceToGroup(cue->group,voice.output)!=SoLoud::SO_NO_ERROR)throw std::runtime_error("Music cue group allocation failed");
+   if(age>0&&context->engine.seek(voice.source,layers[i].looping?std::fmod(age,duration):age)!=SoLoud::SO_NO_ERROR)throw std::runtime_error("Music layer seek failed");
+   auto delay=static_cast<unsigned>(std::llround(std::max(0.,-age)*context->rate));
+   context->engine.setDelaySamples(voice.output,delay);apply(voice);
+  }
+  if(cue->voices.empty())return 0;
+  identity=next_music++;context->music.emplace(identity,cue);cue->gated=false;
+  context->engine.setPause(cue->group,paused||context->suspended||context->editor_music);
+  if(ids)for(unsigned i=0;i<count;i++)ids[i]=prepared_ids[i];
+  return identity;
+ }catch(...){
+  if(cue){for(auto id:cue->voices)context->voices.erase(id);}
+  if(identity)context->music.erase(identity);
+  return 0;
+ }
+}
+extern "C" bool bsl_soloud_music_pause(uint64_t id,bool paused){
+ if(!context)return false;
+ auto cue=context->music.find(id);if(cue==context->music.end())return false;
+ cue->second->paused=paused;context->engine.setPause(cue->second->group,paused||context->suspended||context->editor_music);return true;
+}
+extern "C" bool bsl_soloud_music_probe(uint64_t id,BslMusicCueProbe* out){
+ if(!out)return false;
+ *out={};if(!context)return false;auto found=context->music.find(id);if(found==context->music.end())return false;
+ const auto& cue=*found->second;out->present=true;out->paused=cue.paused||context->suspended||context->editor_music;out->requested_pause=cue.paused;out->elapsed_frames=cue.clock_base;
+ for(auto voice:cue.voices){auto v=context->voices.find(voice);if(v==context->voices.end())continue;
+  if(context->engine.isValidVoiceHandle(v->second->output)){out->layers++;out->elapsed_frames=std::max(out->elapsed_frames,cue.clock_base+static_cast<uint64_t>(std::llround(std::max(0.,context->engine.getStreamTime(v->second->output))*context->rate)));}
+ }
+ return true;
+}
+extern "C" void bsl_soloud_music_stop(uint64_t id){
+ if(!context)return;
+ auto found=context->music.find(id);if(found==context->music.end())return;
+ auto cue=found->second;context->engine.setPause(cue->group,true);
+ for(auto voice:cue->voices)context->voices.erase(voice);
+ context->music.erase(found);
+}
 extern "C" bool bsl_soloud_repeat_from(uint64_t id,double seconds){if(!context||!std::isfinite(seconds)||seconds<0)return false;auto p=context->voices.find(id);if(p==context->voices.end()||seconds>=p->second->sample->duration())return false;context->engine.setLoopPoint(p->second->source,seconds);return true;}
 extern "C" unsigned bsl_soloud_current_bank(){return !context?0:context->paused?unsigned(BSL_AUDIO_BANK_B):context->bank;}
 extern "C" void bsl_soloud_active_bank(unsigned bank){if(!context||(bank!=BSL_AUDIO_BANK_A&&bank!=BSL_AUDIO_BANK_B))return;context->bank=bank;for(auto& p:context->voices)apply(*p.second);}
 extern "C" void bsl_soloud_mix(double master,double sound,double music,bool muted){if(!context||!std::isfinite(master)||!std::isfinite(sound)||!std::isfinite(music))return;context->master.gain.store(muted?0:float(std::clamp(master,0.0,1.0)),std::memory_order_relaxed);context->sound_gain=std::clamp(sound,0.0,1.0);context->music_gain=std::clamp(music,0.0,1.0);for(auto& p:context->voices)apply(*p.second);}
 extern "C" void bsl_soloud_muffle(double sound,double music){if(!context||!std::isfinite(sound)||!std::isfinite(music))return;context->sound_cutoff=std::clamp(sound,350.0,20000.0);context->music_cutoff=std::clamp(music,350.0,20000.0);for(auto& p:context->voices)apply(*p.second);}
-extern "C" void bsl_soloud_suspend(bool suspended){if(!context)return;context->suspended=suspended;for(auto& p:context->voices)apply(*p.second);}
+extern "C" void bsl_soloud_suspend(bool suspended){
+ if(!context)return;
+ // Gate cue members together before changing requested/global state, then publish
+ // the final state with one native group operation. Callback cannot split a cue.
+ for(auto& entry:context->music){entry.second->gated=true;context->engine.setPause(entry.second->group,true);}
+ context->suspended=suspended;for(auto& p:context->voices)apply(*p.second);
+ for(auto& entry:context->music){entry.second->gated=false;context->engine.setPause(entry.second->group,suspended||entry.second->paused||context->editor_music);}
+}
+// Editor hold is independent of requested pause, mute and monitor settings. Signed: Mech.
+extern "C" void bsl_soloud_music_editor_pause(bool paused){
+ if(!context||context->editor_music==paused)return;
+ for(auto& entry:context->music){entry.second->gated=true;context->engine.setPause(entry.second->group,true);}
+ context->editor_music=paused;
+ for(auto& entry:context->voices)if(entry.second->scope==BSL_AUDIO_MUSIC)apply(*entry.second);
+ for(auto& entry:context->music){entry.second->gated=false;context->engine.setPause(entry.second->group,paused||context->suspended||entry.second->paused);}
+}
 extern "C" bool bsl_soloud_monitor(unsigned mask){if(!context||mask>15)return false;context->monitor_mask=mask;for(auto& p:context->voices)apply(*p.second);return true;}
 extern "C" unsigned bsl_soloud_monitor_mask(){return context?context->monitor_mask:0;}
-extern "C" void bsl_soloud_collect(){if(!context)return;for(auto p=context->voices.begin();p!=context->voices.end();)if(p->second->scope!=BSL_AUDIO_OWNED&&!context->engine.isValidVoiceHandle(p->second->source))p=context->voices.erase(p);else ++p;}
+extern "C" void bsl_soloud_collect(){
+ if(!context)return;
+ for(auto p=context->voices.begin();p!=context->voices.end();)if(p->second->scope!=BSL_AUDIO_OWNED&&!context->engine.isValidVoiceHandle(p->second->source))p=context->voices.erase(p);else ++p;
+ for(auto cue=context->music.begin();cue!=context->music.end();){bool live=false;for(auto id:cue->second->voices)if(context->voices.count(id)){live=true;break;}if(!live)cue=context->music.erase(cue);else ++cue;}
+}
 extern "C" bool bsl_soloud_info(BslSoloudInfo* out){if(!out)return false;*out={};if(!context)return false;*out={context->rate,context->engine.getBackendBufferSize(),unsigned(context->samples.size()),unsigned(context->voices.size()),resident_bytes(),context->offline,context->engine.getBackendString()};return true;}
 extern "C" bool bsl_soloud_levels(BslAudioLevels* out){if(!out)return false;*out={};if(!context)return false;auto& m=context->master.levels;*out={m.rms[0].load(std::memory_order_relaxed),m.rms[1].load(std::memory_order_relaxed),m.peak[0].load(std::memory_order_relaxed),m.peak[1].load(std::memory_order_relaxed),m.frames.load(std::memory_order_relaxed)};return true;}
 extern "C" bool bsl_soloud_source_info(const char* path,bool streaming,BslAudioSourceInfo* out){if(!out)return false;*out={};if(!context||!valid_path(path))return false;auto p=context->samples.find(source_key(path,streaming));if(p==context->samples.end())return false;*out={p->second->source().mChannels,unsigned(p->second->source().mBaseSamplerate),p->second->duration()};return true;}

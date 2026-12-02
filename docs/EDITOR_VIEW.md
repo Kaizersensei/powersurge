@@ -87,3 +87,13 @@ Signed: President.
 UI helper icons: shared editor/database buttons and mapped sections, ladder/bar/pole/event palette rows, status information/errors and dialogue confirmation/cancel retain text labels. The original RGBA sheet is sampled nearest at32px or smaller even under interface scaling. ui/helper-icons.json contains zero-based cells and editable mappings; missing icons fall back to text. Help > UI icon legend displays meanings and one-based artist grid positions. UI_ICON_PLACEMENTS.csv lists current placements, future candidates and suggested empty cells for missing artwork. Help > Reload UI icons refreshes the atlas/catalog at the next frame boundary; source art and world sprites remain unchanged. Signed: President.
 
 Wall Tool: **Level > Wall Tool** / toolbar **Walls** opens the dedicated rectangle/9patch window. Optional collision is OFF by default. Inspector includes nine-cell slicing, openings, Z and16-level brightness; see WALL_TOOL.md. Middle click samples walls while this tool is active; middle drag pans. Esc/right-click cancels the active gesture first. Signed: President.
+
+Deferred until the next major UI redesign (not yet specified): allow Select / Inspect to deselect any level element by clicking an empty level area; add a dedicated deselect button at the far right of the toolbar and a menu command. Signed: President.
+
+## Editor surface responsibilities (2026-12-02)
+
+- Pick is the neutral selection and inspection shortcut. Its toolbar button remains light blue. A light turquoise element button identifies the selection category or active editing surface.
+- The toolbar switches between level-element workflows, including backgrounds; the right inspector shows the selected workflow's palette or selected instance, rather than exposing redundant palette/navigation tabs.
+- Placement tools own placement. Pick must not place content; selection should route the inspector to the actual selected element. Preserve authored drafts and avoid confusing stale selections across owners.
+- Navigation out of a level must check unsaved terrain, placements and shared authoring drafts; a failed save, missing destination or cancelled transition keeps the editor and draft available.
+- Keep shortcuts and quick tips in sync with the controls. Visual consistency and clear mode feedback are requirements for the future editor overhaul. Signed: President.

@@ -26,8 +26,13 @@ void ps_hub_wall_thumbs_collect(void);
 void ps_hub_wall_detach(void);
 bool ps_hub_wall_open(void);
 bool ps_hub_wall_sample(float x,float y);
+bool ps_hub_wall_pick_world(float x,float y);
 bool ps_hub_wall_view(bool canvas,bool focus,bool navigation,bool* handled);
 int ps_hub_wall_check(int phase,char* error,unsigned capacity);
+bool ps_hub_wall_test_add_point(float* x,float* y);
+bool ps_hub_wall_test_handle_point(float* x,float* y);
+void bsl_shell_wall_test_pointer(int type,float x,float y);
+void bsl_shell_wall_test_show(void);
 void ps_hub_background_frame(void);
 void ps_hub_background_tick(void);
 /* Returns pointer capture; hotkeys_handled prevents editor commands leaking through. */

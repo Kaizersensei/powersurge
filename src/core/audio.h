@@ -34,6 +34,8 @@ void audio_init();
 void audio_update();
 void audio_release();
 void audio_preload();
+/* Editor-only music hold; restores prior playback state when released. Signed: Mech. */
+void audio_editor_music_pause(bool paused);
 
 /* audio settings */
 bool audio_is_muted();

@@ -196,3 +196,10 @@ quests/wall-tool.qst
 database/records/level-wall-tool.json
 database/records/sequence-wall-tool.json
 walls/2025-04-21_16-33-15_1188_01_10.png
+
+# Creator-supplied startup journey cue. Signed: President.
+musics/journey_intro.ogg
+musics/journey_loop.ogg
+
+# Managed application-home sequence. Signed: President.
+quests/editor-home.qst

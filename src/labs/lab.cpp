@@ -241,7 +241,7 @@ void configure_run(const Profile& profile,std::string entry){
   for(auto service:services)env((std::string("BSL_")+service).c_str(),"1");
   if(run.project)env("BSL_PROGRESS_BOOT","0"); // Authored source entry wins over gameplay resume.
   env("BSL_COLLIDER_DEBUG","0");
-  run.id=profile.id;run.frontend=profile.frontend&&entry.empty();run.automatic=profile.automatic;run.active=true;run.preferences=(local/"user/editor-ui.ini").u8string();run.started=std::chrono::steady_clock::now();++generation;
+  run.id=profile.id;run.frontend=profile.frontend;run.automatic=profile.automatic;run.active=true;run.preferences=(local/"user/editor-ui.ini").u8string();run.started=std::chrono::steady_clock::now();++generation;
   if(identity=="ui-pilot"||identity=="ui-pilot-check"||identity=="database-check"||identity=="database-check-play")env("PS_UI_PILOT","1");
   if(identity=="ui-pilot-check")fs::remove(run.folder/"content/editor-ui.ini");
   if(identity=="environment-check"||identity=="background-check")env("BSL_ENVIRONMENT_TEST","1");
@@ -339,9 +339,12 @@ extern "C" void ps_lab_tick(){
  if(run.id=="walls-check"){
   static unsigned long long epoch=0;static int phase=0,checks=0,next_frame=30;static bool was_embedded=false,keep=false;
   if(epoch!=generation){epoch=generation;phase=checks=0;next_frame=30;was_embedded=run.embedded;keep=run.keep;}
-  if(run.frames>=next_frame&&!bsl_host_boot_busy()){
+  if(phase==2&&(run.frames==next_frame-8||run.frames==next_frame-6||run.frames==next_frame-4)){float x=0,y=0;if(!ps_hub_wall_test_add_point(&x,&y)){run.code=1;run.error="Wall Add rectangle control not visible for pointer proof";run.completed=true;}else bsl_shell_wall_test_pointer(run.frames==next_frame-8?0:run.frames==next_frame-6?1:2,x,y);}
+  if(phase==3&&(run.frames==next_frame-22||run.frames==next_frame-20||run.frames==next_frame-18||run.frames==next_frame-16)){auto size=video_get_window_size();float x=size.x*.45f,y=size.y*.44f;if(run.frames>=next_frame-18){x+=120;y+=80;}bsl_shell_wall_test_pointer(run.frames==next_frame-22||run.frames==next_frame-18?0:run.frames==next_frame-20?1:2,x,y);}
+  if(phase==3&&(run.frames==next_frame-10||run.frames==next_frame-8||run.frames==next_frame-6||run.frames==next_frame-4)){static float x=0,y=0;if(run.frames==next_frame-10&&!ps_hub_wall_test_handle_point(&x,&y)){run.code=1;run.error="Wall resize handle unavailable";run.completed=true;}else{float dx=run.frames>=next_frame-6?64:0;bsl_shell_wall_test_pointer(run.frames==next_frame-10||run.frames==next_frame-6?0:run.frames==next_frame-8?1:2,x+dx,y);}}
+  if(run.frames>=next_frame&&!bsl_host_boot_busy()&&!run.completed){
    char reason[1024]="";int result=ps_hub_wall_check(phase,reason,sizeof reason);std::printf("Wall phase %d: %d; %s\n",phase,result,reason);std::fflush(stdout);
-   if(result<0){run.code=1;run.error=reason;run.completed=true;}else{checks=result;if(phase==2)ps::ui::native_capture((run.folder/"wall-inspector.png").u8string().c_str());if(phase==4)run.completed=true;++phase;next_frame=run.frames+(phase==4?40:12);}
+   if(result<0){run.code=1;run.error=reason;run.completed=true;}else{checks=result;if(phase==2)ps::ui::native_capture((run.folder/"wall-inspector.png").u8string().c_str());if(phase==4)run.completed=true;++phase;next_frame=run.frames+(phase==4?40:phase==3?26:12);}
   }
   if(std::chrono::steady_clock::now()-run.started>std::chrono::seconds(75)){run.code=1;run.error="Wall proof deadline exceeded";run.completed=true;}
   if(run.completed){run.result=ps::authoring::Json{{"passed",run.code==0&&phase==5},{"checks",checks},{"optional_collision",true},{"nine_cells",true},{"shared_document",true},{"actual_level_restart",phase>=5}}.dump();if(!keep){run.keep=false;fs::remove(run.folder/".keep");}if(!was_embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Wall slicing / collision / save journey passed",run.code?2:0);}return;
@@ -431,6 +434,11 @@ int finish_current(){
 }
 extern "C" int ps_lab_finish(){int code=finish_current();return editor_entry_finish(project_check_finish(owned_finish(code)));}
 extern "C" unsigned long long ps_lab_generation(){return generation;}
+extern "C" bool ps_lab_home(bool discard_level_edits){
+ if(!pending_lab.empty()||owned_busy()||project_pending()||project_resume||(ps_lab_automatic()&&!editor_entry_check)){bsl_shell_note("navigation","Stop the owned test or pending project transition before returning to the main menu.",1);return false;}
+ BslShellState state{};bsl_shell_snapshot(&state);if(((state.terrain_dirty||state.placements_dirty)&&!discard_level_edits)||ps_hub_has_drafts()){bsl_shell_note("navigation","Save or resolve all level and database drafts before returning to the main menu.",1);return false;}
+ try{auto seed=ps::project::plain(run.exe.parent_path()/"labs/content");if(!fs::is_regular_file(seed/"lab-content.marker")||!fs::is_regular_file(seed/"quests/editor-home.qst")||!fs::is_regular_file(seed/"levels/presentation/mainmenu.lev")||!fs::is_regular_file(seed/"levels/presentation/title.lev"))throw std::runtime_error("Application menu resources are missing; project remains open");pending_seed=seed;pending_entry="quests/editor-home.qst";pending_lab="frontend";ps_hub_suspend_for_transition();engine_restart(nullptr);return true;}catch(const std::exception& e){pending_seed.clear();pending_entry.clear();pending_lab.clear();bsl_shell_note("navigation",e.what(),2);return false;}
+}
 extern "C" bool ps_lab_spawn(const char* id){
  if(!id||!pending_lab.empty()||owned_busy()||project_pending()){bsl_shell_note("test","Stop the owned test before selecting another laboratory.",1);return false;}
  if(std::none_of(std::begin(profiles),std::end(profiles),[&](auto& p){return !p.frontend&&std::string(p.id)==id;}))return false;
@@ -585,10 +593,10 @@ void editor_entry_check_tick(){
   check(run.project->json["entry_level"]=="level:editor-base"&&fs::is_regular_file(target/"content/terrain/editor-base.json"),"Starter entry or base terrain is missing");
   if(editor_entry_phase==1){
    editor_entry_manifest=read(target/"powersurge.project.json");editor_entry_identity=run.project->json["id"].get<std::string>();editor_entry_source=read(target/"content/levels/editor-base.lev")+"\n// Atlas owned proof: existing Starter must survive menu re-entry.\n";ps::authoring::atomic_file(target/"content/levels/editor-base.lev",editor_entry_source);
-   check(!fs::exists(target/".powersurge/progress.bsp"),"Starter imported another run's saved progress");check(ps_lab_spawn("editor-entry-check"),"Cannot return to the menu for Starter reopen proof");editor_entry_phase=2;return;
+   check(!fs::exists(target/".powersurge/progress.bsp"),"Starter imported another run's saved progress");check(ps_lab_home(false),"Managed return to application menu refused");editor_entry_phase=2;return;
   }
   check(editor_entry_phase==3,"Unexpected Editor proof phase");check(read(target/"powersurge.project.json")==editor_entry_manifest&&run.project->json["id"]==editor_entry_identity&&read(target/"content/levels/editor-base.lev")==editor_entry_source,"Existing Starter was overwritten or migrated");
-  check(ps_hub_native_owned_edit(2),"Cannot prepare a shared dirty draft");auto forbidden=(editor_entry_check_root/"must-not-create").u8string();PsProjectRequest request{1,PS_PROJECT_NEW,generation,forbidden.c_str(),"Must not create"};PsProjectReply reply{};check(ps_project_request(&request,&reply)==PS_TEST_DIRTY&&!fs::exists(fs::u8path(forbidden)),"Dirty source was replaced or a project created before refusal");check(ps_hub_native_owned_edit(3),"Dirty-source proof did not restore its draft");
+  check(ps_hub_native_owned_edit(2),"Cannot prepare a shared dirty draft");check(!ps_lab_home(false),"Home accepted unsaved shared drafts");auto forbidden=(editor_entry_check_root/"must-not-create").u8string();PsProjectRequest request{1,PS_PROJECT_NEW,generation,forbidden.c_str(),"Must not create"};PsProjectReply reply{};check(ps_project_request(&request,&reply)==PS_TEST_DIRTY&&!fs::exists(fs::u8path(forbidden)),"Dirty source was replaced or a project created before refusal");check(ps_hub_native_owned_edit(3),"Dirty-source proof did not restore its draft");
   auto reports=run.exe.parent_path()/"lab-reports";fs::create_directories(reports);run.result=ps::authoring::Json{{"passed",true},{"checks",editor_entry_checks},{"menu_action",true},{"persistent_source",true},{"existing_starter_preserved",true},{"database_closed",true},{"source_template_version",ps::authoring::parse(read(target/"content/database/records/level-editor-base.json"))["source_template"]["version"]}}.dump();ps::authoring::atomic_file(reports/"editor-entry-result.json",run.result+'\n');ps::ui::native_capture((reports/"editor-entry.png").u8string().c_str());run.completed=true;run.code=0;editor_entry_check=false;std::printf("Main menu Editor entry: %d checks passed\n",editor_entry_checks);engine_quit();
  }catch(const std::exception& e){run.error=e.what();run.code=1;run.completed=true;editor_entry_check=false;std::fprintf(stderr,"Main menu Editor entry failed: %s\n",e.what());engine_quit();}
 }

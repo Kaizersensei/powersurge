@@ -159,6 +159,9 @@ object "BSL C2 Title" is "setup", "entity", "detached", "awake", "private"
     age=0;
     arrived=-1;
     spin=0;
+    settleAge=-1;
+    settleStart=0;
+    settleTarget=0;
     speed=cfg["shuriken_rotation_speed"];
     gate=true;
     state "main"
@@ -177,7 +180,18 @@ object "BSL C2 Title" is "setup", "entity", "detached", "awake", "private"
                 speed=0;
             }
         }
-        spin+=speed*Time.delta; shuriken.angle=spin;
+        if(speed>0) spin+=speed*Time.delta;
+        else {
+            if(settleAge<0) {
+                settleAge=0; settleStart=spin;
+                settleTarget=cfg["shuriken_rest_angle"]+360*Math.ceil((spin-cfg["shuriken_rest_angle"])/360);
+            }
+            settleAge+=Time.delta;
+            t=Math.min(1,settleAge/cfg["shuriken_settle_seconds"]);
+            spin=settleStart+(settleTarget-settleStart)*(1-Math.pow(1-t,3));
+            if(t>=1) spin=cfg["shuriken_rest_angle"];
+        }
+        shuriken.angle=spin;
         prompt.visible=wordmark.alpha>=1;
         if(gate && !input.held()) gate=false;
         if(!gate && input.accept()) { Level.next=cfg["menu_sequence_index"]; Level.loadNext(); state="out"; }

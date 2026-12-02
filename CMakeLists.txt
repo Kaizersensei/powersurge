@@ -378,7 +378,7 @@ target_sources(${GAME_UNIXNAME} PRIVATE src/physics_lab/world.cpp src/physics_la
 
 # Native laboratories; ordinary source ownership, no staging scripts. Signed: President.
 target_include_directories(${GAME_UNIXNAME} PRIVATE bsl/third_party/json/include)
-target_sources(${GAME_UNIXNAME} PRIVATE src/authoring/documents.cpp src/authoring/hub.cpp src/authoring/document_check.cpp src/authoring/project_ui.cpp src/authoring/render_check.cpp)
+target_sources(${GAME_UNIXNAME} PRIVATE src/walls/patch_presets.cpp src/authoring/documents.cpp src/authoring/hub.cpp src/authoring/document_check.cpp src/authoring/project_ui.cpp src/authoring/render_check.cpp)
 
 target_sources(${GAME_UNIXNAME} PRIVATE src/environment/projection.cpp src/environment/check.cpp src/environment/sky_frame.cpp src/environment/sky.cpp src/environment/sky_check.cpp src/environment/background_runtime.cpp src/environment/background_check.cpp src/environment/background_preflight.cpp)
 
@@ -396,13 +396,13 @@ add_custom_target(powersurge_portable
 # Public promotion is explicit and hash-bound to a passing native scenario. Signed: President.
 add_custom_target(powersurge_candidate
  COMMAND "${CMAKE_COMMAND}" "-DPS_EXE=$<TARGET_FILE:${GAME_UNIXNAME}>"
- "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../private/public-candidate-v5"
+ "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../private/public-candidate-v10"
  "-DPS_DLLDIR=${PS_COMPILER_BIN}" "-DPS_OBJDUMP=${CMAKE_OBJDUMP}" "-DPS_STRIP=${CMAKE_STRIP}"
  -P "${CMAKE_SOURCE_DIR}/cmake/Portable.cmake"
  DEPENDS ${GAME_UNIXNAME} VERBATIM)
 add_custom_target(powersurge_public
  COMMAND "${CMAKE_COMMAND}" "-DPS_SOURCE=${CMAKE_SOURCE_DIR}"
- "-DPS_INPUT=${CMAKE_BINARY_DIR}/../private/public-candidate-v5" "-DPS_PUBLIC_ROOT=${CMAKE_BINARY_DIR}/../public"
+ "-DPS_INPUT=${CMAKE_BINARY_DIR}/../private/public-candidate-v10" "-DPS_PUBLIC_ROOT=${CMAKE_BINARY_DIR}/../public"
  -P "${CMAKE_SOURCE_DIR}/cmake/Public.cmake"
  DEPENDS powersurge_candidate VERBATIM)
 

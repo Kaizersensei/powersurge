@@ -29,6 +29,7 @@ struct Slot {uint64_t voice=0;};
 Slot pool[32];
 std::map<uint64_t,bsl_audio_loop_t*> loops;
 music_t* current=nullptr;
+uint64_t journey_cue=0;double journey_elapsed=0;bool journey_paused=false;
 float master=1,percentage=.5f;bool muted=false;
 unsigned bank=BSL_AUDIO_BANK_A,loaded=0;uint64_t serial=1,last_legacy=0,legacy_starts=0,stream_starts=0;
 mufflerprofile_t profile=MUFFLER_MEDIUM;int muffle_flags=0;
@@ -48,6 +49,17 @@ const unsigned char* read_asset(void*,const char* path,size_t* size){
 void release_asset(void*,const unsigned char* bytes){delete[] bytes;}
 void mix(){const double alpha=2*(percentage-.5);bsl_soloud_mix(master,1-std::max(0.0,alpha),1+std::min(0.0,alpha),muted);}
 void muffler(){const double cutoff=profile==MUFFLER_LOW?6000:profile==MUFFLER_MEDIUM?2500:profile==MUFFLER_HIGH?1200:20000;bsl_soloud_muffle(muffle_flags&MUFFLE_SOUNDS?cutoff:20000,muffle_flags&MUFFLE_MUSICS?cutoff:20000);}
+void start_journey(){
+ // One application audio-session cue, independent of the legacy scene-music slot.
+ // Historical/external projects missing either clip keep their normal soundtrack.
+ const char* intro="musics/journey_intro.ogg";const char* loop="musics/journey_loop.ogg";
+ if(!asset_exists(intro)||!asset_exists(loop))return;
+ if(!bsl_soloud_stream_preload(intro)||!bsl_soloud_stream_preload(loop)){logfile_message("Journey music preload refused; existing music retained");return;}
+ const BslMusicLayer layers[]={{intro,0,1,false},{loop,16,1,true}};
+ journey_cue=bsl_soloud_music_layers_at(UINT64_C(0x4a4f55524e455900),layers,2,nullptr,journey_elapsed,journey_paused);
+ if(journey_cue)logfile_message("Journey music: %s at %.6f elapsed seconds; loop anchored at16s",journey_elapsed>0?"resume":"start",journey_elapsed);
+ else logfile_message("Journey music cue refused; existing music retained");
+}
 void halt_resume(const ALLEGRO_EVENT* event,void*){bsl_soloud_suspend(event->type==ALLEGRO_EVENT_DISPLAY_HALT_DRAWING);}
 int preload(const char* path,void*){sound_load(path);return 0;}
 void write_voice(std::ostream& out,uint64_t id){const auto p=view(id);out<<"{\"id\":"<<id<<",\"present\":"<<p.present<<",\"playing\":"<<p.playing<<",\"position\":"<<p.position<<",\"gain\":"<<p.gain<<",\"rate\":"<<p.rate<<"}";}
@@ -62,9 +74,12 @@ extern "C" void audio_init(){
  if(!bsl_soloud_init({nullptr,read_asset,release_asset},44100,false,compiled_limiter_ceiling(),compiled_limiter_release()))fatal_error("Can't start selected SoLoud/miniaudio audio output");
  bank=BSL_AUDIO_BANK_A;master=1;percentage=.5f;muted=false;loaded=0;legacy_starts=stream_starts=0;last_legacy=0;profile=MUFFLER_MEDIUM;muffle_flags=0;for(auto& slot:pool)slot.voice=0;mix();muffler();
  engine_add_event_listener(ALLEGRO_EVENT_DISPLAY_HALT_DRAWING,nullptr,halt_resume);engine_add_event_listener(ALLEGRO_EVENT_DISPLAY_RESUME_DRAWING,nullptr,halt_resume);
+ journey_cue=0;
 }
-extern "C" void audio_release(){engine_remove_event_listener(ALLEGRO_EVENT_DISPLAY_RESUME_DRAWING,nullptr,halt_resume);engine_remove_event_listener(ALLEGRO_EVENT_DISPLAY_HALT_DRAWING,nullptr,halt_resume);music_stop();for(auto& entry:loops)delete entry.second;loops.clear();bsl_soloud_shutdown();logfile_message("audio_release(): selected output closed");}
+extern "C" void bsl_audio_startup_music(){if(!journey_cue)start_journey();}
+extern "C" void audio_release(){if(journey_cue){BslMusicCueProbe cue{};BslSoloudInfo info{};if(bsl_soloud_music_probe(journey_cue,&cue)&&bsl_soloud_info(&info)&&info.sample_rate){journey_elapsed=double(cue.elapsed_frames)/info.sample_rate;journey_paused=cue.requested_pause;}bsl_soloud_music_stop(journey_cue);journey_cue=0;}engine_remove_event_listener(ALLEGRO_EVENT_DISPLAY_RESUME_DRAWING,nullptr,halt_resume);engine_remove_event_listener(ALLEGRO_EVENT_DISPLAY_HALT_DRAWING,nullptr,halt_resume);music_stop();for(auto& entry:loops)delete entry.second;loops.clear();bsl_soloud_shutdown();logfile_message("audio_release(): selected output closed");}
 extern "C" void audio_update(){bsl_soloud_collect();for(auto& slot:pool)if(slot.voice&&!view(slot.voice).present)slot.voice=0;if(current&&!current->paused&&!view(current->voice).present)current=nullptr;trace();}
+extern "C" void audio_editor_music_pause(bool paused){bsl_soloud_music_editor_pause(paused);}
 extern "C" void audio_preload(){asset_foreach_file("samples/",".wav",preload,nullptr,true);}
 extern "C" bool audio_is_muted(){return muted;}
 extern "C" void audio_set_muted(bool value){muted=value;mix();}

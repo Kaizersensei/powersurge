@@ -44,6 +44,7 @@ bool bsl_shell_native_fixture(int phase);
 void bsl_shell_level_begin(void);
 void bsl_shell_level_end(void);
 void bsl_shell_enter(void);
+void bsl_shell_wall_focus(void);
 int bsl_shell_palette_count(int kind);
 const char* bsl_shell_palette_name(int kind,int index);
 void* bsl_shell_palette_image(int kind,int index);

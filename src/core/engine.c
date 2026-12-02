@@ -172,6 +172,11 @@ void engine_init(const commandline_t* cmd)
     if(engine_must_quit())
         return;
     push_initial_scene(cmd);
+    /* All synchronous startup loading is complete; resume the process cue once. Signed: Mech. */
+    if(!engine_must_quit()) {
+        extern void bsl_audio_startup_music(void);
+        bsl_audio_startup_music();
+    }
 
     /* initialize in immersive mode */
     video_set_immersive(true);

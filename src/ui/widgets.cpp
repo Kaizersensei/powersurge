@@ -37,7 +37,7 @@ const Command commands[]={
  {"log","Diagnostic log",ImGuiKey_F8,"F8","Toggle the bottom diagnostic log."},
  {"delete","Delete selection",ImGuiKey_Delete,"Delete","Delete only the current tool's target category."},
  {"events","Event palette",ImGuiMod_Ctrl|ImGuiKey_1,"Ctrl+1","Common helper objects and event anchors."},
- {"inspect","Select / Inspect",ImGuiMod_Ctrl|ImGuiKey_2,"Ctrl+2","Select and drag placed entities; inspect supported overrides."},
+ {"inspect","Pick",ImGuiMod_Ctrl|ImGuiKey_2,"Ctrl+2","Select placed entities, walls, decoration and terrain; inspect supported properties."},
  {"palette","Object palette",ImGuiKey_Insert,"Insert","Choose an entry, or drag it to the canvas."},
  {"home","Go to spawn",ImGuiKey_Home,"Home","Move the editor camera to the spawn."},
  {"door.next","Next teleporter",ImGuiKey_PageUp,"Page Up","Focus the next registered door."},

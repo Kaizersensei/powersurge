@@ -166,6 +166,7 @@ bool bsl_shell_level_update(void){
   else if(!strcmp(command,"save")){shell_save_all();ps_lab_mark_saved();}
   else if(!strncmp(command,"lab.",4)){editor_disable();if(!ps_lab_spawn(command+4))bsl_shell_note("lab","Cannot switch to the requested laboratory.",2);return true;}
   else if(!strcmp(command,"resume")){editor_disable();}
+  else if(!strcmp(command,"mainmenu")){ps_lab_home(value!=0);return true;}
   else if(!strcmp(command,"reload")){char path[PATH_MAXLEN];str_cpy(path,file,sizeof path);editor_disable();if(!editor_is_enabled()){scenestack_pop();scripting_reload();scenestack_push(storyboard_get_scene(SCENE_LEVEL),path);}return true;}
   else if(!strcmp(command,"home")){editor_camera=spawn_point;}
   else if(!strcmp(command,"door"))bsl_door_navigate(value>=0?1:-1);
@@ -186,7 +187,7 @@ bool bsl_shell_level_update(void){
   editor_cursor_update();
   if(editorcmd_is_triggered(editor_cmd,"put-item"))shell_brick=0;
   bsl_inspect_update();
-  if(editorcmd_is_triggered(editor_cmd,"put-item")&&!bsl_inspect_id){shell_pick_brick();if(!shell_brick)bsl_shell_terrain_pick(editor_cursor.world_position.x,editor_cursor.world_position.y);}
+  if(editorcmd_is_triggered(editor_cmd,"put-item")){if(bsl_inspect_id){ps_hub_wall_detach();}else{if(ps_hub_wall_pick_world(editor_cursor.world_position.x,editor_cursor.world_position.y)){shell_brick=0;bsl_inspect_drag_cancel();bsl_shell_wall_focus();}else{ps_hub_wall_detach();shell_pick_brick();if(!shell_brick)bsl_shell_terrain_pick(editor_cursor.world_position.x,editor_cursor.world_position.y);}}}
   return true;
  }
  return false;

@@ -1622,8 +1622,8 @@ void level_update()
     /* update the brick manager */
     brickmanager_update(brick_manager);
 
-    /* music */
-    update_music();
+    /* Do not restart a music voice held by the editor. Signed: Mech. */
+    if(!editor_is_enabled())update_music();
 
     /* level editor */
     if(editor_is_enabled()) {
@@ -3646,6 +3646,7 @@ void editor_init()
 void editor_release()
 {
     logfile_message("editor_release()");
+    if(editor_enabled)audio_editor_music_pause(false);
 
     /* groups */
     editorgrp_release();
@@ -4298,6 +4299,7 @@ void editor_enable()
     editor_action_init();
     editor_brush_reset();
     editor_enabled = true;
+    audio_editor_music_pause(true);
     bsl_shell_enter();
     editor_zoom=1.0f;
     editor_camera.x = camera_get_position().x;
@@ -4325,6 +4327,7 @@ void editor_disable()
     editor_action_release();
     editor_brush_reset();
     editor_enabled = false;
+    audio_editor_music_pause(false);
 
     /* changing the video mode */
     video_set_mode(editor_previous_videomode);

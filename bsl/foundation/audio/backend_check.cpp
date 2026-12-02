@@ -108,4 +108,43 @@ void solo_stream(Assets& assets){
  bsl_soloud_shutdown();
 }
 
-int main(int argc,char** argv){if(argc<3){std::cerr<<"usage: audio_backend_check --check|--device|--audition content-root\n";return 2;}std::cout<<std::unitbuf;Assets assets{argv[2],0};const std::string mode=argv[1];std::cout<<"result,check,signed\n";if(mode=="--check"){offline(assets);routes(assets);solo_stream(assets);}else if(mode=="--device"||mode=="--audition")device(assets,mode=="--audition");else return 2;std::cerr<<"checks="<<checks<<" failures="<<failures<<"\n";return failures?1:0;}
+// Self-contained public regression: no device, files, ordinary project or progress. Signed: Mech.
+void editor_music(){
+ struct Memory {std::vector<unsigned char> wav;} memory;
+ auto& wav=memory.wav;auto word=[&](unsigned v){wav.push_back(v&255);wav.push_back((v>>8)&255);};auto dword=[&](unsigned v){word(v&65535);word(v>>16);};auto tag=[&](const char* text){wav.insert(wav.end(),text,text+4);};
+ const unsigned rate=44100,frames=rate;
+ tag("RIFF");dword(36+frames*4);tag("WAVE");tag("fmt ");dword(16);word(1);word(2);dword(rate);dword(rate*4);word(4);word(16);tag("data");dword(frames*4);for(unsigned i=0;i<frames;i++){word(1000);word(2000);}
+ BslAudioAssets assets{&memory,[](void* data,const char* path,size_t* size)->const unsigned char*{if(std::strcmp(path,"musics/editor-check.wav")&&std::strcmp(path,"samples/editor-check.wav"))return nullptr;auto& m=*static_cast<Memory*>(data);*size=m.wav.size();return m.wav.data();},[](void*,const unsigned char*){}};
+ check(bsl_soloud_init(assets,rate,true,.95,.12),"editor music hold initializes without external files");
+ check(bsl_soloud_stream_preload("musics/editor-check.wav")&&bsl_soloud_preload("samples/editor-check.wav"),"editor hold fixtures prepare through public APIs");
+ auto music=bsl_soloud_play_scoped("musics/editor-check.wav",8101,true,BSL_AUDIO_MUSIC,true),paused=bsl_soloud_play_scoped("musics/editor-check.wav",8102,true,BSL_AUDIO_MUSIC,true),sound=bsl_voice_create_cached("samples/editor-check.wav",8103,true);
+ bsl_soloud_control(music,.4,1,0,true);bsl_soloud_control(paused,.25,1,0,false);bsl_voice_set(sound,.2,1,0,20000,true,.02);
+ BslMusicLayer layers[]={{"musics/editor-check.wav",0,.3,true},{"musics/editor-check.wav",16,.3,true}};auto active=bsl_soloud_music_layers(8104,layers,2,nullptr),held=bsl_soloud_music_layers(8105,layers,2,nullptr);check(active&&held&&bsl_soloud_music_pause(held,true),"active and explicitly paused layered cues prepare");
+ render(4410);const auto music_position=probe(music).position,paused_position=probe(paused).position;BslMusicCueProbe active_before{},held_before{};bsl_soloud_music_probe(active,&active_before);bsl_soloud_music_probe(held,&held_before);
+ bsl_soloud_monitor(1u<<BSL_AUDIO_OWNED);bsl_soloud_music_editor_pause(true);render(4410);BslMusicCueProbe held_now{};bsl_soloud_music_probe(active,&held_now);
+ check(!probe(music).playing&&probe(music).position==music_position&&probe(paused).position==paused_position,"editor freezes legacy music without overwriting requested state");
+ check(held_now.paused&&held_now.elapsed_frames==active_before.elapsed_frames&&probe(sound).playing,"editor freezes layered cue clock but leaves sound playback available");
+ check(bsl_soloud_monitor_mask()==(1u<<BSL_AUDIO_OWNED),"editor hold preserves existing monitor mask");
+ bsl_soloud_mix(.6,.7,.8,true);bsl_soloud_music_pause(active,false);bsl_soloud_control(music,.35,1,0,true);bsl_soloud_suspend(true);bsl_soloud_suspend(false);auto pcm=render(4410);bsl_soloud_music_probe(active,&held_now);
+ check(peak(pcm)==0&&!probe(music).playing&&held_now.elapsed_frames==active_before.elapsed_frames,"mute mix explicit resume and display resume cannot bypass editor hold");
+ auto created=bsl_soloud_music_layers(8106,layers,2,nullptr);BslMusicCueProbe created_before{};bsl_soloud_music_probe(created,&created_before);render(4410);bsl_soloud_music_probe(created,&held_now);
+ check(created&&created_before.paused&&held_now.elapsed_frames==0,"new cue cannot begin while editor holds music");
+ bsl_soloud_music_editor_pause(false);pcm=render(4410);bsl_soloud_music_probe(active,&held_now);
+ check(probe(music).playing&&probe(music).position!=music_position&&held_now.elapsed_frames>active_before.elapsed_frames,"editor exit resumes same active voices and cue clock");
+ check(!probe(paused).playing&&probe(paused).position==paused_position,"editor exit preserves explicitly paused legacy voice");
+ bsl_soloud_music_probe(held,&held_now);check(held_now.paused&&held_now.elapsed_frames==held_before.elapsed_frames,"editor exit preserves explicitly paused layered cue");
+ check(peak(pcm)==0&&bsl_soloud_monitor_mask()==(1u<<BSL_AUDIO_OWNED),"editor exit preserves mute and monitor instead of restoring stale settings");
+ bsl_soloud_mix(.6,.7,.8,false);bsl_soloud_monitor(15);pcm=render(4410);check(peak(pcm)>.01,"same voices remain audible after explicit unmute and monitor restore");
+ bsl_soloud_music_editor_pause(true);bsl_soloud_music_editor_pause(true);bsl_soloud_suspend(true);bsl_soloud_music_editor_pause(false);const auto stopped=probe(music).position;render(4410);check(!probe(music).playing&&probe(music).position==stopped,"editor release cannot bypass display suspension");bsl_soloud_suspend(false);render(4410);check(probe(music).playing&&probe(music).position!=stopped,"display resume honors released editor hold");
+ bsl_soloud_music_editor_pause(true);bsl_soloud_music_stop(active);bsl_voice_destroy(music);bsl_soloud_music_editor_pause(false);render(4410);check(!probe(music).present&&!bsl_soloud_music_probe(active,&held_now),"removed music is not resurrected by editor exit");
+ bsl_soloud_music_editor_pause(true);bsl_soloud_shutdown();check(bsl_soloud_init(assets,rate,true,.95,.12),"backend restart clears previous editor hold");bsl_soloud_stream_preload("musics/editor-check.wav");auto fresh=bsl_soloud_music_layers(8110,layers,2,nullptr);render(4410);bsl_soloud_music_probe(fresh,&held_now);check(fresh&&!held_now.paused&&held_now.elapsed_frames>0,"new audio session does not inherit stale editor hold");bsl_soloud_shutdown();
+ // Resume original presentation transport across a discarded/recreated output context.
+ check(bsl_soloud_init(assets,rate,true,.95,.12)&&bsl_soloud_stream_preload("musics/editor-check.wav"),"music transport resume prepares fresh output context");
+ BslMusicLayer resume_layers[]={{"musics/editor-check.wav",0,.3,false},{"musics/editor-check.wav",16,.3,true}};uint64_t restored[2]{};
+ auto resumed=bsl_soloud_music_layers_at(8120,resume_layers,2,restored,30,false);bsl_soloud_music_probe(resumed,&held_now);
+ check(resumed&&!restored[0]&&restored[1]&&held_now.layers==1&&held_now.elapsed_frames==uint64_t(30)*rate,"resumed transport skips completed intro and keeps original clock");pcm=render(4410);check(peak(pcm)>.01,"seeked surviving loop is audible without replaying intro");bsl_soloud_music_stop(resumed);
+ resumed=bsl_soloud_music_layers_at(8121,resume_layers,2,restored,7,true);bsl_soloud_music_probe(resumed,&held_now);render(4410);BslMusicCueProbe before_resume{};bsl_soloud_music_probe(resumed,&before_resume);
+ check(resumed&&held_now.requested_pause&&before_resume.elapsed_frames==uint64_t(7)*rate,"transport restoration preserves explicit pause before playback");bsl_soloud_music_pause(resumed,false);pcm=render(9*rate);check(peak(pcm)==0,"pending loop retains nine-second remainder rather than restarting sixteen-second delay");pcm=render(4410);bsl_soloud_music_probe(resumed,&held_now);check(peak(pcm)>.01&&held_now.elapsed_frames>uint64_t(16)*rate,"resumed cue joins loop at original sixteen-second point");
+ bsl_soloud_music_editor_pause(true);bsl_soloud_music_probe(resumed,&held_now);check(held_now.paused&&!held_now.requested_pause,"temporary editor hold is distinct from explicit transport pause");bsl_soloud_shutdown();
+}
+int main(int argc,char** argv){if(argc<3){std::cerr<<"usage: audio_backend_check --check|--device|--audition content-root\n";return 2;}std::cout<<std::unitbuf;Assets assets{argv[2],0};const std::string mode=argv[1];std::cout<<"result,check,signed\n";if(mode=="--check"){offline(assets);routes(assets);solo_stream(assets);editor_music();}else if(mode=="--editor")editor_music();else if(mode=="--device"||mode=="--audition")device(assets,mode=="--audition");else return 2;std::cerr<<"checks="<<checks<<" failures="<<failures<<"\n";return failures?1:0;}

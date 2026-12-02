@@ -27,6 +27,7 @@ void ps_lab_tick(void);
 int ps_lab_finish(void);
 int ps_lab_exit_code(void);
 struct commandline_t;
+bool ps_lab_home(bool discard_level_edits);
 bool ps_lab_spawn(const char* id); /* confirmed same-instance request; retained ABI name */
 bool ps_lab_apply_switch(struct commandline_t* cmd);
 unsigned long long ps_lab_generation(void);

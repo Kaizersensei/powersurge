@@ -27,3 +27,5 @@ Dedicated background library: images/background/study/{far,near,marker}.png copi
 UI helper atlas: images/ui/helper-icons.png is the original creator-supplied32px RGBA sheet, copied byte-for-byte with permission to integrate. The first30 row-major cells follow the creator's supplied meanings; ui/helper-icons.json provides editable semantic mappings. No generated/replacement art or raster rescaling. Signed: President.
 
 Wall Tool: walls/2025-04-21_16-33-15_1188_01_10.png is the creator-supplied64px timber/plaster texture, copied byte-for-byte into runtime/project packs. Existing project asset terms apply. The parametric wall course and native implementation are original project content. Signed: President.
+
+Journey startup music: musics/journey_intro.ogg and musics/journey_loop.ogg are the creator-supplied files copied byte-for-byte; existing project asset terms apply. The loop starts16 seconds after the intro on the shared mixer clock and mixes with its tail. Signed: President.

@@ -1,3 +1,4 @@
+#include "../walls/patch_presets.hpp"
 #include "../walls/runtime.hpp"
 #include "../walls/runtime.h"
 #include "../core/owned_png.h"
@@ -203,15 +204,19 @@ void render_smoke_tick(){
  }catch(const std::exception& e){if(document&&!original.empty())workspace->edit(*document,original);source_view=previous_view;render_smoke_stage=-2;message=e.what();}
 }
 }
+extern "C" bool ps_hub_wall_test_add_point(float* x,float* y){if(!ps_lab_automatic()||!wall_test_add_visible||!x||!y)return false;*x=wall_test_add.x;*y=wall_test_add.y;return true;}
+extern "C" bool ps_hub_wall_test_handle_point(float* x,float* y){if(!ps_lab_automatic()||!x||!y)return false;try{BgEditorView view{};if(!level_background_editor_view(&view))return false;auto layout=ps::walls::decode(wall_layout(parse(wall_document()->source)));if(wall_selected<0||wall_selected>=int(layout.walls.size()))return false;auto& wall=layout.walls[wall_selected];wall_test_resize_before=wall.rect.w;auto point=wall_handle_points(view,wall.rect)[4];*x=point.x;*y=point.y;return true;}catch(...){return false;}}
 extern "C" int ps_hub_wall_check(int phase,char* error,unsigned capacity){return wall_native_check(phase,error,capacity);}
-extern "C" void ps_hub_wall_toggle(){guarded([&]{wall_window=!wall_window;if(wall_window){bsl_shell_submit("tool",0);wall_document();wall_scan();wall_gesture.reset();}});}
+extern "C" void ps_hub_wall_toggle(){guarded([&]{wall_window=!wall_window;if(wall_window){bsl_shell_submit("tool",0);wall_document();wall_scan();wall_gesture.reset();wall_auto_mark();}});}
 extern "C" void ps_hub_wall_frame(){wall_form();}
+extern "C" void ps_hub_wall_maintain(){if(wall_window)guarded(wall_maintain);}
 extern "C" bool ps_hub_wall_open(){return wall_window;}
 extern "C" bool ps_hub_wall_sample(float x,float y){if(!wall_window)return false;guarded([&]{BgEditorView view{};if(!level_background_editor_view(&view))return;auto layout=ps::walls::decode(wall_layout(parse(wall_document()->source)));auto point=wall_world(view,{x,y});for(int i=int(layout.walls.size())-1;i>=0;i--)if(ps::walls::contains(layout.walls[i],int(point.x),int(point.y))){wall_selected=i;wall_texture=layout.walls[i].source;wall_refresh_thumb=true;break;}});return true;}
+extern "C" bool ps_hub_wall_pick_world(float x,float y){bool hit=false;guarded([&]{if(!std::isfinite(x)||!std::isfinite(y)||!world_snapshot().levels.by_scene(level_file()))return;auto d=wall_document();auto decoded=ps::walls::decode(wall_layout(parse(d->source)));int best=-1;for(int i=0;i<int(decoded.walls.size());++i){auto& w=decoded.walls[i];if(!ps::walls::contains(w,int(std::floor(x)),int(std::floor(y))))continue;if(best<0||(w.foreground&&!decoded.walls[best].foreground)||(w.foreground==decoded.walls[best].foreground&&w.z>=decoded.walls[best].z))best=i;}if(best<0)return;BgEditorView view{};if(!level_background_editor_view(&view))return;wall_window=true;wall_operation=0;wall_selected=best;wall_texture=decoded.walls[best].source;wall_scan();wall_refresh_thumb=true;BslShellState state{};bsl_shell_snapshot(&state);auto mouse=ImGui::GetIO().MousePos;wall_gesture=WallGesture{workspace->root().u8string(),d->id,d->source,view,mouse,mouse,0,best,-1,std::max(1,state.grid),wall_snap_enabled,decoded.walls[best].rect};hit=true;});return hit;}
 extern "C" bool ps_hub_wall_view(bool canvas,bool focus,bool navigation,bool* handled){bool hotkeys=false,result=wall_window&&bsl_cell_editor_active();guarded([&]{result=wall_view(canvas,focus,navigation,hotkeys);});if(handled)*handled=hotkeys;return result;}
 extern "C" void ps_hub_wall_tick(){wall_tick();}
 extern "C" void ps_hub_wall_thumbs_collect(){for(auto* bitmap:wall_retired_thumbs)al_destroy_bitmap(bitmap);wall_retired_thumbs.clear();}
-extern "C" void ps_hub_wall_detach(){wall_window=false;wall_gesture.reset();wall_pending.reset();wall_displayed.clear();wall_display_revision=0;wall_retire_thumb();wall_thumb_source.clear();wall_texture.clear();wall_images.clear();wall_refresh_thumb=false;}
+extern "C" void ps_hub_wall_detach(){wall_window=false;wall_gesture.reset();wall_pending.reset();wall_auto=false;wall_displayed.clear();wall_display_revision=0;wall_retire_thumb();wall_thumb_source.clear();wall_texture.clear();wall_images.clear();wall_refresh_thumb=false;}
 extern "C" void ps_hub_background_tick(){
  background_property_tick();
  if(!background_pending)return;auto request=std::move(*background_pending);background_pending.reset();

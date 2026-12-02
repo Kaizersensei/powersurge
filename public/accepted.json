@@ -1,37 +1,27 @@
 {
   "schema": 1,
-  "promotion": "wall-tool-2026-12-02",
+  "promotion": "editor-ux-final-2026-12-02",
   "status": "public-testing-preview",
   "signed": "President",
-  "binary_sha256": "de08fd4ac43c3677d651f00fd3069cd73ea4d64cbbb4d113a4ebbc2bde51d64d",
-  "source_sha256": "9eb1a20fcdd9e482dc3eece74bf43c5584a331613c2ec58968f85c7bd28fbe5d",
-  "content_sha256": "37703c9d747e8228db588f72e35f3cdf556bf8e79ae71eca0813a86e19de0f67",
+  "binary_sha256": "694b0dea46084d6df94cb7ef4fabd237b19f8ff229a9efe5f0e5c1fa9ac48945",
+  "source_sha256": "f62803dfaa99600edcf8fa0a56f942d34c6c3336a79928d97b838e2253b937a5",
+  "content_sha256": "3096ae17af7acea107044c502e96c992afad8ddec63addf93af6a7078ab927e9",
   "verification": [
     {
       "scenario": "walls-check",
       "passed": true,
-      "assertions": 78
+      "assertions": 117
     },
     {
       "scenario": "editor-contract",
       "passed": true,
       "assertions": 108
-    },
-    {
-      "scenario": "terrain-journey",
-      "passed": true,
-      "assertions": 32
-    },
-    {
-      "scenario": "editor-entry-check",
-      "passed": true,
-      "assertions": 25
     }
   ],
   "review": {
-    "by": "Atlas, Mech and Reviewer-Rendering",
+    "by": "Atlas, Mech, Reviewer-Rendering and President",
     "verdict": "PASS",
-    "scope": "Shared level source/index/precommit fences and empty-form recovery; adaptive terrain buckets and optional collision lifecycle; UI image lifetime and render lanes. President native checks and archive audit."
+    "scope": "Wall selection and editor surface routing, managed project ownership, music continuity and title settling."
   },
   "limitations": [
     "Saved test-only content is retained separately after replacement confirmation and never merged automatically. Native marker checks demonstrate detection, while the progress case checks storage identity and an absent/unchanged source file rather than every existing save format.",
@@ -113,6 +103,69 @@
     "Walls are embedded in level properties, with shared undo/recovery and atomic saves. Preview is root/scene/revision/draft/file/index-fenced, stages resources/collision fully and rechecks source just before commit. Failed preview preserves the old cache. Invalid saved wall layout visibly refuses startup. Saved wall geometry is spatial content re-read at level restart; RPG definition snapshots remain unchanged.",
     "Adaptive per-map bucket width retains all combined distant collision providers within the existing bounded bucket count; ordinary maps retain64px buckets. Large/disjoint spans trade query selectivity for coverage; this is not a sustained performance claim.",
     "Main menu Starter templatev2 adds an empty optional wall collection. Existing Starter projects and authored content are not migrated or replaced. Wall Tool course/check are native in-app laboratory entries with disposable content/progress; raw evidence and orchestration remain private.",
+    "Collision/image/quad budgets and source PNG bounds are validated. Thumbnails retired during refresh/detach survive until draw submission or frame discard. Numeric invalid drafts remain editable; malformed source uses shared Source data/Undo. Physical-device usability still needs hands-on review.",
+    "Floating Wall Tool clicks retain ImGui ownership. Add rectangle immediately previews its result. Selected texture thumbnail appears before placement and retains its source aspect ratio. Native checks exercise button clicking and canvas drawing with press/move/release; manual user review remains necessary.",
+    "Rectangular Wall Tool is a dedicated internal editor window using the existing shared level Document. PNGs are sourced from assets/game/walls with recursive project refresh; existing project copies remain independent. The supplied64px texture is preserved, not regenerated.",
+    "Inspector supports regular cut guides or nine independent source rectangles, fixed destination margins, separately tiled/stretched center and edges, named rectangles/openings, background/foreground planes, numeric Z within each plane and16 brightness levels. First slice is axis-aligned. Rotation, deformation, irregular outlines and fixed-vs-line-angle/normal texture mapping remain deferred.",
+    "Collision is optional and OFF for newly created walls. Doors/windows subtract only their owning wall, both visually and from native Surge/BOR terrain. Native collision stays active off screen and enters checkpoint queries/resume clearance. Box2D-prop collision and material-aware wall sound/light blocking need separate adapters.",
+    "Walls are embedded in level properties, with shared undo/recovery and atomic saves. Preview is root/scene/revision/draft/file/index-fenced, stages resources/collision fully and rechecks source just before commit. Failed preview preserves the old cache. Invalid saved wall layout visibly refuses startup. Saved wall geometry is spatial content re-read at level restart; RPG definition snapshots remain unchanged.",
+    "Adaptive per-map bucket width retains all combined distant collision providers within the existing bounded bucket count; ordinary maps retain64px buckets. Large/disjoint spans trade query selectivity for coverage; this is not a sustained performance claim.",
+    "Main menu Starter templatev2 adds an empty optional wall collection. Existing Starter projects and authored content are not migrated or replaced. Wall Tool course/check are native in-app laboratory entries with disposable content/progress; raw evidence and orchestration remain private.",
+    "Collision/image/quad budgets and source PNG bounds are validated. Thumbnails retired during refresh/detach survive until draw submission or frame discard. Numeric invalid drafts remain editable; malformed source uses shared Source data/Undo. Physical-device usability still needs hands-on review.",
+    "Walls uses the existing Properties inspector instead of a separate window. Valid edits automatically update the preview with bounded coalescing. Invalid/conflicting drafts preserve the last valid preview and remain editable. Recovery and hidden-pane draft maintenance are preserved.",
+    "The supplied texture has a dark frame on source row9. A 10px top source cut excludes that frame; an 8px cut repeats it. GPU checks exercise the corrected cut. Any shading within the chosen center region still repeats if center tiling is enabled.",
+    "Floating Wall Tool clicks retain ImGui ownership. Add rectangle immediately previews its result. Selected texture thumbnail appears before placement and retains its source aspect ratio. Native checks exercise button clicking and canvas drawing with press/move/release; manual user review remains necessary.",
+    "Rectangular Wall Tool is a dedicated internal editor window using the existing shared level Document. PNGs are sourced from assets/game/walls with recursive project refresh; existing project copies remain independent. The supplied64px texture is preserved, not regenerated.",
+    "Inspector supports regular cut guides or nine independent source rectangles, fixed destination margins, separately tiled/stretched center and edges, named rectangles/openings, background/foreground planes, numeric Z within each plane and16 brightness levels. First slice is axis-aligned. Rotation, deformation, irregular outlines and fixed-vs-line-angle/normal texture mapping remain deferred.",
+    "Collision is optional and OFF for newly created walls. Doors/windows subtract only their owning wall, both visually and from native Surge/BOR terrain. Native collision stays active off screen and enters checkpoint queries/resume clearance. Box2D-prop collision and material-aware wall sound/light blocking need separate adapters.",
+    "Walls are embedded in level properties, with shared undo/recovery and atomic saves. Preview is root/scene/revision/draft/file/index-fenced, stages resources/collision fully and rechecks source just before commit. Failed preview preserves the old cache. Invalid saved wall layout visibly refuses startup. Saved wall geometry is spatial content re-read at level restart; RPG definition snapshots remain unchanged.",
+    "Adaptive per-map bucket width retains all combined distant collision providers within the existing bounded bucket count; ordinary maps retain64px buckets. Large/disjoint spans trade query selectivity for coverage; this is not a sustained performance claim.",
+    "Main menu Starter templatev2 adds an empty optional wall collection. Existing Starter projects and authored content are not migrated or replaced. Wall Tool course/check are native in-app laboratory entries with disposable content/progress; raw evidence and orchestration remain private.",
+    "Collision/image/quad budgets and source PNG bounds are validated. Thumbnails retired during refresh/detach survive until draw submission or frame discard. Numeric invalid drafts remain editable; malformed source uses shared Source data/Undo. Physical-device usability still needs hands-on review.",
+    "Entering the level editor pauses music voices without changing saved volume, monitor or explicit pause state; sound effects remain available. Exiting resumes only previously active voices. Per-level song selection remains future authoring work.",
+    "Wall grid snapping and eight resize handles are available; movement and resizing use grid increments. Reusable texture-patch sidecars save independently; existing walls change only when applied.",
+    "Journey intro and loop are independent additive music voices. The loop starts16 output-clock seconds after the intro; normal scene music is not stopped. Existing legacy music_play replacement behavior remains unchanged. Listening and physical usability review remain outstanding.",
+    "Walls uses the existing Properties inspector instead of a separate window. Valid edits automatically update the preview with bounded coalescing. Invalid/conflicting drafts preserve the last valid preview and remain editable. Recovery and hidden-pane draft maintenance are preserved.",
+    "The supplied texture has a dark frame on source row9. A 10px top source cut excludes that frame; an 8px cut repeats it. GPU checks exercise the corrected cut. Any shading within the chosen center region still repeats if center tiling is enabled.",
+    "Floating Wall Tool clicks retain ImGui ownership. Add rectangle immediately previews its result. Selected texture thumbnail appears before placement and retains its source aspect ratio. Native checks exercise button clicking and canvas drawing with press/move/release; manual user review remains necessary.",
+    "Rectangular Wall Tool is a dedicated internal editor window using the existing shared level Document. PNGs are sourced from assets/game/walls with recursive project refresh; existing project copies remain independent. The supplied64px texture is preserved, not regenerated.",
+    "Inspector supports regular cut guides or nine independent source rectangles, fixed destination margins, separately tiled/stretched center and edges, named rectangles/openings, background/foreground planes, numeric Z within each plane and16 brightness levels. First slice is axis-aligned. Rotation, deformation, irregular outlines and fixed-vs-line-angle/normal texture mapping remain deferred.",
+    "Collision is optional and OFF for newly created walls. Doors/windows subtract only their owning wall, both visually and from native Surge/BOR terrain. Native collision stays active off screen and enters checkpoint queries/resume clearance. Box2D-prop collision and material-aware wall sound/light blocking need separate adapters.",
+    "Walls are embedded in level properties, with shared undo/recovery and atomic saves. Preview is root/scene/revision/draft/file/index-fenced, stages resources/collision fully and rechecks source just before commit. Failed preview preserves the old cache. Invalid saved wall layout visibly refuses startup. Saved wall geometry is spatial content re-read at level restart; RPG definition snapshots remain unchanged.",
+    "Adaptive per-map bucket width retains all combined distant collision providers within the existing bounded bucket count; ordinary maps retain64px buckets. Large/disjoint spans trade query selectivity for coverage; this is not a sustained performance claim.",
+    "Main menu Starter templatev2 adds an empty optional wall collection. Existing Starter projects and authored content are not migrated or replaced. Wall Tool course/check are native in-app laboratory entries with disposable content/progress; raw evidence and orchestration remain private.",
+    "Collision/image/quad budgets and source PNG bounds are validated. Thumbnails retired during refresh/detach survive until draw submission or frame discard. Numeric invalid drafts remain editable; malformed source uses shared Source data/Undo. Physical-device usability still needs hands-on review.",
+    "Pick routes supported entities, walls, decoration and terrain to their inspectors; wall selection prioritizes entities and then walls over overlapping bricks. Manual overlap and drag usability review remains necessary.",
+    "Backgrounds is in the element toolbar and the inspector follows the active workflow; the Pick button is persistently blue and the active element surface is turquoise.",
+    "Managed Home returns to the application menu after guarding dirty project data and owned tests. The title star settles to its authored upright angle; startup music starts after the initial load and resumes its transport across engine restarts.",
+    "Entering the level editor pauses music voices without changing saved volume, monitor or explicit pause state; sound effects remain available. Exiting resumes only previously active voices. Per-level song selection remains future authoring work.",
+    "Wall grid snapping and eight resize handles are available; movement and resizing use grid increments. Reusable texture-patch sidecars save independently; existing walls change only when applied.",
+    "Journey intro and loop are independent additive music voices. The loop starts16 output-clock seconds after the intro; normal scene music is not stopped. Existing legacy music_play replacement behavior remains unchanged. Listening and physical usability review remain outstanding.",
+    "Walls uses the existing Properties inspector instead of a separate window. Valid edits automatically update the preview with bounded coalescing. Invalid/conflicting drafts preserve the last valid preview and remain editable. Recovery and hidden-pane draft maintenance are preserved.",
+    "The supplied texture has a dark frame on source row9. A 10px top source cut excludes that frame; an 8px cut repeats it. GPU checks exercise the corrected cut. Any shading within the chosen center region still repeats if center tiling is enabled.",
+    "Floating Wall Tool clicks retain ImGui ownership. Add rectangle immediately previews its result. Selected texture thumbnail appears before placement and retains its source aspect ratio. Native checks exercise button clicking and canvas drawing with press/move/release; manual user review remains necessary.",
+    "Rectangular Wall Tool is a dedicated internal editor window using the existing shared level Document. PNGs are sourced from assets/game/walls with recursive project refresh; existing project copies remain independent. The supplied64px texture is preserved, not regenerated.",
+    "Inspector supports regular cut guides or nine independent source rectangles, fixed destination margins, separately tiled/stretched center and edges, named rectangles/openings, background/foreground planes, numeric Z within each plane and16 brightness levels. First slice is axis-aligned. Rotation, deformation, irregular outlines and fixed-vs-line-angle/normal texture mapping remain deferred.",
+    "Collision is optional and OFF for newly created walls. Doors/windows subtract only their owning wall, both visually and from native Surge/BOR terrain. Native collision stays active off screen and enters checkpoint queries/resume clearance. Box2D-prop collision and material-aware wall sound/light blocking need separate adapters.",
+    "Walls are embedded in level properties, with shared undo/recovery and atomic saves. Preview is root/scene/revision/draft/file/index-fenced, stages resources/collision fully and rechecks source just before commit. Failed preview preserves the old cache. Invalid saved wall layout visibly refuses startup. Saved wall geometry is spatial content re-read at level restart; RPG definition snapshots remain unchanged.",
+    "Adaptive per-map bucket width retains all combined distant collision providers within the existing bounded bucket count; ordinary maps retain64px buckets. Large/disjoint spans trade query selectivity for coverage; this is not a sustained performance claim.",
+    "Main menu Starter templatev2 adds an empty optional wall collection. Existing Starter projects and authored content are not migrated or replaced. Wall Tool course/check are native in-app laboratory entries with disposable content/progress; raw evidence and orchestration remain private.",
+    "Collision/image/quad budgets and source PNG bounds are validated. Thumbnails retired during refresh/detach survive until draw submission or frame discard. Numeric invalid drafts remain editable; malformed source uses shared Source data/Undo. Physical-device usability still needs hands-on review.",
+    "Pick routes supported entities, walls, decoration and terrain to their inspectors; wall selection prioritizes entities and then walls over overlapping bricks. Manual overlap and drag usability review remains necessary.",
+    "Backgrounds is in the element toolbar and the inspector follows the active workflow; the Pick button is persistently blue and the active element surface is turquoise.",
+    "Managed Home returns to the application menu after guarding dirty project data and owned tests. The title star settles to its authored upright angle; startup music starts after the initial load and resumes its transport across engine restarts.",
+    "Entering the level editor pauses music voices without changing saved volume, monitor or explicit pause state; sound effects remain available. Exiting resumes only previously active voices. Per-level song selection remains future authoring work.",
+    "Wall grid snapping and eight resize handles are available; movement and resizing use grid increments. Reusable texture-patch sidecars save independently; existing walls change only when applied.",
+    "Journey intro and loop are independent additive music voices. The loop starts16 output-clock seconds after the intro; normal scene music is not stopped. Existing legacy music_play replacement behavior remains unchanged. Listening and physical usability review remain outstanding.",
+    "Walls uses the existing Properties inspector instead of a separate window. Valid edits automatically update the preview with bounded coalescing. Invalid/conflicting drafts preserve the last valid preview and remain editable. Recovery and hidden-pane draft maintenance are preserved.",
+    "The supplied texture has a dark frame on source row9. A 10px top source cut excludes that frame; an 8px cut repeats it. GPU checks exercise the corrected cut. Any shading within the chosen center region still repeats if center tiling is enabled.",
+    "Floating Wall Tool clicks retain ImGui ownership. Add rectangle immediately previews its result. Selected texture thumbnail appears before placement and retains its source aspect ratio. Native checks exercise button clicking and canvas drawing with press/move/release; manual user review remains necessary.",
+    "Rectangular Wall Tool is a dedicated internal editor window using the existing shared level Document. PNGs are sourced from assets/game/walls with recursive project refresh; existing project copies remain independent. The supplied64px texture is preserved, not regenerated.",
+    "Inspector supports regular cut guides or nine independent source rectangles, fixed destination margins, separately tiled/stretched center and edges, named rectangles/openings, background/foreground planes, numeric Z within each plane and16 brightness levels. First slice is axis-aligned. Rotation, deformation, irregular outlines and fixed-vs-line-angle/normal texture mapping remain deferred.",
+    "Collision is optional and OFF for newly created walls. Doors/windows subtract only their owning wall, both visually and from native Surge/BOR terrain. Native collision stays active off screen and enters checkpoint queries/resume clearance. Box2D-prop collision and material-aware wall sound/light blocking need separate adapters.",
+    "Walls are embedded in level properties, with shared undo/recovery and atomic saves. Preview is root/scene/revision/draft/file/index-fenced, stages resources/collision fully and rechecks source just before commit. Failed preview preserves the old cache. Invalid saved wall layout visibly refuses startup. Saved wall geometry is spatial content re-read at level restart; RPG definition snapshots remain unchanged.",
+    "Adaptive per-map bucket width retains all combined distant collision providers within the existing bounded bucket count; ordinary maps retain64px buckets. Large/disjoint spans trade query selectivity for coverage; this is not a sustained performance claim.",
+    "Main menu Starter templatev2 adds an empty optional wall collection. Existing Starter projects and authored content are not migrated or replaced. Wall Tool course/check are native in-app laboratory entries with disposable content/progress; raw evidence and orchestration remain private.",
     "Collision/image/quad budgets and source PNG bounds are validated. Thumbnails retired during refresh/detach survive until draw submission or frame discard. Numeric invalid drafts remain editable; malformed source uses shared Source data/Undo. Physical-device usability still needs hands-on review."
   ],
   "dependency": {
@@ -153,7 +206,7 @@
     },
     {
       "path": "PROVENANCE.md",
-      "sha256": "5823104d1d60a4e7c436944df3b56e5384163bd3cea348b19fe624620dde8b0a"
+      "sha256": "6c40ed5d55fb93d58e5dfef9a0de0d5b20555fcefb98a9fa78d5ea2d24aa626c"
     },
     {
       "path": "SHARED_UI.md",
@@ -209,7 +262,7 @@
     },
     {
       "path": "build-info.json",
-      "sha256": "c94be6a13092ebe86fb06b86e332b8e2348c2ff5c2002f159275e64389e9e804"
+      "sha256": "b7941055dcbb72cf19662357c6591a6bb82e01c899b3addefac1c5063633a8cf"
     },
     {
       "path": "characters/none.chr",
@@ -3325,7 +3378,7 @@
     },
     {
       "path": "labs/content/PROVENANCE.md",
-      "sha256": "5823104d1d60a4e7c436944df3b56e5384163bd3cea348b19fe624620dde8b0a"
+      "sha256": "6c40ed5d55fb93d58e5dfef9a0de0d5b20555fcefb98a9fa78d5ea2d24aa626c"
     },
     {
       "path": "labs/content/SURGE_GPL3.txt",
@@ -6812,6 +6865,14 @@
       "sha256": "7b2ae6ab26a6c061498f85a4806123d9ab2285ac105b18a4a62a1082e26a7f41"
     },
     {
+      "path": "labs/content/musics/journey_intro.ogg",
+      "sha256": "033a3b85fea2a3aa1a6e81cb1bd6079c9473bd8a8336d1bbd8109fb67f754c4f"
+    },
+    {
+      "path": "labs/content/musics/journey_loop.ogg",
+      "sha256": "844ee74910be27fa9894500ee73ba4098316de5ba3e583da22cf12e211da6cf7"
+    },
+    {
       "path": "labs/content/musics/options.ogg",
       "sha256": "7e1924509cc5710678c4a5d09796f32f5b00a32fa226ec70d19e0211976c3e7a"
     },
@@ -6830,6 +6891,10 @@
     {
       "path": "labs/content/quests/editor-base.qst",
       "sha256": "2a8eb1c7004b6414e4a61ece75bd11ef4295291802b2fa4a0e04d582842549d6"
+    },
+    {
+      "path": "labs/content/quests/editor-home.qst",
+      "sha256": "f231f5e1fe3b848919e606e775e65c09d221110b282e8f0f5395e4fa61dd2d2e"
     },
     {
       "path": "labs/content/quests/initial.qst",
@@ -7493,11 +7558,11 @@
     },
     {
       "path": "labs/content/scripts/presentation/initial_presentation.ss",
-      "sha256": "744ce9ecb6a78b32fa52a7f8ef6decdc2c045e74c02f4dd411d2e3f0aea847e1"
+      "sha256": "e159a749b74dbe602fd51be38519812b174435a0e7ba81ea3b55af0e5de832cd"
     },
     {
       "path": "labs/content/scripts/presentation/layout.ss",
-      "sha256": "262dfa093bdd03c6e29fe3e926c57d402863a91f5549b6ab3c3c84e978a86bcc"
+      "sha256": "c875032a0e5b895d8dfed0a52997a72fc4a30e9e4f22fc3ef20b7c4abd200353"
     },
     {
       "path": "labs/content/scripts/presentation/selected_player.ss",
@@ -10625,7 +10690,7 @@
     },
     {
       "path": "labs/required-assets.txt",
-      "sha256": "c58164ba486205cc1751029d8207365bcc24f238d9c872269baf41843b7205e0"
+      "sha256": "23c23cdc73527bf2b8abc9b408e1eebb569067b90165d11704b263bd8d5adada"
     },
     {
       "path": "languages/english.lng",
@@ -11092,6 +11157,14 @@
       "sha256": "7b2ae6ab26a6c061498f85a4806123d9ab2285ac105b18a4a62a1082e26a7f41"
     },
     {
+      "path": "musics/journey_intro.ogg",
+      "sha256": "033a3b85fea2a3aa1a6e81cb1bd6079c9473bd8a8336d1bbd8109fb67f754c4f"
+    },
+    {
+      "path": "musics/journey_loop.ogg",
+      "sha256": "844ee74910be27fa9894500ee73ba4098316de5ba3e583da22cf12e211da6cf7"
+    },
+    {
       "path": "musics/options.ogg",
       "sha256": "7e1924509cc5710678c4a5d09796f32f5b00a32fa226ec70d19e0211976c3e7a"
     },
@@ -11105,7 +11178,7 @@
     },
     {
       "path": "powersurge.exe",
-      "sha256": "de08fd4ac43c3677d651f00fd3069cd73ea4d64cbbb4d113a4ebbc2bde51d64d"
+      "sha256": "694b0dea46084d6df94cb7ef4fabd237b19f8ff229a9efe5f0e5c1fa9ac48945"
     },
     {
       "path": "presentation/presentation.ini",
@@ -11118,6 +11191,10 @@
     {
       "path": "quests/editor-base.qst",
       "sha256": "2a8eb1c7004b6414e4a61ece75bd11ef4295291802b2fa4a0e04d582842549d6"
+    },
+    {
+      "path": "quests/editor-home.qst",
+      "sha256": "f231f5e1fe3b848919e606e775e65c09d221110b282e8f0f5395e4fa61dd2d2e"
     },
     {
       "path": "quests/initial.qst",
@@ -11781,11 +11858,11 @@
     },
     {
       "path": "scripts/presentation/initial_presentation.ss",
-      "sha256": "744ce9ecb6a78b32fa52a7f8ef6decdc2c045e74c02f4dd411d2e3f0aea847e1"
+      "sha256": "e159a749b74dbe602fd51be38519812b174435a0e7ba81ea3b55af0e5de832cd"
     },
     {
       "path": "scripts/presentation/layout.ss",
-      "sha256": "262dfa093bdd03c6e29fe3e926c57d402863a91f5549b6ab3c3c84e978a86bcc"
+      "sha256": "c875032a0e5b895d8dfed0a52997a72fc4a30e9e4f22fc3ef20b7c4abd200353"
     },
     {
       "path": "scripts/presentation/selected_player.ss",
@@ -14921,13 +14998,13 @@
     "use": "Original database/item/message/choice/switch/variable organization and common-event Name/Execution/Switch/Event Commands groups; native controls bind existing authoritative services. Fields adapt the original Weather Effects Type/Power grouping while retaining the native wind model."
   },
   "prior_baseline": {
-    "promotion": "authoring-starter-icons-2026-11-28",
-    "binary_sha256": "233335f3bdf280d8a787bae6c66edebf02237cf4b4fd8c5751bd33d66c2967aa",
+    "promotion": "editor-ux-2026-12-02",
+    "binary_sha256": "5be77a0c35fd2361833711c0e82d311c75a4dc8386e0ce28333f699942563ce3",
     "verification": [
       {
-        "scenario": "ui-pilot-check",
+        "scenario": "walls-check",
         "passed": true,
-        "assertions": 198
+        "assertions": 117
       },
       {
         "scenario": "editor-contract",
@@ -14937,7 +15014,7 @@
       {
         "scenario": "editor-entry-check",
         "passed": true,
-        "assertions": 25
+        "assertions": 26
       },
       {
         "scenario": "presentation-menu-check",
@@ -14945,6 +15022,6 @@
         "assertions": 12
       }
     ],
-    "scope": "Previous preview retained. New gate exercises walls, existing editor gestures, connected terrain and real menu-to-Starter entry; unchanged presentation/audio/RPG services inherit previous checks."
+    "scope": "Prior editor UX checkpoint includes managed menu and presentation journeys; this final checkpoint verifies wall/editor interaction after terrain inspector highlight correction."
   }
 }
