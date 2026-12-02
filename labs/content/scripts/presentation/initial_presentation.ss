@@ -257,6 +257,10 @@ object "BSL C2 Main Menu" is "setup", "entity", "detached", "awake", "private"
         if(option["action"]=="new_game") {
             acceptSound.play(); Level.load(option["target"]); state="out";
         }
+        else if(option["action"]=="editor") {
+            if(actions.openEditor()) { acceptSound.play(); state="out"; }
+            else { backSound.play(); hint.text="<color="+cfg["color"]+">"+actions.editorError+"</color>"; gate=true; }
+        }
         else if(option["action"]=="load") { acceptSound.play(); Level.load(option["target"]); state="out"; }
         else if(option["action"]=="quit") { Level.abort(); state="out"; }
     }

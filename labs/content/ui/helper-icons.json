@@ -1,0 +1,241 @@
+{
+  "format": 1,
+  "image": "images/ui/helper-icons.png",
+  "cell_px": 32,
+  "columns": 20,
+  "max_display_px": 32,
+  "gap_px": 6,
+  "icons": {
+    "confirm": {
+      "column": 0,
+      "row": 0,
+      "meaning": "Confirm"
+    },
+    "info": {
+      "column": 1,
+      "row": 0,
+      "meaning": "Info"
+    },
+    "combat": {
+      "column": 2,
+      "row": 0,
+      "meaning": "Combat / battle"
+    },
+    "actor": {
+      "column": 3,
+      "row": 0,
+      "meaning": "Character / actor"
+    },
+    "reload": {
+      "column": 4,
+      "row": 0,
+      "meaning": "Reload"
+    },
+    "cancel": {
+      "column": 5,
+      "row": 0,
+      "meaning": "Cancel"
+    },
+    "help": {
+      "column": 6,
+      "row": 0,
+      "meaning": "Help"
+    },
+    "marker": {
+      "column": 7,
+      "row": 0,
+      "meaning": "Generic marker"
+    },
+    "not-allowed": {
+      "column": 8,
+      "row": 0,
+      "meaning": "Not allowed"
+    },
+    "backgrounds": {
+      "column": 9,
+      "row": 0,
+      "meaning": "Backgrounds"
+    },
+    "sound": {
+      "column": 10,
+      "row": 0,
+      "meaning": "Sound"
+    },
+    "message": {
+      "column": 11,
+      "row": 0,
+      "meaning": "Non-dialog messages"
+    },
+    "event": {
+      "column": 12,
+      "row": 0,
+      "meaning": "Event"
+    },
+    "dialogs": {
+      "column": 13,
+      "row": 0,
+      "meaning": "Dialogs"
+    },
+    "tools": {
+      "column": 14,
+      "row": 0,
+      "meaning": "Tools / configuration"
+    },
+    "explosive": {
+      "column": 15,
+      "row": 0,
+      "meaning": "Explosive"
+    },
+    "deadly": {
+      "column": 16,
+      "row": 0,
+      "meaning": "Deadly"
+    },
+    "spike": {
+      "column": 17,
+      "row": 0,
+      "meaning": "Spike"
+    },
+    "water": {
+      "column": 18,
+      "row": 0,
+      "meaning": "Water / wet"
+    },
+    "cold": {
+      "column": 19,
+      "row": 0,
+      "meaning": "Cold / freeze"
+    },
+    "working": {
+      "column": 0,
+      "row": 1,
+      "meaning": "Wait / working"
+    },
+    "freehand": {
+      "column": 1,
+      "row": 1,
+      "meaning": "Freehand"
+    },
+    "calendar": {
+      "column": 2,
+      "row": 1,
+      "meaning": "Clock / calendar"
+    },
+    "save": {
+      "column": 3,
+      "row": 1,
+      "meaning": "Save"
+    },
+    "favorite": {
+      "column": 4,
+      "row": 1,
+      "meaning": "Favorite marker"
+    },
+    "stats": {
+      "column": 5,
+      "row": 1,
+      "meaning": "Stats"
+    },
+    "ladder": {
+      "column": 6,
+      "row": 1,
+      "meaning": "Ladder"
+    },
+    "bar": {
+      "column": 7,
+      "row": 1,
+      "meaning": "Bar"
+    },
+    "pole": {
+      "column": 8,
+      "row": 1,
+      "meaning": "Pole"
+    },
+    "fire": {
+      "column": 9,
+      "row": 1,
+      "meaning": "Burn / fire"
+    }
+  },
+  "buttons": {
+    "Continue": "confirm",
+    "Create record": "confirm",
+    "Create level": "confirm",
+    "Save attachment + preview": "confirm",
+    "Replace level and start": "confirm",
+    "Use / Equip": "confirm",
+    "Assign": "confirm",
+    "Resume": "confirm",
+    "Select / Inspect": "info",
+    "Properties": "info",
+    "References": "info",
+    "Characters": "actor",
+    "Objects": "actor",
+    "Reload": "reload",
+    "Reload level": "reload",
+    "Reload materials": "reload",
+    "Reload project index": "reload",
+    "Refresh image list": "reload",
+    "Reload saved source": "reload",
+    "Reset runtime layer": "reload",
+    "Reset to template": "reload",
+    "Cancel": "cancel",
+    "Close database": "cancel",
+    "Back": "cancel",
+    "Stop test / return to source": "cancel",
+    "Editor controls": "help",
+    "Backgrounds": "backgrounds",
+    "New background...": "backgrounds",
+    "New layer template...": "backgrounds",
+    "Edit shared template...": "backgrounds",
+    "Events": "event",
+    "Terrain": "freehand",
+    "Save": "save",
+    "Save record": "save",
+    "Save all": "save",
+    "Save project...": "save",
+    "Save project copy...": "save",
+    "Save and start lab": "save"
+  },
+  "bindings": {
+    "command.save": "save",
+    "command.reload": "reload",
+    "command.terrain.reload_materials": "reload",
+    "command.resume": "confirm",
+    "command.help": "help",
+    "command.events": "event",
+    "command.inspect": "info",
+    "command.log": "message",
+    "command.home": "marker",
+    "command.door.next": "marker",
+    "command.door.previous": "marker",
+    "status.info": "info",
+    "status.error": "not-allowed",
+    "dialogue.confirm": "confirm",
+    "dialogue.cancel": "cancel",
+    "section.Characters": "actor",
+    "section.Enemies": "actor",
+    "section.Enemy Groups": "combat",
+    "section.Attributes": "stats",
+    "section.Hero Status": "stats",
+    "section.Battle Animation": "combat",
+    "section.Battle Animation 2": "combat",
+    "section.Battle Screen": "combat",
+    "section.Skies": "backgrounds",
+    "section.Backgrounds": "backgrounds",
+    "section.Background Layers": "backgrounds",
+    "section.Vocabulary": "dialogs",
+    "section.System": "tools",
+    "section.System 2": "tools",
+    "section.Dialogue & Choices": "dialogs",
+    "section.Common Events": "event",
+    "section.Fields": "marker",
+    "object.BOR Pole": "pole",
+    "object.BOR Ladder": "ladder",
+    "object.BOR Bar": "bar",
+    "object.BOR Bar Curve": "bar",
+    "object.BOR Bar Peak": "bar",
+    "object.BOR Bar Straight": "bar",
+    "object.BSL Event Anchor": "event"
+  }
+}

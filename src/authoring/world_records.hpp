@@ -1,6 +1,7 @@
 // Versioned level/sequence records; spatial geometry remains Surge-owned. Signed: President.
 #pragma once
 #include "documents.hpp"
+#include "../walls/records.hpp"
 #include "../foundation/level_records.hpp"
 #include "../foundation/weather_records.hpp"
 #include <set>
@@ -15,7 +16,7 @@ inline bsl::LevelDefinition level_definition(const Json& j){
  const auto& t=p.at("terrain");if(!t.is_null())d.terrain={world_text(t,"document"),world_text(t,"materials")};return d;
 }
 struct SequenceDefinition {std::string id,name,file;std::vector<std::string> levels;};
-struct WorldRegistry {bsl::LevelRegistry levels;std::vector<SequenceDefinition> sequences;
+struct WorldRegistry {bsl::LevelRegistry levels;std::vector<SequenceDefinition> sequences;std::map<std::string,ps::walls::Layout> walls;
  const SequenceDefinition* sequence(const std::string& id)const{for(auto& s:sequences)if(s.id==id)return &s;return nullptr;}
  const SequenceDefinition* route(const std::string& file)const{for(auto& s:sequences)if(s.file==file)return &s;return nullptr;}
 };
@@ -28,7 +29,7 @@ inline WorldRegistry compile_world(const std::vector<Json>& records){
  if(d.id.rfind("sequence:",0)!=0||d.id.size()<=9||d.id.size()>128||!std::all_of(d.id.begin()+9,d.id.end(),ascii)||d.name.empty()||d.name.size()>128||d.file.size()<12||d.file.size()>256||d.file.rfind("quests/",0)!=0||d.file.substr(d.file.size()-4)!=".qst"||d.file.find("..")!=file.npos||d.file.find("/./")!=file.npos||d.file.find("//")!=file.npos||!std::all_of(d.file.begin(),d.file.end(),[&](unsigned char c){return c=='/'||ascii(c);})||!ids.insert(d.id).second||!files.insert(file).second)throw std::runtime_error("Invalid/duplicate sequence identity or route");
  for(auto& id:d.levels){if(!result.levels.by_id(id))throw std::runtime_error("Missing sequence level: "+id);}
  result.sequences.push_back(std::move(d));if(result.sequences.size()>256)throw std::runtime_error("Sequence registry limit");
- }return result;
+ }for(auto& j:records)if(j.value("kind",std::string{})=="level"&&j.at("properties").contains("walls"))result.walls.emplace(j.at("id").get<std::string>(),ps::walls::decode(j["properties"]["walls"]));return result;
 }
 const WorldRegistry& world_snapshot();
 }

@@ -1,6 +1,7 @@
 // File-owned rendering contracts; no renderer or gameplay state. Signed: President.
 #pragma once
 #include "documents.hpp"
+#include "../environment/background_records.hpp"
 #include "../environment/sky_profile.hpp"
 #include "../foundation/weather_records.hpp"
 #include "../cell_terrain/materials.hpp"
@@ -11,7 +12,7 @@
 #include <set>
 namespace ps::authoring {
 inline bool render_kind(const std::string& kind) {
- return kind=="sky_profile"||kind=="terrain_material_library"||kind=="shader_profile"||kind=="light"||kind=="lighting_profile";
+ return kind=="background_layer_template"||kind=="background_composition"||kind=="sky_profile"||kind=="terrain_material_library"||kind=="shader_profile"||kind=="light"||kind=="lighting_profile";
 }
 inline void render_require(bool okay,const std::string& why) {if(!okay)throw std::runtime_error(why);}
 inline std::string render_text(const Json& j,const char* key) {
@@ -58,6 +59,7 @@ struct TerrainMaterialLibrary {std::string id,name,path,legacy;Json materials;bo
 inline std::string render_fold(std::string value){std::transform(value.begin(),value.end(),value.begin(),[](unsigned char c){return char(std::tolower(c));});return value;}
 struct SurfaceStudyDefinition {std::string library,material,light,profile;};
 struct RenderRegistry {
+ std::map<std::string,background::LayerTemplate> background_templates;std::map<std::string,background::Composition> backgrounds;std::map<std::string,std::string> level_backgrounds;
  std::map<std::string,environment::SkyProfile> skies;std::map<std::string,environment::SkyAttachment> level_skies;
  std::map<std::string,SurfaceStudyDefinition> studies;
  std::map<std::string,ShaderProfile> shaders;std::map<std::string,LightDefinition> lights;std::map<std::string,LightingProfile> profiles;std::map<std::string,TerrainMaterialLibrary> libraries;
@@ -72,7 +74,9 @@ inline RenderRegistry compile_render(const std::vector<Json>& records) {
  RenderRegistry registry;std::set<std::string> paths,material_ids;
  for(auto& j:records)if(render_kind(j.value("kind",std::string{}))) {
   auto kind=render_text(j,"kind"),id=render_text(j,"id");render_require(j.at("version")==1,"Unsupported rendering record version");render_text(j,"name");
-  if(kind=="sky_profile") {
+  if(kind=="background_layer_template") {render_id(id,"background-layer:");render_require(registry.background_templates.emplace(id,background::layer_template(j)).second,"Duplicate background template");
+  } else if(kind=="background_composition") {render_id(id,"background:");render_require(registry.backgrounds.emplace(id,background::composition(j)).second,"Duplicate background composition");
+  } else if(kind=="sky_profile") {
    render_id(id,"sky:");auto p=environment::sky_profile(j);auto climate=compiled_weather();for(auto& entry:p.weather)render_require(std::any_of(climate.presets.begin(),climate.presets.end(),[&](auto& preset){return preset.id==entry.first;}),"Sky references unknown weather preset");render_require(registry.skies.emplace(id,std::move(p)).second,"Duplicate sky profile");
   } else if(kind=="shader_profile") {
    render_id(id,"shader:");ShaderProfile p{id,render_text(j,"program"),render_reference(j,"source"),j.at("parameters")};
@@ -111,6 +115,10 @@ inline RenderRegistry compile_render(const std::vector<Json>& records) {
   if(m.contains("parameters")){render_require(m["parameters"].is_object(),"Material parameters require an object");render_require(!shader.empty()||m["parameters"].empty(),"Material parameters need a shader profile");for(auto it=m["parameters"].begin();it!=m["parameters"].end();++it){auto& defs=registry.shaders.at(shader).parameters;render_require(defs.contains(it.key()),"Unregistered material parameter: "+it.key());render_parameter(defs.at(it.key()),it.value());}}
   if(m.contains("bevel")&&!m["bevel"].is_null()){auto& b=m["bevel"];render_flag(b,"enabled");auto profile=render_text(b,"profile");render_require(profile=="linear"||profile=="round"||profile=="concave","Unknown bevel profile");render_number(b,"width_m",0,32);render_number(b,"depth_m",0,32);render_number(b,"smoothness",0,1);auto mode=render_text(b,"contact");render_require(mode=="separate"||mode=="continuous"||mode=="soft_seam","Unknown bevel contact mode");}
  }
+ std::set<std::string> level_ids;for(auto& j:records)if(j.value("kind",std::string{})=="level")level_ids.insert(render_text(j,"id"));
+ for(auto& entry:registry.backgrounds){auto& c=entry.second;render_require(level_ids.count(c.owner),"Background composition owner is missing");unsigned frame_count=0;for(auto& layer:c.layers){auto found=registry.background_templates.find(layer.definition);render_require(found!=registry.background_templates.end(),"Missing background template: "+layer.definition);auto effective=background::properties(background::patched(found->second.defaults,layer.overrides));auto& first=found->second.frames.front();render_require((!effective.repeat_x||first.width*effective.scale.x>=1)&&(!effective.repeat_y||first.height*effective.scale.y>=1),"Background repeated tile must be at least1px");frame_count+=found->second.frames.size();}render_require(frame_count<=2048,"Background frame budget exceeded");}
+ for(auto& j:records)if(j.value("kind",std::string{})=="level"&&j.at("properties").contains("background")){auto& link=j["properties"]["background"];if(link.is_null())continue;auto id=render_reference(link,"composition");if(id.empty())continue;auto found=registry.backgrounds.find(id);render_require(found!=registry.backgrounds.end()&&found->second.owner==render_text(j,"id"),"Missing background composition or different level owner");render_require(registry.level_backgrounds.emplace(found->second.owner,id).second,"Duplicate level background attachment");}
+ render_require(registry.background_templates.size()<=256&&registry.backgrounds.size()<=128,"Background registry budget exceeded");
  for(auto& j:records)if(j.value("kind",std::string{})=="level"&&j.at("properties").contains("sky")){
   auto& s=j["properties"]["sky"];if(s.is_null())continue;render_require(s.is_object(),"Sky attachment requires an object or null");auto ref=render_reference(s,"profile");if(ref.empty())continue;render_require(registry.skies.count(ref),"Missing level sky profile: "+ref);environment::SkyAttachment a{ref,render_number(s,"origin_y_px",-10000000,10000000),render_number(s,"px_per_m",.001,100000),render_flag(s,"visible_indoors")};render_require(registry.level_skies.emplace(render_text(j,"id"),std::move(a)).second,"Duplicate level sky attachment");
  }

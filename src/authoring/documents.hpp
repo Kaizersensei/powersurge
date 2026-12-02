@@ -33,12 +33,16 @@ public:
  std::shared_ptr<Document> open(const std::string& id);
  void edit(Document&,const std::string&,const std::string& group={});
  void finish_edits();bool undo(Document&);bool redo(Document&);
+ std::vector<Json> background_preview_records()const;
+ void verify_source(const Document&)const;
  void validate(Document&)const;void save(Document&);void save_all();
  void poll();void reload(Document&,bool discard=false);
  void checkpoint();void recover(Document&);
  bool creation_pending()const;
  void recover_creation();
  std::string create_level(const std::string& slug,const std::string& name,const std::string& parent="");
+ std::string create_background(const std::string& kind,const std::string& slug,const std::string& name,const std::string& owner="",const std::string& source="");
+ void attach_background(const std::string& level,const std::string& composition);
  bool dirty()const;std::vector<std::string> usages(const std::string&)const;
 };
 }

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "kind": "background_composition",
+  "id": "background:study",
+  "name": "Layer inheritance / native composition",
+  "level": "level:background-study",
+  "layers": [
+    {
+      "id": "far",
+      "template": "background-layer:far-hills",
+      "overrides": {}
+    },
+    {
+      "id": "near",
+      "template": "background-layer:near-hills",
+      "overrides": {
+        "opacity": 0.85
+      }
+    },
+    {
+      "id": "marker",
+      "template": "background-layer:rgba-marker",
+      "overrides": {}
+    }
+  ]
+}

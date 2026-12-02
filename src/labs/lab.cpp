@@ -3,6 +3,7 @@
 #include "../lighting/study.h"
 #include "../environment/projection.hpp"
 #include "../environment/sky.h"
+#include "../environment/background_runtime.h"
 #include "../authoring/world_records.hpp"
 #include "../authoring/project.h"
 #include "../authoring/project_store.hpp"
@@ -75,7 +76,7 @@ namespace fs=std::filesystem;
 const char* storage_magic="PowerSurge lab storage v1\n";
 const char* run_magic="PowerSurge native lab run v1\n";
 struct Profile {const char* id;const char* name;bool automatic;bool frontend=false;};
-const Profile profiles[]={{"sky","Sky / calendar and clouds course",false},{"sky-check","Sky profiles / GPU projection",true},{"environment-check","Shared environment / clocks and weather",true},{"line-check","Terrain lines / input recovery",true},{"bevel","Contour bevel / contact course",false},{"bevel-check","Contour bevel / material picker checks",true},{"material-catalog-check","Imported texture catalogue / residency",true},{"terrain-lighting","Terrain normal-map lighting course",false},{"terrain-lighting-check","Real terrain lighting / geometry isolation",true},{"lighting-study","Normal-map directional lighting study",false},{"lighting-check","GPU surface lighting / normal conventions",true},{"render-record-check","Rendering records / albedo binding",true},{"project-session-check","Persistent source / isolated test journey",true},{"test-session-check","Owned test session lifecycle",true},{"database","Database authoring workspace",false},{"database-check","Database documents / runtime round trip",true},{"database-check-play","Database round-trip continuation",true},{"ui-pilot","Shared UI / conversation / meter pilot",false},{"ui-pilot-check","Shared UI and save compatibility checks",true},{"frontend","Intro / title / main menu",false,true},{"terrain","Terrain / editor laboratory",false},{"physics","Physics objects laboratory",false},{"display-check","Fullscreen monitor and window restoration checks",true},{"presentation-menu-check","Menu artwork and navigation checks",true},{"editor-contract","Editor placement / save checks",true},{"terrain-journey","Connected terrain journey",true}};
+const Profile profiles[]={{"walls","Rectangular Wall Tool course",false},{"walls-check","Wall slicing / optional collision / save journey",true},{"editor-entry-check","Main menu / durable Starter editor entry",true},{"background-setup-check","Background creation / attachment round trip",true},{"background-setup-play","Background setup continuation",true},{"backgrounds","Registered background composition course",false},{"background-check","Background records / native renderer checks",true},{"sky","Sky / calendar and clouds course",false},{"sky-check","Sky profiles / GPU projection",true},{"environment-check","Shared environment / clocks and weather",true},{"line-check","Terrain lines / input recovery",true},{"bevel","Contour bevel / contact course",false},{"bevel-check","Contour bevel / material picker checks",true},{"material-catalog-check","Imported texture catalogue / residency",true},{"terrain-lighting","Terrain normal-map lighting course",false},{"terrain-lighting-check","Real terrain lighting / geometry isolation",true},{"lighting-study","Normal-map directional lighting study",false},{"lighting-check","GPU surface lighting / normal conventions",true},{"render-record-check","Rendering records / albedo binding",true},{"project-session-check","Persistent source / isolated test journey",true},{"test-session-check","Owned test session lifecycle",true},{"database","Database authoring workspace",false},{"database-check","Database documents / runtime round trip",true},{"database-check-play","Database round-trip continuation",true},{"ui-pilot","Shared UI / conversation / meter pilot",false},{"ui-pilot-check","Shared UI and save compatibility checks",true},{"frontend","Intro / title / main menu",false,true},{"terrain","Terrain / editor laboratory",false},{"physics","Physics objects laboratory",false},{"display-check","Fullscreen monitor and window restoration checks",true},{"presentation-menu-check","Menu artwork and navigation checks",true},{"editor-contract","Editor placement / save checks",true},{"terrain-journey","Connected terrain journey",true}};
 struct Run {
  bool active=false,keep=false,automatic=false,completed=false,frontend=false,embedded=false;int code=0,frames=0,frame_limit=0;
  std::string id,result,error,snapshot_source;fs::path root,folder,original,exe;std::string preferences;
@@ -88,6 +89,11 @@ struct Run {
 #endif
 } run;
 std::string pending_lab;fs::path pending_seed,seed_override,seed_cleanup;std::string pending_entry,entry_override;unsigned long long generation=0;
+// Owned proof state is separate from the user Starter location. Signed: Atlas.
+bool editor_entry_check=false;Run editor_entry_suite;int editor_entry_phase=0,editor_entry_checks=0;
+std::string editor_entry_manifest,editor_entry_source,editor_entry_identity,editor_entry_menu_progress;
+auto editor_entry_began=std::chrono::steady_clock::now();
+void editor_entry_begin();void editor_entry_check_tick();int editor_entry_finish(int);
 bool render_check=false;void render_check_tick();void render_check_begin();
 bool project_pending();bool switch_check=false,project_check=false;void project_check_tick();int project_check_finish(int);
 void database_check_tick();
@@ -238,9 +244,9 @@ void configure_run(const Profile& profile,std::string entry){
   run.id=profile.id;run.frontend=profile.frontend&&entry.empty();run.automatic=profile.automatic;run.active=true;run.preferences=(local/"user/editor-ui.ini").u8string();run.started=std::chrono::steady_clock::now();++generation;
   if(identity=="ui-pilot"||identity=="ui-pilot-check"||identity=="database-check"||identity=="database-check-play")env("PS_UI_PILOT","1");
   if(identity=="ui-pilot-check")fs::remove(run.folder/"content/editor-ui.ini");
-  if(identity=="environment-check")env("BSL_ENVIRONMENT_TEST","1");
-  if(run.automatic&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
-  fs::current_path(run.folder/"content");arguments.insert(arguments.end(),{"--game-folder",(run.folder/"content").u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
+  if(identity=="environment-check"||identity=="background-check")env("BSL_ENVIRONMENT_TEST","1");
+  if(run.automatic&&identity!="walls-check"&&identity!="editor-entry-check"&&identity!="background-setup-check"&&identity!="background-setup-play"&&identity!="background-check"&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
+  fs::current_path(run.folder/"content");arguments.insert(arguments.end(),{"--game-folder",(run.folder/"content").u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check"||identity=="editor-entry-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="walls"||identity=="walls-check")arguments.insert(arguments.end(),{"--level","levels/wall-tool.lev"});else if(identity=="background-setup-check"||identity=="background-setup-play")arguments.insert(arguments.end(),{"--level","levels/cell-plain.lev"});else if(identity=="backgrounds"||identity=="background-check")arguments.insert(arguments.end(),{"--level","levels/background-study.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
   for(auto& a:arguments)pointers.push_back(a.data());pointers.push_back(nullptr);
 }
 int storage_check(){
@@ -268,7 +274,7 @@ int storage_check(){
 #include "project_check.inc"
 #include "render_record_check.inc"
 extern "C" bool ps_lab_active(){return run.active;}
-extern "C" bool ps_lab_automatic(){return run.active&&(render_check||project_check||owned_check||switch_check||(run.automatic&&!run.completed));}
+extern "C" bool ps_lab_automatic(){return run.active&&(editor_entry_check||render_check||project_check||owned_check||switch_check||(run.automatic&&!run.completed));}
 extern "C" const char* ps_lab_snapshot_source(){return run.active?run.snapshot_source.c_str():"";}
 extern "C" const char* ps_lab_preferences(){return run.active?run.preferences.c_str():nullptr;}
 extern "C" int ps_lab_exit_code(){return run.code;}
@@ -297,7 +303,7 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
   }
   if(project_storage){if(!selected.empty()||!project_path.empty()||arguments.size()!=1)throw std::runtime_error("Project storage check accepts no other launch options");run.code=project_storage_check();return -1;}
   if(!project_path.empty()){if(!selected.empty()||list||check||arguments.size()!=1||run.keep||run.frame_limit)throw std::runtime_error("Project launch accepts only --project");project_start(fs::u8path(project_path));*argc=int(arguments.size());*argv=pointers.data();return 1;}
-  if(list){for(auto& p:profiles)if(!p.frontend&&std::string(p.id)!="database-check-play")std::printf("%s : %s [%s]\n",p.id,p.name,p.automatic?"automatic":"interactive");return -1;}
+  if(list){for(auto& p:profiles)if(!p.frontend&&std::string(p.id)!="database-check-play"&&std::string(p.id)!="background-setup-play")std::printf("%s : %s [%s]\n",p.id,p.name,p.automatic?"automatic":"interactive");return -1;}
   if(check){run.code=storage_check();return -1;}
   if(selected.empty()){
    if(run.keep||run.frame_limit)throw std::runtime_error("Lab options require --lab");
@@ -318,6 +324,7 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
   if(run.keep)write(run.folder/".keep","Explicit retention requested\n");
   run.snapshot_source=seed_override.empty()?std::string{}:fs::canonical(seed).u8string();
   copy_content(seed,run.folder/"content");seed_override.clear();fs::create_directory(run.folder/"user");
+  if(selected=="editor-entry-check"&&!editor_entry_check)editor_entry_begin();
   if(selected=="render-record-check")render_check_begin();
   if(selected=="project-session-check")project_check_begin();
   if(selected=="test-session-check"){owned_check=true;++owned_check_epoch;}
@@ -326,9 +333,38 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
  }catch(const std::exception& e){run.error=e.what();run.code=1;std::fprintf(stderr,"PowerSurge lab: %s\n",e.what());try{if(!run.folder.empty())remove_run();}catch(...){}return -1;}
 }
 extern "C" void ps_lab_tick(){
- project_tick();owned_tick();if(render_check){render_check_tick();return;}if(project_check){project_check_tick();return;}if(owned_check){owned_check_tick();return;}
+ project_tick();owned_tick();if(editor_entry_check){editor_entry_check_tick();return;}if(render_check){render_check_tick();return;}if(project_check){project_check_tick();return;}if(owned_check){owned_check_tick();return;}
  if(run.active&&switch_check)switch_check_tick();
  if(!run.active||run.completed)return;++run.frames;
+ if(run.id=="walls-check"){
+  static unsigned long long epoch=0;static int phase=0,checks=0,next_frame=30;static bool was_embedded=false,keep=false;
+  if(epoch!=generation){epoch=generation;phase=checks=0;next_frame=30;was_embedded=run.embedded;keep=run.keep;}
+  if(run.frames>=next_frame&&!bsl_host_boot_busy()){
+   char reason[1024]="";int result=ps_hub_wall_check(phase,reason,sizeof reason);std::printf("Wall phase %d: %d; %s\n",phase,result,reason);std::fflush(stdout);
+   if(result<0){run.code=1;run.error=reason;run.completed=true;}else{checks=result;if(phase==2)ps::ui::native_capture((run.folder/"wall-inspector.png").u8string().c_str());if(phase==4)run.completed=true;++phase;next_frame=run.frames+(phase==4?40:12);}
+  }
+  if(std::chrono::steady_clock::now()-run.started>std::chrono::seconds(75)){run.code=1;run.error="Wall proof deadline exceeded";run.completed=true;}
+  if(run.completed){run.result=ps::authoring::Json{{"passed",run.code==0&&phase==5},{"checks",checks},{"optional_collision",true},{"nine_cells",true},{"shared_document",true},{"actual_level_restart",phase>=5}}.dump();if(!keep){run.keep=false;fs::remove(run.folder/".keep");}if(!was_embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Wall slicing / collision / save journey passed",run.code?2:0);}return;
+ }
+ if(run.id=="background-setup-check"||run.id=="background-setup-play"){
+  static int setup_checks=0;static bool setup_embedded=false;if(run.id=="background-setup-check"&&run.frames==30)setup_embedded=run.embedded;int phase=-1;if(run.id=="background-setup-check"){const int frames[]={30,40,50,60,70};for(int i=0;i<5;++i)if(run.frames==frames[i])phase=i;}else if(run.frames==45)phase=5;
+  if(phase>=0){char error[1024]="";setup_checks=ps_hub_background_setup_check(phase,run.folder.u8string().c_str(),error,sizeof error);if(setup_checks<0){run.code=1;run.error=error;run.completed=true;}std::printf("Background setup phase %d: %d; %s\n",phase,setup_checks,error);std::fflush(stdout);}
+  if(run.id=="background-setup-check"&&run.frames==72)ps::ui::native_capture((run.folder/"background-setup.png").u8string().c_str());
+  if(!run.completed&&run.id=="background-setup-check"&&run.frames>=76&&fs::exists(run.folder/"background-setup.png")){run.result=ps::authoring::Json{{"passed",true},{"phase","saved"},{"checks",setup_checks}}.dump();run.completed=true;if(!ps_lab_test_project((run.folder/"content").u8string().c_str())){run.code=1;run.error="Saved background test continuation refused";}}
+  if(run.id=="background-setup-play"&&run.frames>=48)run.completed=true;
+  if(std::chrono::steady_clock::now()-run.started>std::chrono::seconds(75)){run.code=1;run.error="Background setup deadline exceeded";run.completed=true;}
+  if(run.completed&&(run.code||run.id=="background-setup-play")){run.result=ps::authoring::Json{{"passed",run.code==0&&setup_checks>0},{"checks",setup_checks},{"same_instance_snapshot",true},{"activation_without_level_reload",true}}.dump();if(!setup_embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Background creation / attachment checks passed",run.code?2:0);}return;
+ }
+ if(run.id=="background-check"){
+  static int service_checks=0,ui_checks=0;int phase=-1;if(run.frames==30)phase=0;if(run.frames==38)phase=1;if(run.frames==50)phase=2;if(run.frames==60)phase=3;
+  if(phase>=0){char error[1024]="";service_checks=ps_background_check(phase,run.folder.u8string().c_str(),error,sizeof error);if(service_checks<0){run.code=1;run.error=error;run.completed=true;}std::printf("Background checks phase %d: %d; %s\n",phase,service_checks,error);}
+  int ui_phase=-1;const int frames[]={70,74,80,86,92,98,104};for(int i=0;i<7;++i)if(run.frames==frames[i])ui_phase=i;
+  if(ui_phase>=0){char error[1024]="";ui_checks=ps_hub_background_check(ui_phase,error,sizeof error);if(ui_checks<0){run.code=1;run.error=error;run.completed=true;}std::printf("Background UI phase %d: %d; %s\n",ui_phase,ui_checks,error);}
+  run.result=ps::authoring::Json{{"passed",!run.code&&run.frames>=104},{"checks",std::max(0,service_checks)+std::max(0,ui_checks)},{"service_checks",service_checks},{"ui_checks",ui_checks},{"existing_renderer",true},{"shared_simulation_clock",true}}.dump();
+  if(run.frames==66)ps::ui::native_capture((run.folder/"background-course.png").u8string().c_str());if(run.frames==108)ps::ui::native_capture((run.folder/"background-editor.png").u8string().c_str());if(run.frames>108&&fs::exists(run.folder/"background-editor.png"))run.completed=true;
+  if(std::chrono::steady_clock::now()-run.started>std::chrono::seconds(60)){run.code=1;run.error="Background proof deadline exceeded";run.completed=true;}
+  if(run.completed){bsl_host_calendar_test_policy(0);if(!run.embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Registered background/editor checks passed",run.code?2:0);}return;
+ }
  if(run.id=="sky-check"){
   if(run.frames==30){char error[1024]="";int checks=ps_sky_check(run.folder.u8string().c_str(),error,sizeof error);run.code=checks<0?1:0;run.error=error;run.result=ps::authoring::Json{{"passed",checks>0},{"checks",checks},{"actual_gpu_readback",true},{"registered_sky",true},{"horizon_ratio",.01}}.dump();std::printf("Sky checks: %d; %s\n",checks,error);if(run.code)run.completed=true;}
   if(run.frames==36)ps::ui::native_capture((run.folder/"sky-course.png").u8string().c_str());
@@ -393,7 +429,7 @@ int finish_current(){
  run.active=false;return run.code;
 }
 }
-extern "C" int ps_lab_finish(){int code=finish_current();return project_check_finish(owned_finish(code));}
+extern "C" int ps_lab_finish(){int code=finish_current();return editor_entry_finish(project_check_finish(owned_finish(code)));}
 extern "C" unsigned long long ps_lab_generation(){return generation;}
 extern "C" bool ps_lab_spawn(const char* id){
  if(!id||!pending_lab.empty()||owned_busy()||project_pending()){bsl_shell_note("test","Stop the owned test before selecting another laboratory.",1);return false;}
@@ -406,7 +442,7 @@ extern "C" bool ps_lab_apply_switch(commandline_t* cmd){
  if(owned_pending())return owned_apply(cmd);
  if(pending_lab.empty())return true;
  auto next=std::move(pending_lab);pending_lab.clear();
- auto exe=run.exe.u8string();auto source=std::move(pending_seed);pending_seed.clear();auto entry=std::move(pending_entry);pending_entry.clear();if(!ps_hub_release_project()){bsl_shell_note("project","Unsaved drafts prevented laboratory replacement.",2);return false;}ps_lab_finish();
+ auto exe=run.exe.u8string();auto source=std::move(pending_seed);pending_seed.clear();auto entry=std::move(pending_entry);pending_entry.clear();if(!ps_hub_release_project()){bsl_shell_note("project","Unsaved drafts prevented laboratory replacement.",2);return false;}if(editor_entry_check)finish_current();else ps_lab_finish();
  if(!bsl_host_begin_lab_run()){run.code=1;std::fprintf(stderr,"Previous gameplay bindings survived teardown; laboratory refused.\n");return false;}
  run=Run{};seed_override=std::move(source);entry_override=std::move(entry);
  char option[]="--lab";char* av[]={exe.data(),option,next.data()};char** args=av;int argc=3;
@@ -431,7 +467,7 @@ extern "C" bool ps_lab_test_project(const char* folder){
   std::string entry=bsl_engine_level_file();if(entry.empty()||entry.find("presentation/")!=std::string::npos)entry="levels/cell-terrain.lev";
   if(!fs::is_regular_file(source/entry))return false;
   if(source==fs::canonical(run.folder/"content")){if(run.automatic&&!run.keep)seed_cleanup=run.folder;ps_lab_retain_authoring("Authoring source retained for snapshot test");}
-  pending_entry=entry;pending_seed=source;if(ps_lab_spawn(run.automatic?"database-check-play":"database"))return true;pending_seed.clear();pending_entry.clear();return false;
+  pending_entry=entry;pending_seed=source;if(ps_lab_spawn(run.automatic?(run.id=="background-setup-check"?"background-setup-play":"database-check-play"):"database"))return true;pending_seed.clear();pending_entry.clear();return false;
  }catch(const std::exception& e){bsl_shell_note("database",e.what(),2);return false;}
 }
 extern "C" void ps_lab_mark_saved(){
@@ -512,6 +548,49 @@ MenuVisuals menu_probe(){MenuVisuals p;auto* level=scripting_util_surgeengine_co
 void menu_capture(const char* name){
  auto* shot=video_take_snapshot();if(!shot)return;auto* previous=al_get_new_file_interface();al_set_standard_file_interface();
  al_save_bitmap((run.folder/name).u8string().c_str(),IMAGE2BITMAP(shot));al_set_new_file_interface(previous);image_destroy(shot);
+}
+// Actual script menu action -> durable owned Starter -> reopen proof. Signed: Atlas.
+void editor_entry_begin(){
+ if(!editor_entry_suite.folder.empty())throw std::runtime_error("Previous Editor proof is still owned");
+ editor_entry_check=true;editor_entry_phase=editor_entry_checks=0;editor_entry_check_root.clear();editor_entry_manifest.clear();editor_entry_source.clear();editor_entry_identity.clear();editor_entry_menu_progress.clear();editor_entry_began=std::chrono::steady_clock::now();
+}
+int editor_entry_finish(int code){
+ if(editor_entry_suite.folder.empty())return code;
+ if(editor_entry_check){editor_entry_check=false;code=code?code:1;}
+ try{
+  if(!owned(editor_entry_suite.folder,editor_entry_suite.root)||!owns_lease(editor_entry_suite))throw std::runtime_error("Editor proof cleanup ownership refused");
+  auto ended=take_run(run);run=take_run(editor_entry_suite);run.keep=code!=0;remove_run();editor_entry_suite=Run{};run=take_run(ended);editor_entry_check_root.clear();
+ }catch(const std::exception& e){std::fprintf(stderr,"Editor proof retained: %s\n",e.what());release_lease_for(editor_entry_suite);return 1;}return code;
+}
+void editor_entry_check_tick(){
+ auto check=[](bool okay,const char* why){if(!okay)throw std::runtime_error(why);++editor_entry_checks;};
+ try{
+  if(std::chrono::steady_clock::now()-editor_entry_began>std::chrono::seconds(150))throw std::runtime_error("Main menu Editor entry proof timed out");
+  if(project_next||project_resume||owned_pending()||bsl_host_boot_busy())return;
+  // Authoring pauses the level clock: only menu-script readiness uses elapsed level time. Signed: Atlas.
+  if((editor_entry_phase==0||editor_entry_phase==2)&&level_time()<.1f)return;
+  if(editor_entry_phase==0||editor_entry_phase==2){
+   if(std::string(bsl_engine_level_file())!="levels/presentation/mainmenu.lev")return;auto menu=menu_probe();if(!menu.menu)return;
+   if(editor_entry_phase==0){
+    editor_entry_suite.root=storage();editor_entry_suite.original=run.original;editor_entry_suite.folder=editor_entry_suite.root/("run-editor-entry-"+ps::project::stamp());
+    check(fs::create_directory(editor_entry_suite.folder),"Cannot allocate owned Editor proof suite");write(editor_entry_suite.folder/".owner",std::string(run_magic)+editor_entry_suite.folder.filename().u8string()+"\n");check(take_lease_for(editor_entry_suite,editor_entry_suite.folder),"Cannot lease Editor proof suite");editor_entry_check_root=editor_entry_suite.folder;
+    const char* progress=std::getenv("BSL_PROGRESS_PATH");editor_entry_menu_progress=progress?progress:"";check(!fs::exists(editor_entry_check_root/"Starter"),"Owned Starter already exists");
+   }else check(read(editor_entry_check_root/"Starter/content/levels/editor-base.lev")==editor_entry_source,"Leaving Editor changed the persistent source");
+   auto* direction=surgescript_var_set_number(surgescript_var_create(),3);const surgescript_var_t* args[]={direction};auto* result=surgescript_var_create();surgescript_object_call_function(menu.menu,"moveSelection",args,1,result);int selected=int(surgescript_var_get_number(result));surgescript_var_destroy(result);surgescript_var_destroy(direction);check(selected==3,"Main menu Editor is not the fourth action");
+   surgescript_object_call_function(menu.menu,"activate",nullptr,0,nullptr);check(project_next.has_value(),ps_lab_editor_error());run.completed=true;run.code=0;run.result="{\"passed\":true,\"phase\":\"opening_owned_editor\"}";++editor_entry_phase;return;
+  }
+  auto target=editor_entry_check_root/"Starter";BslShellState view{};bsl_shell_snapshot(&view);if(!view.editing||ps_hub_open())return;
+  check(run.project&&run.folder==target,"Menu opened a disposable source instead of Starter");check(std::string(bsl_engine_level_file())=="levels/editor-base.lev","Starter did not load the maintained editor base");check(!ps_hub_open(),"Main menu Editor unexpectedly opened Database");
+  const char* progress=std::getenv("BSL_PROGRESS_PATH");check(progress&&ps::project::contains_path(target/".powersurge",fs::u8path(progress))&&progress!=editor_entry_menu_progress,"Authoring progress is not isolated from the menu");
+  check(run.project->json["entry_level"]=="level:editor-base"&&fs::is_regular_file(target/"content/terrain/editor-base.json"),"Starter entry or base terrain is missing");
+  if(editor_entry_phase==1){
+   editor_entry_manifest=read(target/"powersurge.project.json");editor_entry_identity=run.project->json["id"].get<std::string>();editor_entry_source=read(target/"content/levels/editor-base.lev")+"\n// Atlas owned proof: existing Starter must survive menu re-entry.\n";ps::authoring::atomic_file(target/"content/levels/editor-base.lev",editor_entry_source);
+   check(!fs::exists(target/".powersurge/progress.bsp"),"Starter imported another run's saved progress");check(ps_lab_spawn("editor-entry-check"),"Cannot return to the menu for Starter reopen proof");editor_entry_phase=2;return;
+  }
+  check(editor_entry_phase==3,"Unexpected Editor proof phase");check(read(target/"powersurge.project.json")==editor_entry_manifest&&run.project->json["id"]==editor_entry_identity&&read(target/"content/levels/editor-base.lev")==editor_entry_source,"Existing Starter was overwritten or migrated");
+  check(ps_hub_native_owned_edit(2),"Cannot prepare a shared dirty draft");auto forbidden=(editor_entry_check_root/"must-not-create").u8string();PsProjectRequest request{1,PS_PROJECT_NEW,generation,forbidden.c_str(),"Must not create"};PsProjectReply reply{};check(ps_project_request(&request,&reply)==PS_TEST_DIRTY&&!fs::exists(fs::u8path(forbidden)),"Dirty source was replaced or a project created before refusal");check(ps_hub_native_owned_edit(3),"Dirty-source proof did not restore its draft");
+  auto reports=run.exe.parent_path()/"lab-reports";fs::create_directories(reports);run.result=ps::authoring::Json{{"passed",true},{"checks",editor_entry_checks},{"menu_action",true},{"persistent_source",true},{"existing_starter_preserved",true},{"database_closed",true},{"source_template_version",ps::authoring::parse(read(target/"content/database/records/level-editor-base.json"))["source_template"]["version"]}}.dump();ps::authoring::atomic_file(reports/"editor-entry-result.json",run.result+'\n');ps::ui::native_capture((reports/"editor-entry.png").u8string().c_str());run.completed=true;run.code=0;editor_entry_check=false;std::printf("Main menu Editor entry: %d checks passed\n",editor_entry_checks);engine_quit();
+ }catch(const std::exception& e){run.error=e.what();run.code=1;run.completed=true;editor_entry_check=false;std::fprintf(stderr,"Main menu Editor entry failed: %s\n",e.what());engine_quit();}
 }
 void menu_check_tick(){
  static unsigned long long epoch=0;static int checks=0,before=0,after=0;

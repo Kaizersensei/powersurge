@@ -58,6 +58,11 @@ const char* level_version();
 const char* level_author();
 const char* level_license();
 const char* level_bgtheme();
+/* Editor-only background viewport; no runtime camera mutation. Signed: Mech.
+ * Convert physical window pixel p to pre-zoom native screen coordinates with
+ * (window_origin + p * window_factor) / zoom; the inverse draws an outline. */
+typedef struct BgEditorView {v2d_t camera,size,window_origin,window_factor;float zoom;} BgEditorView;
+bool level_background_editor_view(BgEditorView*);
 
 /* players */
 void level_change_player(struct player_t *new_player); /* character switching */

@@ -19,6 +19,22 @@ void ps_hub_suspend_for_transition(void);
 void ps_hub_toggle(void);
 bool ps_hub_open(void);
 void ps_hub_frame(void);
+void ps_hub_wall_toggle(void);
+void ps_hub_wall_frame(void);
+void ps_hub_wall_tick(void);
+void ps_hub_wall_thumbs_collect(void);
+void ps_hub_wall_detach(void);
+bool ps_hub_wall_open(void);
+bool ps_hub_wall_sample(float x,float y);
+bool ps_hub_wall_view(bool canvas,bool focus,bool navigation,bool* handled);
+int ps_hub_wall_check(int phase,char* error,unsigned capacity);
+void ps_hub_background_frame(void);
+void ps_hub_background_tick(void);
+/* Returns pointer capture; hotkeys_handled prevents editor commands leaking through. */
+bool ps_hub_background_view(bool enabled,bool canvas,bool focus,bool navigation,bool* hotkeys_handled);
+bool ps_hub_background_arranging(void);
+int ps_hub_background_setup_check(int phase,const char* owned_root,char* error,unsigned capacity);
+int ps_hub_background_check(int phase,char* error,unsigned capacity);
 void ps_hub_shutdown(void);
 void bsl_database_snapshot_clear(void);
 #ifdef __cplusplus

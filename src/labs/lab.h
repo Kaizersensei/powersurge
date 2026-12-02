@@ -16,6 +16,9 @@ void ps_lab_test_info(PsLabTestInfo*);
 int ps_lab_edit_level(int version,unsigned long long generation,const char* project,const char* level,PsLabTestReply*);
 bool ps_lab_retain_project(const char* project,const char* reason);
 int ps_lab_prepare(int* argc, char*** argv);
+/* Main-menu authoring entry; uses a durable Starter, never a disposable authoring default. */
+bool ps_lab_open_editor(void);
+const char* ps_lab_editor_error(void);
 bool ps_lab_active(void);
 bool ps_lab_automatic(void);
 const char* ps_lab_preferences(void);

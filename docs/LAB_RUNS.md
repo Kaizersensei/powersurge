@@ -113,3 +113,32 @@ The proof introduces no external test framework. Its celestial cycle is explicit
 Open **Test > Laboratories > Sky / calendar and clouds course**, or `--lab sky`. This new course opts into a registered sky profile and uses a transparent authored background. Existing courses retain their backgrounds. F12 edits the course; F10 > Skies edits its saved profile, and F10 > Levels > Sky / far background controls the level attachment. Start a fresh test to apply saved definitions.
 
 `--lab sky-check` verifies profile validation, optional attachments, shared-document save/reopen, actual GPU gradients/clouds, calendar palettes, viewport-independent horizon displacement, cloud phase across wind changes, graphics-state restoration and transparent/opaque background layering. It captures the course, definition surface and four time-of-day samples in the disposable lab workspace when explicitly retained. No external test runner is required.
+
+
+## Registered background composition proof
+
+Open **Test > Laboratories > Registered background composition course**, or `--lab backgrounds`. It layers original transparent hills and a fractional-timed foreground RGBA marker over the registered sky. The source course and all previous levels remain separate. `--lab background-check` exercises registry/asset validation, sparse override precedence/reset, the existing renderer's real alpha/parallax/scale/origin/animation output, failed staging and actual menu/dialogue timing.
+
+BG03 adds Level > Background layers and Database > Backgrounds / Background Layers over the same documents. The loaded-level drawer edits placement order/properties and explicitly previews captured drafts. Native checks additionally cover atomic whole-composition swaps, stale identities/drafts, failed asset staging, retained runtime overrides, clip phase/reset, removal/undo semantics, peak-budget boundaries, shared template drafts/external conflicts, actual drawer rendering, preview-versus-save separation and undo/save/restoration. The retained proof captures both course and drawer. Direct viewport manipulation and new registry-entry creation remain separate; there is no parallel renderer or generated `.bg` editor.
+
+
+## Background setup and creation
+
+Test > Laboratories now includes the background composition, background renderer/editor, sky/calendar, sky/profile and environment cases directly. Background creation / attachment checks (`--lab background-setup-check`) starts on the registered legacy plain level, refreshes a new project PNG, creates template/composition records, verifies refused/committed/interrupted/conflicting creation and original level recovery, then attaches and previews without changing actor identity/HP/inventory. It subsequently enters a fresh same-instance disposable test and verifies saved definitions/attachment reach the normal loader. The continuation is internal and is omitted from the lab list. No external test framework is needed. Retention is explicit; normal automatic runs clean their own source and continuation workspaces. Signed: President.
+
+
+Background viewport and window policy (President, 2026-11-28):
+- Startup is maximized or fullscreen. Windows restored windows fit their monitor work area including taskbar reservations; F11 retains monitor and maximized/restored state.
+- New background PNGs belong below `images/background/`, including subfolders. Refresh image list rescans. Existing registered image paths remain valid until their source is changed; legacy `.bg` scripts resolve their own declared image paths.
+- Level > Background layers: Preview drafts, then enable Arrange layers in viewport. Click/drag a visible unlocked layer; release makes one undoable shared-draft edit. Esc/right-click cancels a drag, then Esc exits arrangement. Middle drag pans; Ctrl+wheel zooms the editor only. Ctrl+Z/Y undo/redo and queue preview; Ctrl+S saves the selected composition.
+- Eye/solo/lock and Show/unlock all are transient editor views, never runtime visibility or saved properties. Selection outline stays available for hidden/locked layers. Picking uses image bounds, not alpha pixels. Rendering repeat budgets still apply.
+- Reset runtime layer is queued at the update boundary, clears its overrides and restarts its animation/motion. Dragging is refused while a runtime position override is active. View/scene/draft changes cancel an active drag; full Preview remains the recovery path after conflicting edits. Source files and normal progress are never autosaved by dragging.
+- Creation journal `record_version:2` enforces the dedicated folder; absent/explicit1 preserves exact old creation semantics for recovery. Unknown/fractional versions are retained and refused. Definition version remains1.
+Signed: President.
+
+
+The `editor-entry-check` native CLI scenario exercises the real main-menu Editor action, creates a durable-style Starter inside its owned temporary suite, returns to the menu and reopens it, verifies source/identity retention, progress isolation and refusal to replace a dirty project. It does not touch the actual application projects/Starter folder. Successful CLI runs tear down their source/lease/suite; an unfinished proof retains its owned files for recovery. Main menu Editor itself opens a normal permanent workspace, separate from this test. Signed: President / Atlas.
+
+Shared UI checks include the original32px helper atlas, nearest sampling, valid nonempty cells, text fallbacks, source-size cap and mapped command/section/object keys. Editor interaction checks render the icon legend and continue the real palette drag/drop/save journey. Artist CSVs are shipped as source documentation; raw captures remain private. Signed: President.
+
+Wall Tool: `--lab walls` opens the hands-on rectangle/decorative/solid/foreground course; `--lab walls-check` verifies nine-cell geometry, native drawing, optional collision/openings, shared drafts/conflict handling and actual level restart. Test > Laboratories exposes both in the current instance. Signed: President.

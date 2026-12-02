@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Default game resources",
+  "directories": [
+    "images",
+    "fonts",
+    "musics",
+    "samples",
+    "textures",
+    "videos",
+    "characters",
+    "generated",
+    "sprites",
+    "materials",
+    "walls"
+  ]
+}

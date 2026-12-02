@@ -1,5 +1,6 @@
 // Shared presentation controls; runtime state stays in the foundation/terrain providers. Signed: President.
 #include "widgets.hpp"
+#include "icons.hpp"
 #include "imgui_internal.h"
 #include "../editor_shell/shell.h"
 #include "../labs/lab.h"
@@ -273,7 +274,7 @@ extern "C" void ps_ui_conversation(const PsUiConversation* m){
   }ImGui::PopID();
  }
  last_selection=m->selected;ImGui::EndChild();ImGui::PopStyleVar();
- if(ImGui::Button(find("dialogue.confirm")->label))accept=true;ImGui::SameLine();if(ImGui::Button(find("dialogue.cancel")->label))cancel=true;
+ if(ps::ui::icon_button(find("dialogue.confirm")->label,ImVec2(0,0),"dialogue.confirm"))accept=true;ImGui::SameLine();if(ps::ui::icon_button(find("dialogue.cancel")->label,ImVec2(0,0),"dialogue.cancel"))cancel=true;
  ImGui::TextWrapped("%s: choose   %s: back",ps::ui::shortcut("dialogue.confirm"),ps::ui::shortcut("dialogue.cancel"));end_panel();
  ImGui::EndDisabled();ImGui::PopID();ImGui::PopID();
  if(m->open&&input_armed){if(clicked>=0)delta=clicked-m->selected;ps_ui_navigate(m->owner,m->epoch,m->selected,m->count,delta,accept,cancel);}
@@ -298,6 +299,7 @@ extern "C" void ps_ui_tools(){
 extern "C" int ps_ui_check(char* error,unsigned capacity){
  int checks=0;try{
   auto check=[&](bool ok,const char* why){if(!ok)throw std::runtime_error(why);checks++;};
+  int icon_checks=ps::ui::icons_check(error,capacity);check(icon_checks>0,error);checks+=icon_checks;
   check(ready,"Game skin assets were not loaded");check(ps::ui::appearance_number(nullptr,"font_size",24)==24,"Null appearance config did not default");
   auto* c=al_create_config();for(const char* text:{"","nan","inf","24garbage"}){al_set_config_value(c,"editor","font_size",text);check(ps::ui::appearance_number(c,"font_size",24)==24,"Malformed appearance value was accepted");}al_set_config_value(c,"editor","font_size","32");check(ps::ui::appearance_number(c,"font_size",24)==32,"Valid appearance value lost");al_destroy_config(c);
   check(normalized(0,0,100)==0&&normalized(100,0,100)==1,"Meter endpoints differ");check(normalized(1,1,1)<0&&normalized(NAN,0,100)<0,"Unavailable meter range not identified");
@@ -319,7 +321,7 @@ ImVec2 menu_display(float x,float y){
  return ImVec2((x-zero.x)/(unit.x-zero.x),(y-zero.y)/(unit.y-zero.y));
 }
 void menu_point(PsUiMenuAction action,int index){auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();menu_points.push_back({action,index,ImVec2((a.x+b.x)*.5f,(a.y+b.y)*.5f)});}
-bool menu_button(const char* label,PsUiMenuAction action,int index=0){bool clicked=ImGui::Button(label);menu_point(action,index);if(clicked)ps_ui_menu_request(action,index);return clicked;}
+bool menu_button(const char* label,PsUiMenuAction action,int index=0){bool clicked=ps::ui::icon_button(label);menu_point(action,index);if(clicked)ps_ui_menu_request(action,index);return clicked;}
 }
 extern "C" bool ps_ui_menu_active(){return menu_open;}
 extern "C" void ps_ui_menu_clear(){

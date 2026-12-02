@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "kind": "background_composition",
+  "id": "background:editor-base",
+  "name": "Editor base layers",
+  "level": "level:editor-base",
+  "layers": []
+}

@@ -157,3 +157,14 @@ PowerSurge is being developed incrementally through isolated prototypes, integra
 Its central ambition, however, is consistent: **to create a unified, extensible 2D game engine that gives developers the tools to build mechanically rich, interconnected worlds without sacrificing the responsiveness and accessibility of classic arcade games.**
 
 For Densetsu, PowerSurge serves as both a development platform and an opportunity to consolidate years of gameplay experimentation into reusable technology. For other creators, the long-term goal is to provide an open-source foundation that encourages experimentation, customization and the creation of games that combine genres rather than remaining confined by them.
+
+
+### Authoring and resource sources
+
+Main Menu > Editor opens the maintained starter workspace directly. On first use it creates `projects/Starter` beside the application; subsequent visits preserve its saved source and entry. File > New project uses the latest starter template, and File > Open project can use another permanent location. See [starter maintenance](docs/STARTER_TEMPLATE.md).
+
+Curate resource files under `assets/game/` between builds. The asset-set manifest declares the resource directories. Portable/installed assembly combines them with the level/database/script definitions; runtime asset paths remain unchanged. Builds copy from source and never write back into it. Historical resource copies in `labs/content/` are excluded from active assembly. See [asset source notes](assets/README.md).
+
+Helper icons use the original32px atlas, never enlarged. Help > UI icon legend / Reload UI icons exposes the meanings and a safe refresh. The artist [request CSV](docs/UI_ICON_REQUESTS.csv) lists missing artwork; [placements CSV](docs/UI_ICON_PLACEMENTS.csv) includes current and proposed uses.
+
+Signed: President.

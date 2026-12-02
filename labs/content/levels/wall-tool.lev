@@ -1,0 +1,14 @@
+// Maintained editor-base source template v1. Signed: Atlas.
+// New projects copy this template; existing Starter projects retain their own files/entry.
+name "Wall Tool"
+author "Kaizer / Atlas"
+version "0.1"
+requires "0.6.1"
+theme "themes/presentation.brk"
+bgtheme "themes/sky-study.bg"
+spawn_point 4096 4096
+setup "BSL Runtime Setup" "Default Camera" "BSL Pause and Quit"
+players "None"
+brick 0 0 0
+brick 0 8192 8192
+entity "BOR Michio" 4096 4096

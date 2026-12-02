@@ -1,3 +1,4 @@
+#include "../walls/runtime.h"
 /*
  * Open Surge Engine
  * renderqueue.c - render queue
@@ -55,6 +56,7 @@ enum {
     TYPE_SSOBJECT_GIZMO,
     TYPE_SSOBJECT_DEBUG,
 
+    TYPE_WALL,
     TYPE_BACKGROUND,
     TYPE_FOREGROUND,
     TYPE_WATERBG,
@@ -112,6 +114,14 @@ struct renderqueue_entry_t {
 };
 #endif
 
+/* Separate pre-actor wall pass; foreground walls follow cell terrain in level.c. */
+static float zindex_wall(renderable_t r){(void)r;return .49f;}
+static void render_wall(renderable_t r,v2d_t camera){(void)r;ps_walls_render(camera.x,camera.y,false);}
+static int ypos_wall(renderable_t r){(void)r;return 0;}
+static texturehandle_t texture_wall(renderable_t r){(void)r;return 0;}
+static const char* path_wall(renderable_t r,char* dest,size_t size){(void)r;str_cpy(dest,"walls",size);return dest;}
+static int type_wall(renderable_t r){(void)r;return TYPE_WALL;}
+static bool translucent_wall(renderable_t r){(void)r;return true;}
 /* vtables */
 static float zindex_player(renderable_t r);
 static float zindex_item(renderable_t r);
@@ -319,6 +329,7 @@ static const renderable_vtable_t VTABLE[] = {
         .is_translucent = is_translucent_ssobject_gizmo
     },
 
+    [TYPE_WALL] = {.zindex=zindex_wall,.render=render_wall,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_wall,.is_translucent=translucent_wall},
     [TYPE_BACKGROUND] = {
         .zindex = zindex_background,
         .render = render_background,
@@ -679,7 +690,7 @@ void renderqueue_end()
                 al_set_render_state(ALLEGRO_WRITE_MASK, ALLEGRO_MASK_RGBA);
 
             /* set z to a value in [0,1] according to the z-order of the entry */
-            float z = 1.0f - (float)sorted_buffer[j]->zorder / (float)(buffer_size - 1);
+            float z = buffer_size > 1 ? 1.0f - (float)sorted_buffer[j]->zorder / (float)(buffer_size - 1) : 0.5f;
 
             /* map z from [0,1] to [-1,1], the range of the default
                orthographic projection set by Allegro */
@@ -1276,8 +1287,8 @@ bool is_translucent_brick(renderable_t r) { return false; }
 bool is_translucent_brick_mask(renderable_t r) { return false; }
 bool is_translucent_brick_debug(renderable_t r) { return false; }
 bool is_translucent_brick_path(renderable_t r) { return false; }
-bool is_translucent_background(renderable_t r) { return false; }
-bool is_translucent_foreground(renderable_t r) { return false; }
+bool is_translucent_background(renderable_t r) { return background_is_managed(r.theme); }
+bool is_translucent_foreground(renderable_t r) { return background_is_managed(r.theme); }
 bool is_translucent_waterbg(renderable_t r) { return true; }
 bool is_translucent_waterfg(renderable_t r) { return true; }
 
@@ -1491,3 +1502,5 @@ void render_waterfg(renderable_t r, v2d_t camera_position)
 {
     waterfx_render_fg(camera_position);
 }
+
+void renderqueue_enqueue_walls(void){if(!ps_walls_count())return;renderqueue_entry_t entry={.renderable.dummy=NULL,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}

@@ -1,0 +1,172 @@
+﻿status,surface,place_or_control,icon,grid_row_1_based,grid_column_1_based,display_px,notes
+supplied,Icon legend,Confirm,confirm,1,1,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Info,info,1,2,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Combat / battle,combat,1,3,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Character / actor,actor,1,4,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Reload,reload,1,5,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Cancel,cancel,1,6,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Help,help,1,7,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Generic marker,marker,1,8,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Not allowed,not-allowed,1,9,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Backgrounds,backgrounds,1,10,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Sound,sound,1,11,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Non-dialog messages,message,1,12,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Event,event,1,13,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Dialogs,dialogs,1,14,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Tools / configuration,tools,1,15,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Explosive,explosive,1,16,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Deadly,deadly,1,17,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Spike,spike,1,18,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Water / wet,water,1,19,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Cold / freeze,cold,1,20,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Wait / working,working,2,1,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Freehand,freehand,2,2,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Clock / calendar,calendar,2,3,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Save,save,2,4,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Favorite marker,favorite,2,5,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Stats,stats,2,6,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Ladder,ladder,2,7,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Bar,bar,2,8,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Pole,pole,2,9,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+supplied,Icon legend,Burn / fire,fire,2,10,<=32,Original sheet; grid coordinates are one-based; all30 meanings registered
+integrated,Shared labeled buttons,Assign,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Back,cancel,1,6,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Backgrounds,backgrounds,1,10,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Cancel,cancel,1,6,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Characters,actor,1,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Close database,cancel,1,6,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Continue,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Create level,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Create record,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Edit shared template...,backgrounds,1,10,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Editor controls,help,1,7,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Events,event,1,13,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,New background...,backgrounds,1,10,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,New layer template...,backgrounds,1,10,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Objects,actor,1,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Properties,info,1,2,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,References,info,1,2,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Refresh image list,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reload,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reload level,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reload materials,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reload project index,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reload saved source,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Replace level and start,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reset runtime layer,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Reset to template,reload,1,5,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Resume,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save,save,2,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save all,save,2,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save and start lab,save,2,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save attachment + preview,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save project copy...,save,2,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save project...,save,2,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Save record,save,2,4,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Select / Inspect,info,1,2,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Stop test / return to source,cancel,1,6,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Terrain,freehand,2,2,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Shared labeled buttons,Use / Equip,confirm,1,1,<=32,Only matched controls in the editor/database/background/dialogue surfaces; labels and native IDs retained
+integrated,Mapped UI / palette,command.door.next,marker,1,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.door.previous,marker,1,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.events,event,1,13,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.help,help,1,7,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.home,marker,1,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.inspect,info,1,2,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.log,message,1,12,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.reload,reload,1,5,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.resume,confirm,1,1,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.save,save,2,4,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,command.terrain.reload_materials,reload,1,5,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,dialogue.cancel,cancel,1,6,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,dialogue.confirm,confirm,1,1,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BOR Bar,bar,2,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BOR Bar Curve,bar,2,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BOR Bar Peak,bar,2,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BOR Bar Straight,bar,2,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BOR Ladder,ladder,2,7,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BOR Pole,pole,2,9,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,object.BSL Event Anchor,event,1,13,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Attributes,stats,2,6,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Background Layers,backgrounds,1,10,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Backgrounds,backgrounds,1,10,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Battle Animation,combat,1,3,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Battle Animation 2,combat,1,3,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Battle Screen,combat,1,3,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Characters,actor,1,4,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Common Events,event,1,13,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Dialogue & Choices,dialogs,1,14,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Enemies,actor,1,4,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Enemy Groups,combat,1,3,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Fields,marker,1,8,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Hero Status,stats,2,6,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Skies,backgrounds,1,10,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.System,tools,1,15,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.System 2,tools,1,15,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,section.Vocabulary,dialogs,1,14,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,status.error,not-allowed,1,9,<=32,Palette icons do not change world sprites or gameplay definitions
+integrated,Mapped UI / palette,status.info,info,1,2,<=32,Palette icons do not change world sprites or gameplay definitions
+requested,Editor toolbar,Select / Inspect,Select / cursor,2,11,32,Distinct from information; suggested empty cell only
+requested,Terrain toolbar,Erase,Erase,2,12,32,Distinct brush action; suggested empty cell only
+requested,Terrain toolbar,Line / two-click line,Straight line,2,13,32,; suggested empty cell only
+requested,Terrain toolbar,Linear / Over / Under,Curve / smoothing,2,14,32,; suggested empty cell only
+requested,Terrain tools,Closed multipoint shape,Closed polygon,2,15,32,Planned surface; suggested empty cell only
+requested,Terrain tools,Fill closed shape,Fill,2,16,32,Planned surface; suggested empty cell only
+requested,Terrain tools,Hollow closed shape,Outline / hollow,2,17,32,Planned surface; suggested empty cell only
+requested,Palette and Database,Terrain materials,Materials / texture,2,18,32,; suggested empty cell only
+requested,Editor toolbar,Decoration palette,Decoration,2,19,32,; suggested empty cell only
+requested,Database,Levels; minimap/world map,Level / map,2,20,32,Map variants may need separate images; suggested empty cell only
+requested,Database,Sequences,Sequence,3,1,32,Level order; distinct from gameplay quests; suggested empty cell only
+requested,Database and game menu,Items / Inventory,Inventory / item,3,2,32,; suggested empty cell only
+requested,Database and game menu,Equipment / assigned weapon,Equipment,3,3,32,; suggested empty cell only
+requested,Game menus and Database,Shops / transactions,Shop,3,4,32,; suggested empty cell only
+requested,Game menu and Database,Quests / Quest log,Quest log,3,5,32,; suggested empty cell only
+requested,Database,Skills; base/unlockable abilities,Ability / skill,3,6,32,Character independent; suggested empty cell only
+requested,Database,Professions; levels; unlocks,Progression / experience,3,7,32,; suggested empty cell only
+requested,Database / event templates,Switches,Switch,3,8,32,; suggested empty cell only
+requested,Database / inspector,Variables,Variable,3,9,32,; suggested empty cell only
+requested,Editor and database,Undo,Undo,3,10,32,; suggested empty cell only
+requested,Editor and database,Redo,Redo,3,11,32,; suggested empty cell only
+requested,Project and definitions,New project / New record / Add layer,New / add,3,12,32,; suggested empty cell only
+requested,Project and assets,Open project / asset browser,Open / folder,3,13,32,; suggested empty cell only
+requested,Definitions and placements,Duplicate layer / object / shape,Duplicate,3,14,32,; suggested empty cell only
+requested,Definitions and placements,Delete / remove,Delete,3,15,32,Distinct from cancel; suggested empty cell only
+requested,Background and layer inspectors,Editor-only visibility,Eye visible,3,16,32,; suggested empty cell only
+requested,Background and layer inspectors,Hidden in editor,Eye hidden,3,17,32,; suggested empty cell only
+requested,Background and layer inspectors,Solo layer,Solo,3,18,32,; suggested empty cell only
+requested,Background and object inspectors,Lock editing / dragging,Lock,3,19,32,; suggested empty cell only
+requested,Background and object inspectors,Unlock,Unlock,3,20,32,; suggested empty cell only
+requested,Terrain and object lists,Group / hierarchy,Group / hierarchy,4,1,32,; suggested empty cell only
+requested,Terrain and object lists,Save / place prefab,Prefab,4,2,32,; suggested empty cell only
+requested,Editor view,Pan camera,Pan / hand,4,3,32,; suggested empty cell only
+requested,Editor view,Zoom in,Zoom in,4,4,32,; suggested empty cell only
+requested,Editor view,Zoom out,Zoom out,4,5,32,; suggested empty cell only
+requested,Test controls,Start / resume test,Play / test,4,6,32,Distinct from confirmation; suggested empty cell only
+requested,Test controls,Stop test,Stop,4,7,32,Distinct from cancellation; suggested empty cell only
+requested,Asset management,Import asset / package,Import,4,8,32,; suggested empty cell only
+requested,Publishing,Export package / release,Export,4,9,32,; suggested empty cell only
+requested,Database,References / find usages,Link / reference,4,10,32,; suggested empty cell only
+requested,Helper object palette,Temporary / permanent checkpoint,Checkpoint,4,11,32,Two variants useful; suggested empty cell only
+requested,Helper object palette,Teleporter / level exit,Teleporter / door,4,12,32,Distinct from generic marker; suggested empty cell only
+requested,Event palette,Trigger volume,Trigger,4,13,32,; suggested empty cell only
+requested,Environment / presentation,Particle recipes,Particles,4,14,32,; suggested empty cell only
+requested,Environment / materials,Light and lighting profile,Light,4,15,32,; suggested empty cell only
+requested,Materials / presentation,Shader profiles,Shader / effect,4,16,32,Distinct from damage statuses; suggested empty cell only
+requested,World / environment,Weather profiles / sky,Weather / cloud,4,17,32,; suggested empty cell only
+requested,World / environment,Wind fields,Wind,4,18,32,Existing wind arrow remains separate; suggested empty cell only
+requested,Diagnostics,Non-fatal warning,Warning,4,19,32,Not the not-allowed/error icon; suggested empty cell only
+requested,Palette / database,Search and filtering,Search,4,20,32,; suggested empty cell only
+requested,Audio authoring,Context-aware soundboard,Audio pack,5,1,32,Distinct from simple sound cue; suggested empty cell only
+candidate,State transitions / abilities,Use when corresponding surface is bound,combat,1,3,<=32,Registered now; no invented gameplay bindings
+candidate,Actor / object registry,Use when corresponding surface is bound,actor,1,4,<=32,Registered now; no invented gameplay bindings
+candidate,Environment audio / soundboards,Use when corresponding surface is bound,sound,1,11,<=32,Registered now; no invented gameplay bindings
+candidate,Notifications / diagnostics,Use when corresponding surface is bound,message,1,12,<=32,Registered now; no invented gameplay bindings
+candidate,Physics explosive flag,Use when corresponding surface is bound,explosive,1,16,<=32,Registered now; no invented gameplay bindings
+candidate,Lethal hazard flag,Use when corresponding surface is bound,deadly,1,17,<=32,Registered now; no invented gameplay bindings
+candidate,Spike hazard,Use when corresponding surface is bound,spike,1,18,<=32,Registered now; no invented gameplay bindings
+candidate,Wet / water reaction,Use when corresponding surface is bound,water,1,19,<=32,Registered now; no invented gameplay bindings
+candidate,Cold / freeze reaction,Use when corresponding surface is bound,cold,1,20,<=32,Registered now; no invented gameplay bindings
+candidate,Fire / burning reaction,Use when corresponding surface is bound,fire,2,10,<=32,Registered now; no invented gameplay bindings
+candidate,Pending operation,Use when corresponding surface is bound,working,2,1,<=32,Registered now; no invented gameplay bindings
+candidate,Calendar controls,Use when corresponding surface is bound,calendar,2,3,<=32,Registered now; no invented gameplay bindings
+candidate,Favorite records / assets,Use when corresponding surface is bound,favorite,2,5,<=32,Registered now; no invented gameplay bindings

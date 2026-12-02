@@ -26,7 +26,9 @@
 
 #include <string.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "image.h"
+#include "owned_png.h"
 #include "../presentation/video_presentation.h"
 #include "video.h"
 #include "logfile.h"
@@ -70,6 +72,31 @@ static const int MAX_IMAGE_SIZE = 4096; /* maximum image size for broad compatib
  * image_load()
  * Loads a image from a file
  */
+image_t* image_try_load_owned_png_file(ALLEGRO_FILE* file,unsigned max_pixels,bool memory,char* error,unsigned capacity)
+{
+    if(error && capacity)error[0]='\0';unsigned char header[24];
+    const unsigned char signature[]={137,80,78,71,13,10,26,10};
+    if(!file || al_fsize(file)<24 || al_fsize(file)>64*1024*1024 || !al_fseek(file,0,ALLEGRO_SEEK_SET) || al_fread(file,header,24)!=24 || memcmp(header,signature,8) || memcmp(header+12,"IHDR",4)){
+        if(error && capacity)snprintf(error,capacity,"Missing/invalid bounded PNG");return NULL;
+    }
+    uint32_t w=0,h=0;for(int i=0;i<4;i++){w=(w<<8)|header[16+i];h=(h<<8)|header[20+i];}
+    if(!w || !h || w>4096 || h>4096 || (uint64_t)w*h>max_pixels || !al_fseek(file,0,ALLEGRO_SEEK_SET)){
+        if(error && capacity)snprintf(error,capacity,"PNG dimensions/residency budget exceeded");return NULL;
+    }
+    int previous=al_get_new_bitmap_flags();al_set_new_bitmap_flags(memory?ALLEGRO_MEMORY_BITMAP:ALLEGRO_VIDEO_BITMAP);
+    /* Loading flags are distinct from bitmap creation flags. */
+    ALLEGRO_BITMAP* bitmap=al_load_bitmap_flags_f(file,".png",0);al_set_new_bitmap_flags(previous);
+    if(!bitmap || al_get_bitmap_width(bitmap)!=(int)w || al_get_bitmap_height(bitmap)!=(int)h){
+        if(bitmap)al_destroy_bitmap(bitmap);if(error && capacity)snprintf(error,capacity,"Cannot decode authored PNG");return NULL;
+    }
+    image_t* result=mallocx(sizeof *result);*result=(image_t){.data=bitmap,.w=w,.h=h,.path=NULL,.parent=NULL,.offx=0,.offy=0};return result;
+}
+image_t* image_try_load_owned_png(const char* path,unsigned max_pixels,char* error,unsigned capacity)
+{
+    ALLEGRO_FILE* file=path?al_fopen(asset_path(path),"rb"):NULL;
+    image_t* result=image_try_load_owned_png_file(file,max_pixels,false,error,capacity);if(file)al_fclose(file);return result;
+}
+
 image_t* image_load(const char* path)
 {
     bsl_presentation_loading_pump(); /* Keep texture-catalog loads responsive. Signed: President. */

@@ -1,8 +1,11 @@
+#include "../walls/runtime.hpp"
 #include "documents.hpp"
 #include "field_definition.hpp"
 #include "render_records.hpp"
 #include "world_records.hpp"
 #include "level_creation.hpp"
+#include "background_creation.hpp"
+#include "../core/owned_png.h"
 #include "../cell_terrain/materials.hpp"
 #include "../cell_terrain/material_images.hpp"
 #include "scoped_state.hpp"
@@ -10,6 +13,7 @@
 #include "../foundation/gameplay_records.hpp"
 #include "../foundation/learning_records.hpp"
 #include <atomic>
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -111,20 +115,37 @@ void Workspace::finish_edits(){for(auto& p:documents_)p.second->merge.clear();}
 bool Workspace::undo(Document& d){owns(d);if(d.undo.empty())return false;d.redo.push_back(d.source);d.source=d.undo.back();d.undo.pop_back();d.merge.clear();d.error.clear();return true;}
 bool Workspace::redo(Document& d){owns(d);if(d.redo.empty())return false;d.undo.push_back(d.source);d.source=d.redo.back();d.redo.pop_back();d.merge.clear();d.error.clear();return true;}
 std::vector<Json> Workspace::candidate(const Document* replacement,std::map<std::string,std::string>* inputs)const{return read_records([&](const std::string& name){auto raw=read_file(name=="project.json"?root_/"database/project.json":source_path(name));if(name=="project.json")require(raw==project_baseline_,"Database index changed externally; reopen project before saving");if(inputs)(*inputs)[name]=raw;if(replacement&&name==replacement->file)return replacement->source;return raw;});}
+std::vector<Json> Workspace::background_preview_records()const{
+ require(!creation_pending(),"Resolve interrupted creation before background preview");
+ std::map<std::string,std::string> drafts;
+ for(auto& entry:entries_)if(entry.kind=="background_layer_template"||entry.kind=="background_composition"){
+  auto found=documents_.find(entry.id);if(found==documents_.end())continue;auto& d=*found->second;
+  require(read_file(source_path(d.file))==d.baseline,"External background edit; reload/resolve before preview");auto j=parse(d.source);
+  if(entry.kind=="background_layer_template")require(j.at("source")==parse(d.baseline).at("source")||background::authoring_source_path(j.at("source").get<std::string>()),"Changed background source must be below images/background");
+  require(text(j,"id")==entry.id&&text(j,"kind")==entry.kind&&integer(j,"version")==1,"Stable background identity/kind/version cannot change");drafts.emplace(d.file,d.source);
+ }
+ return read_records([&](const std::string& name){if(name=="project.json"){auto raw=read_file(root_/"database/project.json");require(raw==project_baseline_,"Database index changed; reopen project before preview");return raw;}auto found=drafts.find(name);return found==drafts.end()?read_file(source_path(name)):found->second;});
+}
+void Workspace::verify_source(const Document& d)const{owns(d);require(read_file(source_path(d.file))==d.baseline&&!link(root_/"database/project.json")&&read_file(root_/"database/project.json")==project_baseline_,"Source/index changed externally; preview refused, draft preserved");}
 void Workspace::validate(Document& d)const{owns(d);
  auto j=parse(d.source),baseline=parse(d.baseline);require(text(j,"id")==d.id&&text(j,"kind")==text(baseline,"kind")&&integer(j,"version")==1,"Stable identity/kind/version cannot change in this surface");
+ if(text(j,"kind")=="background_layer_template")require(j.at("source")==baseline.at("source")||background::authoring_source_path(j.at("source").get<std::string>()),"Changed background source must be below images/background");
  if(text(j,"kind")=="switch"||text(j,"kind")=="variable")scoped_edit(baseline,j);
  if(text(j,"kind")=="level")require(j.at("scene")==baseline.at("scene")&&j.at("properties").at("terrain")==baseline.at("properties").at("terrain"),"Scene/terrain changes require a coordinated level migration; draft preserved");
  if(text(j,"kind")=="terrain_material_library"){require(j.value("palette",false)==baseline.value("palette",false),"Shared palette membership requires coordinated migration");require(j.at("legacy_path")==baseline.at("legacy_path"),"Changing a material-library attachment requires coordinated migration");auto a=baseline.at("materials"),b=j.at("materials");require(a.size()==b.size(),"Material creation/removal needs a reference migration");for(size_t i=0;i<a.size();++i)require(a[i].at("id")==b[i].at("id"),"Stable material identity/order cannot change in this surface");}
  if(text(j,"kind")=="sequence")require(j.at("file")==baseline.at("file"),"Sequence route changes require a coordinated migration; draft preserved");
  if(text(j,"kind")=="item")require(j.at("storage")==baseline.at("storage")&&j.at("slot")==baseline.at("slot"),"Structural storage/slot changes require a template migration; draft preserved");auto records=candidate(&d);compile(records);
- if(render_kind(text(j,"kind"))){auto registry=compile_render(records);std::set<std::string> assets;for(auto& entry:registry.libraries)for(auto& m:entry.second.materials){assets.insert(m["texture"].get<std::string>());if(m.contains("maps"))for(auto& map:m["maps"])if(map.is_string())assets.insert(map.get<std::string>());}for(auto& shader:registry.shaders)if(!shader.second.source.empty())assets.insert(shader.second.source);
+ if(render_kind(text(j,"kind"))){auto registry=compile_render(records);std::set<std::string> assets;for(auto& entry:registry.libraries)for(auto& m:entry.second.materials){assets.insert(m["texture"].get<std::string>());if(m.contains("maps"))for(auto& map:m["maps"])if(map.is_string())assets.insert(map.get<std::string>());}for(auto& layer:registry.background_templates)assets.insert(layer.second.source);for(auto& shader:registry.shaders)if(!shader.second.source.empty())assets.insert(shader.second.source);
   for(auto& asset:assets){auto at=root_;for(auto& part:fs::u8path(asset)){at/=part;require(!link(at),"Linked rendering asset refused");}require(fs::is_regular_file(at),"Missing rendering asset: "+asset);}
+  background::validate_sources(root_,registry.background_templates,registry.backgrounds);
   for(auto& entry:registry.libraries)for(auto color:cell::decode_materials(entry.second.legacy)){
    auto path=root_/fs::u8path(color.texture);auto identity=std::make_pair(fs::file_size(path),fs::last_write_time(path));auto key=path.u8string();auto old=validated_color_assets_.find(key);if(old!=validated_color_assets_.end()&&old->second==identity)continue;
    color.tint={255,255,255};cell::load_material_images({color},[&](const std::string& name){auto* previous=al_get_new_file_interface();al_set_standard_file_interface();auto* file=al_fopen((root_/fs::u8path(name)).u8string().c_str(),"rb");al_set_new_file_interface(previous);return file;});require(identity==std::make_pair(fs::file_size(path),fs::last_write_time(path)),"Rendering asset changed during validation");validated_color_assets_[key]=identity;
   }
  }
+ if(text(j,"kind")=="level"&&j.at("properties").contains("walls"))ps::walls::validate_sources(root_,ps::walls::decode(j["properties"]["walls"]));
+ if(text(j,"kind")=="level"&&j.at("properties").contains("background")){auto registry=compile_render(records);for(auto& layer:registry.background_templates){auto at=root_;for(auto& part:fs::u8path(layer.second.source)){at/=part;require(!link(at),"Linked background source refused");}require(fs::is_regular_file(at),"Missing background source");}background::validate_sources(root_,registry.background_templates,registry.backgrounds);}
+
 }
 void Workspace::save(Document& d){
  try{owns(d);source_path(d.file);Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted level creation before saving records");require(read_file(source_path(d.file))==d.baseline,"External file conflict; save refused, draft preserved");validate(d);if(!d.dirty())return;std::map<std::string,std::string> inputs;compile(candidate(&d,&inputs));
@@ -136,6 +157,7 @@ void Workspace::save(Document& d){
  }catch(const std::exception& e){d.error=e.what();throw;}
 }
 #include "level_creation.inc"
+#include "background_creation.inc"
 void Workspace::save_all(){unsigned saved=0;for(auto& p:documents_)if(p.second->dirty()){try{save(*p.second);saved++;}catch(const std::exception& e){throw std::runtime_error("Saved "+std::to_string(saved)+" documents; "+p.first+": "+e.what());}}}
 void Workspace::poll(){bool index_changed=read_file(root_/"database/project.json")!=project_baseline_;for(auto& p:documents_)p.second->external=index_changed||read_file(source_path(p.second->file))!=p.second->baseline;}
 void Workspace::reload(Document& d,bool discard){owns(d);require(discard||!d.dirty(),"Reload would discard edits; choose Discard explicitly");auto bytes=read_file(source_path(d.file));require(text(parse(bytes),"id")==d.id,"Reloaded identity changed; existing draft preserved");d.baseline=d.source=bytes;d.external=false;d.error.clear();d.undo.clear();d.redo.clear();d.merge.clear();d.checkpoint.clear();if(discard){auto file=draft_path(d.id);if(fs::exists(file)){auto j=parse(read_file(file));if(j.value("format",0)==1&&j.value("root","")==root_.u8string()&&j.value("id","")==d.id)fs::remove(file);}d.recovery=fs::exists(file);}}

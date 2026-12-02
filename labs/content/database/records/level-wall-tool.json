@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "kind": "level",
+  "id": "level:wall-tool",
+  "name": "Wall Tool",
+  "scene": "levels/wall-tool.lev",
+  "parent": "",
+  "location": {
+    "country": "",
+    "locality": "Editor base"
+  },
+  "properties": {
+    "editable": true,
+    "weather": {
+      "region": "",
+      "hemisphere": "inherit",
+      "indoor": false,
+      "preset": "",
+      "wind_factor": 1,
+      "precipitation_factor": 1
+    },
+    "terrain": {
+      "document": "terrain/wall-tool.json",
+      "materials": "terrain/cell-materials.json"
+    },
+    "background": null,
+    "sky": {
+      "profile": "sky:study",
+      "origin_y_px": 4096,
+      "px_per_m": 32,
+      "visible_indoors": false
+    },
+    "lighting": {
+      "profile": "lighting:terrain-static"
+    },
+    "walls": {
+      "version": 1,
+      "instances": [
+        {
+          "id": "wall-backdrop",
+          "name": "Decorative backdrop",
+          "source": "walls/2025-04-21_16-33-15_1188_01_10.png",
+          "rect": [
+            3808,
+            3872,
+            256,
+            256
+          ],
+          "margins": [
+            8,
+            8,
+            8,
+            8
+          ],
+          "solid": false,
+          "foreground": false,
+          "z": 0,
+          "brightness": 15,
+          "route": 0,
+          "tile_center": true,
+          "tile_edges": true,
+          "openings": []
+        },
+        {
+          "id": "wall-solid",
+          "name": "Optional solid wall",
+          "source": "walls/2025-04-21_16-33-15_1188_01_10.png",
+          "rect": [
+            4224,
+            3872,
+            256,
+            256
+          ],
+          "margins": [
+            8,
+            8,
+            8,
+            8
+          ],
+          "solid": true,
+          "foreground": false,
+          "z": 0,
+          "brightness": 15,
+          "route": 0,
+          "tile_center": true,
+          "tile_edges": true,
+          "openings": [
+            {
+              "id": "door",
+              "name": "Door",
+              "kind": "door",
+              "rect": [
+                80,
+                160,
+                64,
+                96
+              ]
+            },
+            {
+              "id": "window",
+              "name": "Window",
+              "kind": "window",
+              "rect": [
+                128,
+                64,
+                64,
+                64
+              ]
+            }
+          ]
+        },
+        {
+          "id": "wall-foreground",
+          "name": "Foreground / brightness",
+          "source": "walls/2025-04-21_16-33-15_1188_01_10.png",
+          "rect": [
+            4560,
+            3968,
+            192,
+            160
+          ],
+          "margins": [
+            8,
+            8,
+            8,
+            8
+          ],
+          "solid": false,
+          "foreground": true,
+          "z": 1,
+          "brightness": 10,
+          "route": 0,
+          "tile_center": true,
+          "tile_edges": true,
+          "openings": []
+        }
+      ]
+    }
+  }
+}

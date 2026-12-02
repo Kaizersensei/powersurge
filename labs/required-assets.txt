@@ -160,3 +160,39 @@ levels/sky-study.lev
 terrain/sky-study.json
 themes/sky-study.bg
 images/sky-study/transparent.png
+
+database/records/background-layer-far-hills.json
+database/records/background-layer-near-hills.json
+database/records/background-layer-rgba-marker.json
+database/records/background-study.json
+database/records/level-background-study.json
+images/background-study/far.png
+images/background-study/near.png
+images/background-study/marker.png
+levels/background-study.lev
+terrain/background-study.json
+
+# Dedicated background image library; legacy study paths retained. Signed: President.
+images/background/study/far.png
+images/background/study/near.png
+images/background/study/marker.png
+
+# Curated user helper atlas and semantic cell map. Signed: President.
+images/ui/helper-icons.png
+ui/helper-icons.json
+
+# Maintained editor base v2. Signed: President / Atlas.
+levels/editor-base.lev
+terrain/editor-base.json
+database/records/level-editor-base.json
+database/records/sequence-editor-base.json
+database/records/background-editor-base.json
+quests/editor-base.qst
+
+# Rectangular Wall Tool course. Signed: President.
+levels/wall-tool.lev
+terrain/wall-tool.json
+quests/wall-tool.qst
+database/records/level-wall-tool.json
+database/records/sequence-wall-tool.json
+walls/2025-04-21_16-33-15_1188_01_10.png

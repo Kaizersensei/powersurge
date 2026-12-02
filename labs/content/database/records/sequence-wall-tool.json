@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "kind": "sequence",
+  "id": "sequence:wall-tool",
+  "name": "Wall Tool",
+  "file": "quests/wall-tool.qst",
+  "levels": [
+    "level:wall-tool"
+  ]
+}

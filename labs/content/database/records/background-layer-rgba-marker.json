@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "kind": "background_layer_template",
+  "id": "background-layer:rgba-marker",
+  "name": "Rgba Marker",
+  "source": "images/background/study/marker.png",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        32,
+        32
+      ],
+      "seconds": 0.041666666666666664
+    },
+    {
+      "rect": [
+        32,
+        0,
+        32,
+        32
+      ],
+      "seconds": 0.08333333333333333
+    }
+  ],
+  "loop": true,
+  "defaults": {
+    "position": [
+      70,
+      100
+    ],
+    "origin": [
+      0,
+      0
+    ],
+    "parallax": [
+      0,
+      0
+    ],
+    "velocity": [
+      4,
+      0
+    ],
+    "scale": [
+      2,
+      2
+    ],
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "opacity": 0.65,
+    "repeat": [
+      false,
+      false
+    ],
+    "visible": true,
+    "pass": "foreground"
+  }
+}

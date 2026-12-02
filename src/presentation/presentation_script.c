@@ -9,6 +9,7 @@
 #include "../core/sprite.h"
 #include "../core/image.h"
 #include "selection_catalog.h"
+#include "../labs/lab.h"
 static surgescript_var_t* idle(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)a;(void)n;return NULL;}
 static surgescript_var_t* begin_new(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)a;(void)n;return surgescript_var_set_bool(surgescript_var_create(),bsl_host_begin_lab_run());}
 static surgescript_var_t* character_count(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)a;(void)n;return surgescript_var_set_number(surgescript_var_create(),bsl_selection_character_count());}
@@ -17,6 +18,8 @@ static surgescript_var_t* character_at(surgescript_object_t* o,const surgescript
  if(surgescript_var_is_number(a[0])){double index=surgescript_var_get_number(a[0]);if(isfinite(index)&&index>=0&&index<=UINT_MAX&&floor(index)==index&&bsl_selection_character_at((unsigned)index,&d))surgescript_var_set_string(result,d.id);}
  return result;
 }
+static surgescript_var_t* open_editor(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)a;(void)n;return surgescript_var_set_bool(surgescript_var_create(),ps_lab_open_editor());}
+static surgescript_var_t* editor_error(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)a;(void)n;return surgescript_var_set_string(surgescript_var_create(),ps_lab_editor_error());}
 static bool definition(const surgescript_var_t* id,BslSelectionCharacter* out){return surgescript_var_is_string(id)&&bsl_selection_character_definition(surgescript_var_fast_get_string(id),out);}
 static surgescript_var_t* character_name(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)n;BslSelectionCharacter d={0};surgescript_var_t* result=surgescript_var_create();if(definition(a[0],&d))surgescript_var_set_string(result,d.name);return result;}
 static surgescript_var_t* character_model(surgescript_object_t* o,const surgescript_var_t** a,int n){(void)o;(void)n;BslSelectionCharacter d={0};surgescript_var_t* result=surgescript_var_create();if(definition(a[0],&d))surgescript_var_set_string(result,d.model);return result;}
@@ -48,6 +51,8 @@ static surgescript_var_t* preview(surgescript_object_t* o,const surgescript_var_
 void scripting_register_presentation(surgescript_vm_t* vm){
  surgescript_vm_bind(vm,"BSL Presentation Actions","state:main",idle,0);
  surgescript_vm_bind(vm,"BSL Presentation Actions","beginNewGame",begin_new,0);
+ surgescript_vm_bind(vm,"BSL Presentation Actions","openEditor",open_editor,0);
+ surgescript_vm_bind(vm,"BSL Presentation Actions","get_editorError",editor_error,0);
  surgescript_vm_bind(vm,"BSL Presentation Actions","characterCount",character_count,0);
  surgescript_vm_bind(vm,"BSL Presentation Actions","characterAt",character_at,1);
  surgescript_vm_bind(vm,"BSL Presentation Actions","characterName",character_name,1);

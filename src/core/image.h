@@ -60,6 +60,8 @@ void image_destroy(image_t* img); /* call this after image_create() */
 image_t* image_clone(const image_t* src); /* clone an image */
 
 /* load & save */
+/* Nonfatal owned PNG for validated authored resources; destroy with image_destroy. Signed: President. */
+image_t* image_try_load_owned_png(const char* path,unsigned max_pixels,char* error,unsigned capacity);
 image_t* image_load(const char* path); /* will be unloaded automatically */
 void image_save(const image_t* img, const char *path); /* save the image to a file */
 int image_unload(const image_t* img); /* use if you want to save memory... */

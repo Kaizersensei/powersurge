@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "kind": "background_layer_template",
+  "id": "background-layer:near-hills",
+  "name": "Near Hills",
+  "source": "images/background/study/near.png",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        256,
+        128
+      ],
+      "seconds": 1
+    }
+  ],
+  "loop": true,
+  "defaults": {
+    "position": [
+      0,
+      1020
+    ],
+    "origin": [
+      0,
+      0
+    ],
+    "parallax": [
+      0.18,
+      0.2
+    ],
+    "velocity": [
+      0,
+      0
+    ],
+    "scale": [
+      3,
+      3
+    ],
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "opacity": 1,
+    "repeat": [
+      true,
+      false
+    ],
+    "visible": true,
+    "pass": "background"
+  }
+}

@@ -71,6 +71,8 @@ static ALLEGRO_DISPLAY* display = NULL; /* game window */
 static bool create_display(int width, int height);
 static void destroy_display();
 static void reconfigure_display();
+static void constrain_window(void);
+static void fit_client_size(int* width,int* height);
 static void compute_display_transform(ALLEGRO_TRANSFORM* transform);
 static void set_display_icon(ALLEGRO_DISPLAY* display);
 static void a5_handle_video_event(const ALLEGRO_EVENT* event, void* data);
@@ -219,6 +221,48 @@ static const char* VIDEOQUALITY_NAME[] = {
 
 #define LOG(...)    logfile_message("Video - " __VA_ARGS__)
 #define FATAL(...)  fatal_error("Video - " __VA_ARGS__)
+
+/* Windows policy callbacks run on Allegro's window thread; flags are interlocked. Signed: President. */
+#if defined(ALLEGRO_WINDOWS)
+static volatile LONG window_transition=0,window_fullscreen=0;
+static bool fit_outer_rect(RECT* rect,const RECT* work){
+    LONG width=(LONG)min((int64_t)work->right-work->left,max(1,(int64_t)rect->right-rect->left));
+    LONG height=(LONG)min((int64_t)work->bottom-work->top,max(1,(int64_t)rect->bottom-rect->top));
+    if(width<1||height<1)return false;RECT before=*rect;
+    rect->left=max(work->left,min(rect->left,work->right-width));rect->top=max(work->top,min(rect->top,work->bottom-height));rect->right=rect->left+width;rect->bottom=rect->top+height;
+    return memcmp(&before,rect,sizeof before)!=0;
+}
+static bool work_for_rect(const RECT* rect,RECT* work){MONITORINFO info={.cbSize=sizeof info};if(!GetMonitorInfoW(MonitorFromRect(rect,MONITOR_DEFAULTTONEAREST),&info))return false;*work=info.rcWork;return work->right>work->left&&work->bottom>work->top;}
+static bool ordinary_window(HWND window){return !InterlockedCompareExchange(&window_transition,0,0)&&!InterlockedCompareExchange(&window_fullscreen,0,0)&&!IsZoomed(window)&&!IsIconic(window);}
+static bool window_policy_callback(ALLEGRO_DISPLAY* owner,UINT message,WPARAM wparam,LPARAM lparam,LRESULT* result,void* userdata){
+    HWND window=al_get_win_window_handle(owner);if(!ordinary_window(window))return false;
+    RECT current,work;if(!GetWindowRect(window,&current))return false;
+    if(message==WM_WINDOWPOSCHANGING){WINDOWPOS* pos=(WINDOWPOS*)lparam;int width=(pos->flags&SWP_NOSIZE)?current.right-current.left:pos->cx,height=(pos->flags&SWP_NOSIZE)?current.bottom-current.top:pos->cy;int x=(pos->flags&SWP_NOMOVE)?current.left:pos->x,y=(pos->flags&SWP_NOMOVE)?current.top:pos->y;RECT proposed={x,y,x+max(1,width),y+max(1,height)};
+        const RECT* monitor_rect=((pos->flags&SWP_NOMOVE)||(x==current.left&&y==current.top))?&current:&proposed;
+        if(work_for_rect(monitor_rect,&work)&&fit_outer_rect(&proposed,&work)){pos->x=proposed.left;pos->y=proposed.top;pos->cx=proposed.right-proposed.left;pos->cy=proposed.bottom-proposed.top;pos->flags&=~(SWP_NOMOVE|SWP_NOSIZE);}
+    }else if(message==WM_GETMINMAXINFO&&work_for_rect(&current,&work)){MINMAXINFO* info=(MINMAXINFO*)lparam;info->ptMaxTrackSize.x=work.right-work.left;info->ptMaxTrackSize.y=work.bottom-work.top;}
+    else if((message==WM_SETTINGCHANGE||message==WM_DISPLAYCHANGE)&&work_for_rect(&current,&work)&&fit_outer_rect(&current,&work))SetWindowPos(window,NULL,current.left,current.top,current.right-current.left,current.bottom-current.top,SWP_NOZORDER|SWP_NOACTIVATE);
+    (void)wparam;(void)result;(void)userdata;return false;
+}
+#endif
+static void constrain_window(void){
+#if defined(ALLEGRO_WINDOWS)
+    if(!display)return;HWND window=al_get_win_window_handle(display);if(!ordinary_window(window))return;RECT rect,work;if(GetWindowRect(window,&rect)&&work_for_rect(&rect,&work)&&fit_outer_rect(&rect,&work))SetWindowPos(window,NULL,rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,SWP_NOZORDER|SWP_NOACTIVATE);
+#endif
+}
+static void fit_client_size(int* width,int* height){
+#if defined(ALLEGRO_WINDOWS)
+    RECT outer,client,work;HWND window=al_get_win_window_handle(display);
+    if(GetWindowRect(window,&outer)&&GetClientRect(window,&client)){
+        int chrome_x=max(0,(outer.right-outer.left)-(client.right-client.left)),chrome_y=max(0,(outer.bottom-outer.top)-(client.bottom-client.top));
+        /* Allegro may temporarily restore onto its creation adapter. Fit against the saved destination, not that intermediate rectangle. */
+        RECT target=outer;if(windowed_restore.valid){target.left=windowed_restore.x;target.top=windowed_restore.y;target.right=target.left+windowed_restore.width+chrome_x;target.bottom=target.top+windowed_restore.height+chrome_y;}
+        if(work_for_rect(&target,&work)){*width=min(max(1,*width),max(1,work.right-work.left-chrome_x));*height=min(max(1,*height),max(1,work.bottom-work.top-chrome_y));}
+    }
+#else
+    int adapter=get_display_adapter(display);ALLEGRO_MONITOR_INFO info;if(adapter>=0&&al_get_monitor_info(adapter,&info)){*width=min(max(1,*width),info.x2-info.x1);*height=min(max(1,*height),info.y2-info.y1);}
+#endif
+}
 
 static void render_fps();
 static void render_texts();
@@ -489,6 +533,7 @@ void video_set_fullscreen(bool fullscreen)
 {
     if(display != NULL && fullscreen == !!(al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) && !(windowed_restore.valid&&!fullscreen)) {
         settings.is_fullscreen=fullscreen;
+        if(!fullscreen)constrain_window();
         return;
     }
     LOG("%s fullscreen", fullscreen ? "Enabling" : "Disabling");
@@ -908,7 +953,7 @@ bool create_display(int width, int height)
     memset(&state, 0, sizeof(state));
     al_store_state(&state, ALLEGRO_STATE_NEW_DISPLAY_PARAMETERS);
     al_set_new_display_flags(
-        ALLEGRO_WINDOWED | ALLEGRO_RESIZABLE |
+        ALLEGRO_WINDOWED | ALLEGRO_RESIZABLE | ALLEGRO_MAXIMIZED |
         ALLEGRO_OPENGL | ALLEGRO_PROGRAMMABLE_PIPELINE
     );
 
@@ -957,6 +1002,12 @@ bool create_display(int width, int height)
     if(display == NULL)
         return false;
 
+    /* Configure policy before preferences/CLI resolution is applied. */
+#if defined(ALLEGRO_WINDOWS)
+    InterlockedExchange(&window_transition,0);InterlockedExchange(&window_fullscreen,0);
+    if(!al_win_add_window_callback(display,window_policy_callback,NULL))LOG("Cannot install window work-area callback");
+#endif
+    al_set_display_flag(display,ALLEGRO_MAXIMIZED,true);al_acknowledge_resize(display);
     /* configure the display */
     al_set_window_title(display, window_title);
     al_hide_mouse_cursor(display);
@@ -983,6 +1034,9 @@ void destroy_display()
     if(display == NULL)
         FATAL("Display released twice");
 
+#if defined(ALLEGRO_WINDOWS)
+    al_win_remove_window_callback(display,window_policy_callback,NULL);
+#endif
     al_set_target_bitmap(NULL);
     al_destroy_display(display);
     windowed_restore.valid=false;
@@ -992,6 +1046,9 @@ void destroy_display()
 /* Reconfigure the display according to the current settings */
 void reconfigure_display()
 {
+#if defined(ALLEGRO_WINDOWS)
+    InterlockedExchange(&window_transition,1);
+#endif
 #if !defined(__ANDROID__)
     int multiplier = (int)(settings.resolution - VIDEORESOLUTION_1X) + 1;
     int new_display_width = game_screen_width * multiplier;
@@ -1052,33 +1109,35 @@ void reconfigure_display()
     if(!settings.is_fullscreen) {
         bool restoring=windowed_restore.valid;
         bool original_size=restoring&&windowed_restore.resolution==settings.resolution;
-        int width=original_size?windowed_restore.width:new_display_width;
-        int height=original_size?windowed_restore.height:new_display_height;
-        if(al_resize_display(display,width,height)) {
-            int x,y;
-            if(restoring){x=windowed_restore.x;y=windowed_restore.y;}
-            else {
-                al_get_window_position(display,&x,&y);
-                x-=delta_width/2;y-=delta_height/2;
-            }
-            /* Negative desktop coordinates are valid on monitors left/above primary. */
-            al_set_window_position(display,x,y);
+        bool maximize=!restoring&&!!(al_get_display_flags(display)&ALLEGRO_MAXIMIZED);
 #if defined(ALLEGRO_WINDOWS)
-            if(original_size&&windowed_restore.placement.showCmd==SW_SHOWMAXIMIZED) {
-                SetWindowPlacement(al_get_win_window_handle(display),&windowed_restore.placement);
-                al_set_display_flag(display,ALLEGRO_MAXIMIZED,true);
-            }
+        maximize=maximize||(!restoring&&IsZoomed(al_get_win_window_handle(display)))||(restoring&&windowed_restore.placement.showCmd==SW_SHOWMAXIMIZED);
 #endif
-            if(restoring)windowed_restore.valid=false;
-            if(!use_default_shader())LOG("Can't set the default shader. %s",get_opengl_error());
+        if(maximize){
+#if defined(ALLEGRO_WINDOWS)
+            if(restoring)SetWindowPlacement(al_get_win_window_handle(display),&windowed_restore.placement);
+#endif
+            al_set_display_flag(display,ALLEGRO_MAXIMIZED,true);al_acknowledge_resize(display);windowed_restore.valid=false;
+        }else{
+            int width=original_size?windowed_restore.width:new_display_width;
+            int height=original_size?windowed_restore.height:new_display_height;
+            fit_client_size(&width,&height);
+            if(al_resize_display(display,width,height)) {
+                int x,y;if(restoring){x=windowed_restore.x;y=windowed_restore.y;}else{al_get_window_position(display,&x,&y);x-=delta_width/2;y-=delta_height/2;}
+                al_set_window_position(display,x,y);if(restoring)windowed_restore.valid=false;
+            }else LOG("Can't resize the display to %dx%d",width,height);
         }
-        else LOG("Can't resize the display to %dx%d",width,height);
+        if(!use_default_shader())LOG("Can't set the default shader. %s",get_opengl_error());
     }
 
 #else
     /* On Android, we can't change any display flag while the engine is restarting.
        The game will freeze if we try. (see an explanation of this at video_set_immersive()) */
 #endif
+#if defined(ALLEGRO_WINDOWS)
+    InterlockedExchange(&window_fullscreen,settings.is_fullscreen);InterlockedExchange(&window_transition,0);
+#endif
+    constrain_window();
 }
 
 /* compute a transform, so that we have a resized screen that maintains the original aspect ratio of the game */
@@ -1193,12 +1252,14 @@ void a5_handle_video_event(const ALLEGRO_EVENT* event, void* data)
             break;
 
         case ALLEGRO_EVENT_DISPLAY_RESIZE:
+            constrain_window();
             al_acknowledge_resize(event->display.source);
             if(settings.mode != VIDEOMODE_DEFAULT)
                 reconfigure_backbuffer();
             break;
 
         case ALLEGRO_EVENT_DISPLAY_SWITCH_IN:
+            constrain_window();
             break;
 
         case ALLEGRO_EVENT_DISPLAY_SWITCH_OUT:
@@ -1398,12 +1459,16 @@ int video_fullscreen_check_step(int phase,int* monitor_count,int* assertions,cha
 #define DISPLAY_CHECK(condition,reason) do {if(!(condition)){snprintf(error,capacity,"%s",reason);goto test_failed;}checks++;}while(0)
     if(phase<0){snprintf(error,capacity,"Display checks timed out");goto test_failed;}
     if(phase==0){
-        checks=0;original_fullscreen=video_is_fullscreen();video_set_fullscreen(false);
+        checks=0;original_fullscreen=video_is_fullscreen();
+        DISPLAY_CHECK(original_fullscreen||(al_get_display_flags(display)&ALLEGRO_MAXIMIZED),"startup window is neither maximized nor fullscreen");video_set_fullscreen(false);
         al_get_window_position(display,&original_x,&original_y);original_w=al_get_display_width(display);original_h=al_get_display_height(display);
         original_maximized=!!(al_get_display_flags(display)&ALLEGRO_MAXIMIZED);
 #if defined(ALLEGRO_WINDOWS)
         memset(&original_placement,0,sizeof original_placement);original_placement.length=sizeof original_placement;
         GetWindowPlacement(al_get_win_window_handle(display),&original_placement);
+        RECT test={-800,-900,9000,9000},work={-1920,40,0,1040};
+        DISPLAY_CHECK(fit_outer_rect(&test,&work)&&test.left==work.left&&test.top==work.top&&test.right==work.right&&test.bottom==work.bottom,"oversize/negative work-area fit failed");
+        DISPLAY_CHECK(!fit_outer_rect(&test,&work),"work-area fit is not idempotent");
 #endif
         ALLEGRO_MONITOR_INFO samples[]={{-1920,0,0,1080},{0,0,1920,1080},{1920,-200,3840,1080}};
         DISPLAY_CHECK(monitor_for_rectangle(-5,64,480,270,samples,3)==1,"largest window area must override top-left monitor");
@@ -1419,12 +1484,17 @@ int video_fullscreen_check_step(int phase,int* monitor_count,int* assertions,cha
             video_set_fullscreen(false);al_set_display_flag(display,ALLEGRO_MAXIMIZED,false);
             DISPLAY_CHECK(al_resize_display(display,480,270),"cannot size owned test window");
             al_set_window_position(display,m.x1+(edge==1?-5:64),m.y1+(edge==1?-5:64));
+            if(edge==1)al_resize_display(display,10000,10000);
             if(edge==2)al_set_display_flag(display,ALLEGRO_MAXIMIZED,true);
             al_get_window_position(display,&x,&y);w=al_get_display_width(display);h=al_get_display_height(display);
             DISPLAY_CHECK(get_display_adapter(display)==index,"wrong monitor selected from live window rectangle");
         }else if(stage==1){
-            /* Let normal resize events from move/maximize settle before snapshotting. */
+            /* Settle the callback-constrained native size before snapshotting. */
+            al_acknowledge_resize(display);
             al_get_window_position(display,&x,&y);w=al_get_display_width(display);h=al_get_display_height(display);
+#if defined(ALLEGRO_WINDOWS)
+            if(edge!=2){RECT client;GetClientRect(al_get_win_window_handle(display),&client);DISPLAY_CHECK(w==client.right-client.left&&h==client.bottom-client.top,"Allegro/native client sizes differ before fullscreen");RECT outer,work;GetWindowRect(al_get_win_window_handle(display),&outer);DISPLAY_CHECK(work_for_rect(&outer,&work)&&outer.left>=work.left&&outer.top>=work.top&&outer.right<=work.right&&outer.bottom<=work.bottom,"ordinary window exceeds monitor work area");}
+#endif
             video_set_fullscreen(true);
             int fx,fy;al_get_window_position(display,&fx,&fy);
             DISPLAY_CHECK(video_is_fullscreen(),"fullscreen transition failed");

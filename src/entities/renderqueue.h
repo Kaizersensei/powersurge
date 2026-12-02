@@ -52,6 +52,7 @@ void renderqueue_enqueue_ssobject(struct surgescript_object_t* object);
 void renderqueue_enqueue_ssobject_gizmo(struct surgescript_object_t* object);
 void renderqueue_enqueue_ssobject_debug(struct surgescript_object_t* object);
 void renderqueue_enqueue_background(struct bgtheme_t* background);
+void renderqueue_enqueue_walls(void);
 void renderqueue_enqueue_foreground(struct bgtheme_t* foreground);
 void renderqueue_enqueue_waterbg();
 void renderqueue_enqueue_waterfg();

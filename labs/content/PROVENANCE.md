@@ -19,3 +19,11 @@ Temporary helper-object icons in images/editor/helper-placeholders.png are origi
 `textures/material_types/` and `inspection/material_types/` contain the project creator's supplied collection, imported at their request without changing PNG bytes. Existing project asset terms apply; this import does not relicense those images as CC0. The relative-path/hash/compatibility manifest is `textures/material_types/catalog.json`; machine-local source paths remain private.
 
 The sky study level, procedural sky/cloud shader, palette/profile records and fully transparent32px PNG fixture are original project test content. Signed: President.
+
+Background study hills and RGBA animation marker, templates, composition and course are original procedural test fixtures. Signed: President.
+
+Dedicated background library: images/background/study/{far,near,marker}.png copies the original generated background-study fixtures. Old paths are retained for compatibility. Signed: President.
+
+UI helper atlas: images/ui/helper-icons.png is the original creator-supplied32px RGBA sheet, copied byte-for-byte with permission to integrate. The first30 row-major cells follow the creator's supplied meanings; ui/helper-icons.json provides editable semantic mappings. No generated/replacement art or raster rescaling. Signed: President.
+
+Wall Tool: walls/2025-04-21_16-33-15_1188_01_10.png is the creator-supplied64px timber/plaster texture, copied byte-for-byte into runtime/project packs. Existing project asset terms apply. The parametric wall course and native implementation are original project content. Signed: President.

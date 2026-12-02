@@ -1,3 +1,4 @@
+#include "../walls/runtime.h"
 #include "../labs/lab.h"
 #include "../editor_shell/shell.h"
 /*
@@ -35,6 +36,8 @@ extern void scripting_update_bor(void);
 #include <math.h>
 #include "level.h"
 #include "../environment/sky.h"
+#include "../environment/background_runtime.h"
+#include "../authoring/hub.h"
 #include "../presentation/video_presentation.h"
 #include "confirmbox.h"
 #include "gameover.h"
@@ -660,7 +663,9 @@ void level_load(const char *filepath)
     bsl_presentation_loading_pump();
 
     /* load the background */
-    backgroundtheme = background_load(bgtheme);
+    {int registered=0;char error[512]="";backgroundtheme=ps_background_load(file,bgtheme,&registered,error,sizeof error);
+     if(!backgroundtheme){if(registered<0)logfile_message("Composition refused; legacy background retained: %s",error);backgroundtheme=background_load(bgtheme);}ps_background_watch(backgroundtheme,file); }
+
     bsl_presentation_loading_pump();
 
     /* players */
@@ -1436,6 +1441,7 @@ void level_init(void *path_to_lev_file)
     /* load level file */
     level_load(filepath);
     bsl_cell_begin(filepath);
+    if(!ps_walls_begin(filepath))fatal_error("Wall layout refused: %s",ps_walls_error());
     bsl_shell_level_begin();
 
     /* editor */
@@ -1503,6 +1509,7 @@ void level_release()
 
     destroy_obstaclemap();
     bsl_shell_level_end();
+    ps_walls_end();
     bsl_cell_end();
     entitymanager_release();
     camera_release();
@@ -1541,6 +1548,8 @@ void level_release()
  */
 void level_update()
 {
+    ps_hub_wall_tick();
+    ps_hub_background_tick(); /* Commit before any render queue is assembled. */
     brick_surface_test_tick();
     int i, cbox;
     bool got_dying_player = false;
@@ -2254,9 +2263,10 @@ struct checkpoint_terrain_t* level_checkpoint_terrain_create(v2d_t center)
         else obstacle_destroy(obstacle);
     }
     iterator_destroy(it);
-    /* This engine map clamps wide bucket spans. Refuse unknown coverage, never assume clear. */
+    /* Bound legacy checkpoint candidate span; adaptive buckets also retain distant cell/wall geometry. */
     if(query->right - query->left > 12000) { level_checkpoint_terrain_destroy(query); return NULL; }
     bsl_cell_obstacles(query->map);
+    ps_walls_obstacles(query->map);
     obstaclemap_build(query->map);
     return query;
 }
@@ -2627,11 +2637,12 @@ void level_quit_with_gameover()
  */
 void level_change_background(const char* filepath)
 {
+    if(background_is_managed(backgroundtheme)){logfile_message("Legacy background change refused: edit/reset this level's registered composition instead");return;}
     if(str_pathcmp(filepath, background_filepath(backgroundtheme)) != 0) {
         /* string bgtheme (original path) is untouched */
         logfile_message("Changing level background to \"%s\"...", filepath);
         background_unload(backgroundtheme);
-        backgroundtheme = background_load(filepath);
+        backgroundtheme = background_load(filepath);ps_background_watch(backgroundtheme,level_file());
     }
 }
 
@@ -2763,11 +2774,13 @@ bool level_is_in_debug_mode()
 /* renders the entities of the level: bricks, enemies, items, players, etc. */
 void render_level(const item_list_t *major_items, const enemy_list_t *major_enemies)
 {
+    background_editor_mode(backgroundtheme,editor_is_enabled());
     /* starting up the render queue... */
     renderqueue_begin( editor_is_enabled() ? editor_camera : camera_get_position() );
 
         /* render the background */
         renderqueue_enqueue_background(backgroundtheme);
+        renderqueue_enqueue_walls();
 
         /* render the background of the water */
         if(!editor_is_enabled())
@@ -2804,6 +2817,7 @@ void render_level(const item_list_t *major_items, const enemy_list_t *major_enem
     renderqueue_end();
     v2d_t cell_camera=editor_is_enabled()?editor_camera:camera_get_position();
     bsl_cell_render(cell_camera.x,cell_camera.y,editor_is_enabled());
+    ps_walls_render(cell_camera.x,cell_camera.y,true);
 }
 
 
@@ -3252,6 +3266,7 @@ void update_obstaclemap(const item_list_t* item_list, const object_list_t* objec
 
     /* The signed cell field remains collision-active off screen. */
     bsl_cell_obstacles(obstaclemap);
+    ps_walls_obstacles(obstaclemap);
     /* build the obstacle map */
     obstaclemap_build(obstaclemap);
 }
@@ -4410,6 +4425,18 @@ static v2d_t editor_view_size(void)
     return v2d_multiply(video_get_screen_size(),editor_rendering?1.0f:1.0f/editor_zoom);
 }
 
+/* Querying this bridge never modifies the editor or gameplay camera. */
+bool level_background_editor_view(BgEditorView* out)
+{
+    if(!out)return false;
+    *out=(BgEditorView){0};
+    if(!editor_is_enabled()||!backgroundtheme||!isfinite(editor_zoom)||editor_zoom<=0)return false;
+    BgEditorView view={0};view.camera=editor_camera;view.size=editor_view_size();view.zoom=editor_zoom;
+    view.window_origin=video_convert_window_to_screen(v2d_new(0,0));
+    view.window_factor=v2d_subtract(video_convert_window_to_screen(v2d_new(1,1)),view.window_origin);
+    if(!isfinite(view.camera.x)||!isfinite(view.camera.y)||!isfinite(view.size.x)||!isfinite(view.size.y)||view.size.x<=0||view.size.y<=0||!isfinite(view.window_origin.x)||!isfinite(view.window_origin.y)||!isfinite(view.window_factor.x)||!isfinite(view.window_factor.y)||view.window_factor.x<=0||view.window_factor.y<=0)return false;
+    *out=view;return true;
+}
 static void editor_view_zoom(float zoom,v2d_t anchor)
 {
     v2d_t before=editor_screen2world(anchor);

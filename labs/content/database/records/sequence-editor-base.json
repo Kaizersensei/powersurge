@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "kind": "sequence",
+  "id": "sequence:editor-base",
+  "name": "Editor base",
+  "file": "quests/editor-base.qst",
+  "levels": [
+    "level:editor-base"
+  ]
+}

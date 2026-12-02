@@ -1,3 +1,4 @@
+#include "../walls/runtime.h"
 #include "../labs/lab.h"
 extern "C" int bsl_shell_paint_action(void);
 extern "C" const char* level_file(void);
@@ -241,7 +242,7 @@ extern "C" int bsl_cell_world_height(){return active?8192:0;}
 extern "C" bool bsl_cell_painting(){return active&&tool;}
 extern "C" bool bsl_cell_tool(){return active&&tool;}
 extern "C" bool bsl_cell_actors_clear(void);
-extern "C" bool bsl_cell_leave(){lab_end();if(!active)return true;try{commit();pending=false;rebuild(false);if(!bsl_cell_actors_clear()){message="Terrain overlaps an actor. Undo/erase the enclosing area before resuming.";return false;}return true;}catch(const std::exception& e){message=e.what();return false;}}
+extern "C" bool bsl_cell_leave(){lab_end();if(!active){if(!ps_walls_count())return true;bool okay=bsl_cell_actors_clear();if(!okay)bsl_shell_note("walls","Wall overlaps an actor. Move the wall or opening before resuming.",2);return okay;}try{commit();pending=false;rebuild(false);if(!bsl_cell_actors_clear()){message="Terrain overlaps an actor. Undo/erase the enclosing area before resuming.";return false;}return true;}catch(const std::exception& e){message=e.what();return false;}}
 extern "C" bool bsl_cell_cancel_line(){
  if(!active||!pending)return false;
  pending=false;preview.valid=false;message="Line cancelled; terrain unchanged";return true;

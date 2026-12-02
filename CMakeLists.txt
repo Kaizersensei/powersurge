@@ -334,15 +334,28 @@ endif()
 
 # Project-owned installation layout. Upstream sample-game folders are not inputs.
 file(WRITE "${CMAKE_BINARY_DIR}/powersurge-preview.ini" "[preview]\nstartup=frontend\n")
+# Installed builds use the same resource/definition ownership as portable builds. Signed: President.
+include("${CMAKE_SOURCE_DIR}/cmake/Content.cmake")
+function(ps_install_content destination)
+ set(PS_SOURCE "${CMAKE_SOURCE_DIR}")
+ ps_content_catalog()
+ foreach(name IN LISTS PS_CONTENT_FILES)
+  ps_content_source("${name}" source)
+  get_filename_component(parent "${name}" DIRECTORY)
+  install(FILES "${source}" DESTINATION "${destination}/${parent}")
+ endforeach()
+endfunction()
+
 if(GAME_RUNINPLACE)
  install(TARGETS "${GAME_UNIXNAME}" RUNTIME DESTINATION "${GAME_DISTDIR}")
  install(FILES LICENSE README.md CHANGELOG.md CONTRIBUTING.md "${CMAKE_BINARY_DIR}/powersurge-preview.ini" DESTINATION "${GAME_DISTDIR}")
- install(DIRECTORY "${CMAKE_SOURCE_DIR}/labs/content/" DESTINATION "${GAME_DISTDIR}")
- install(DIRECTORY labs DESTINATION "${GAME_DISTDIR}")
+ ps_install_content("${GAME_DISTDIR}")
+ install(DIRECTORY labs DESTINATION "${GAME_DISTDIR}" PATTERN "content" EXCLUDE)
+ ps_install_content("${GAME_DISTDIR}/labs/content")
 else()
  install(TARGETS "${GAME_UNIXNAME}" RUNTIME DESTINATION "${GAME_BINDIR}")
  install(FILES LICENSE README.md CHANGELOG.md CONTRIBUTING.md DESTINATION "${GAME_DATADIR}")
- install(DIRECTORY "${CMAKE_SOURCE_DIR}/labs/content/" DESTINATION "${GAME_DATADIR}")
+ ps_install_content("${GAME_DATADIR}")
 endif()
 
 include(bsl/foundation/audio/surge.cmake)
@@ -352,7 +365,7 @@ include(bsl/foundation/presentation/presentation.cmake)
 target_sources(${GAME_UNIXNAME} PRIVATE src/cell_terrain/terrain.cpp src/cell_terrain/material_images.cpp src/cell_terrain/native.cpp src/cell_terrain/native_c.c)
 
 # BSL unified editor shell; pinned MIT toolkit. Signed: President.
-target_sources(${GAME_UNIXNAME} PRIVATE src/ui/widgets.cpp src/editor_shell/shell.cpp
+target_sources(${GAME_UNIXNAME} PRIVATE src/ui/widgets.cpp src/ui/icons.cpp src/editor_shell/shell.cpp
  bsl/third_party/imgui/imgui.cpp bsl/third_party/imgui/imgui_draw.cpp
  bsl/third_party/imgui/imgui_tables.cpp bsl/third_party/imgui/imgui_widgets.cpp
  bsl/third_party/imgui/backends/imgui_impl_allegro5.cpp)
@@ -367,7 +380,7 @@ target_sources(${GAME_UNIXNAME} PRIVATE src/physics_lab/world.cpp src/physics_la
 target_include_directories(${GAME_UNIXNAME} PRIVATE bsl/third_party/json/include)
 target_sources(${GAME_UNIXNAME} PRIVATE src/authoring/documents.cpp src/authoring/hub.cpp src/authoring/document_check.cpp src/authoring/project_ui.cpp src/authoring/render_check.cpp)
 
-target_sources(${GAME_UNIXNAME} PRIVATE src/environment/projection.cpp src/environment/check.cpp src/environment/sky_frame.cpp src/environment/sky.cpp src/environment/sky_check.cpp)
+target_sources(${GAME_UNIXNAME} PRIVATE src/environment/projection.cpp src/environment/check.cpp src/environment/sky_frame.cpp src/environment/sky.cpp src/environment/sky_check.cpp src/environment/background_runtime.cpp src/environment/background_check.cpp src/environment/background_preflight.cpp)
 
 target_sources(${GAME_UNIXNAME} PRIVATE src/labs/lab.cpp src/labs/ui_compat_check.cpp src/lighting/surface.cpp src/lighting/study.cpp src/lighting/check.cpp src/lighting/terrain.cpp)
 
@@ -375,7 +388,7 @@ target_sources(${GAME_UNIXNAME} PRIVATE src/labs/lab.cpp src/labs/ui_compat_chec
 get_filename_component(PS_COMPILER_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
 add_custom_target(powersurge_portable
  COMMAND "${CMAKE_COMMAND}" "-DPS_EXE=$<TARGET_FILE:${GAME_UNIXNAME}>"
- "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../portable"
+ "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../portable-v3"
  "-DPS_DLLDIR=${PS_COMPILER_BIN}" "-DPS_OBJDUMP=${CMAKE_OBJDUMP}"
  -P "${CMAKE_SOURCE_DIR}/cmake/Portable.cmake"
  DEPENDS ${GAME_UNIXNAME} VERBATIM)
@@ -383,12 +396,15 @@ add_custom_target(powersurge_portable
 # Public promotion is explicit and hash-bound to a passing native scenario. Signed: President.
 add_custom_target(powersurge_candidate
  COMMAND "${CMAKE_COMMAND}" "-DPS_EXE=$<TARGET_FILE:${GAME_UNIXNAME}>"
- "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../private/public-candidate"
+ "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../private/public-candidate-v5"
  "-DPS_DLLDIR=${PS_COMPILER_BIN}" "-DPS_OBJDUMP=${CMAKE_OBJDUMP}" "-DPS_STRIP=${CMAKE_STRIP}"
  -P "${CMAKE_SOURCE_DIR}/cmake/Portable.cmake"
  DEPENDS ${GAME_UNIXNAME} VERBATIM)
 add_custom_target(powersurge_public
  COMMAND "${CMAKE_COMMAND}" "-DPS_SOURCE=${CMAKE_SOURCE_DIR}"
- "-DPS_INPUT=${CMAKE_BINARY_DIR}/../private/public-candidate" "-DPS_PUBLIC_ROOT=${CMAKE_BINARY_DIR}/../public"
+ "-DPS_INPUT=${CMAKE_BINARY_DIR}/../private/public-candidate-v5" "-DPS_PUBLIC_ROOT=${CMAKE_BINARY_DIR}/../public"
  -P "${CMAKE_SOURCE_DIR}/cmake/Public.cmake"
  DEPENDS powersurge_candidate VERBATIM)
+
+# Parametric rectangle walls: renderer, native terrain provider and shared level documents. Signed: President.
+target_sources(${GAME_UNIXNAME} PRIVATE src/walls/runtime.cpp)

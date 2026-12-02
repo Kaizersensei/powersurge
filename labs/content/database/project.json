@@ -218,6 +218,46 @@
     {
       "id": "level:sky-study",
       "file": "records/level-sky-study.json"
+    },
+    {
+      "id": "background-layer:far-hills",
+      "file": "records/background-layer-far-hills.json"
+    },
+    {
+      "id": "background-layer:near-hills",
+      "file": "records/background-layer-near-hills.json"
+    },
+    {
+      "id": "background-layer:rgba-marker",
+      "file": "records/background-layer-rgba-marker.json"
+    },
+    {
+      "id": "background:study",
+      "file": "records/background-study.json"
+    },
+    {
+      "id": "level:background-study",
+      "file": "records/level-background-study.json"
+    },
+    {
+      "id": "level:editor-base",
+      "file": "records/level-editor-base.json"
+    },
+    {
+      "id": "sequence:editor-base",
+      "file": "records/sequence-editor-base.json"
+    },
+    {
+      "id": "background:editor-base",
+      "file": "records/background-editor-base.json"
+    },
+    {
+      "id": "level:wall-tool",
+      "file": "records/level-wall-tool.json"
+    },
+    {
+      "id": "sequence:wall-tool",
+      "file": "records/sequence-wall-tool.json"
     }
   ]
 }

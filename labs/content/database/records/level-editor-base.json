@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "kind": "level",
+  "id": "level:editor-base",
+  "name": "Editor base",
+  "scene": "levels/editor-base.lev",
+  "parent": "",
+  "location": {
+    "country": "",
+    "locality": "Editor base"
+  },
+  "source_template": {
+    "id": "template:editor-base",
+    "version": 2,
+    "policy": "New projects only; existing Starter projects are never replaced."
+  },
+  "properties": {
+    "editable": true,
+    "weather": {
+      "region": "",
+      "hemisphere": "inherit",
+      "indoor": false,
+      "preset": "",
+      "wind_factor": 1,
+      "precipitation_factor": 1
+    },
+    "terrain": {
+      "document": "terrain/editor-base.json",
+      "materials": "terrain/cell-materials.json"
+    },
+    "background": {
+      "composition": "background:editor-base"
+    },
+    "sky": {
+      "profile": "sky:study",
+      "origin_y_px": 4096,
+      "px_per_m": 32,
+      "visible_indoors": false
+    },
+    "lighting": {
+      "profile": "lighting:terrain-static"
+    },
+    "walls": {
+      "version": 1,
+      "instances": []
+    }
+  }
+}

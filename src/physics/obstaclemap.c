@@ -48,6 +48,7 @@ struct obstaclemap_t
 
     /* number of buckets */
     int number_of_buckets;
+    int bucket_length; /* grows for disjoint terrain; partition count stays bounded. Signed: President. */
 
     /* min limit of the obstacle map in the x-axis */
     int min_x;
@@ -146,6 +147,7 @@ obstaclemap_t* obstaclemap_create()
     darray_init_ex(obstaclemap->bucket_start, MAX_BUCKETS + 1);
 
     obstaclemap->number_of_buckets = 0;
+    obstaclemap->bucket_length = BUCKET_LENGTH;
     obstaclemap->min_x = WORLD_LIMIT;
     obstaclemap->is_locked = false;
 
@@ -206,6 +208,7 @@ void obstaclemap_clear(obstaclemap_t* obstaclemap)
     darray_clear(obstaclemap->bucket_start);
 
     obstaclemap->number_of_buckets = 0;
+    obstaclemap->bucket_length = BUCKET_LENGTH;
     obstaclemap->min_x = WORLD_LIMIT;
     obstaclemap->is_locked = false; /* unlock */
 
@@ -228,6 +231,13 @@ void obstaclemap_build(obstaclemap_t* obstaclemap)
     */
     int number_of_buckets = 0;
     int min_x = obstaclemap->min_x;
+    int64_t extent = 0;
+    for(int j = 0; j < darray_length(obstaclemap->obstacle); j++) {
+        const obstacle_t* obstacle = obstaclemap->obstacle[j];
+        int64_t end = (int64_t)obstacle_get_position(obstacle).x + obstacle_get_width(obstacle) - min_x;
+        if(end > extent) extent = end;
+    }
+    obstaclemap->bucket_length = (int)max((int64_t)BUCKET_LENGTH, (extent + MAX_BUCKETS - 1) / MAX_BUCKETS);
 
     /* quickly clear the arrays, just to be sure */
     darray_clear(obstaclemap->sorted_obstacle);
@@ -242,11 +252,11 @@ void obstaclemap_build(obstaclemap_t* obstaclemap)
         int x = obstacle_get_position(obstacle).x;
         int width = obstacle_get_width(obstacle);
 
-        int normalized_x1 = x - min_x; /* never negative because min_x <= x */
-        int normalized_x2 = (x + width - 1) - min_x; /* width >= 1 */
+        int64_t normalized_x1 = (int64_t)x - min_x; /* never negative because min_x <= x */
+        int64_t normalized_x2 = (int64_t)x + width - 1 - min_x; /* width >= 1 */
 
-        int first_bucket = normalized_x1 / BUCKET_LENGTH;
-        int last_bucket = normalized_x2 / BUCKET_LENGTH;
+        int first_bucket = normalized_x1 / obstaclemap->bucket_length;
+        int last_bucket = normalized_x2 / obstaclemap->bucket_length;
 
         /* checks and balances, just to be safe
            we should never need this for a typical Region of Interest */
@@ -432,11 +442,11 @@ bool find_partition_limits(const obstaclemap_t* obstaclemap, int x1, int x2, int
     int number_of_buckets = obstaclemap->number_of_buckets;
 
     /* find the bucket range */
-    int normalized_x1 = x1 - min_x;
-    int normalized_x2 = x2 - min_x;
+    int64_t normalized_x1 = (int64_t)x1 - min_x;
+    int64_t normalized_x2 = (int64_t)x2 - min_x;
 
-    int first_bucket = normalized_x1 / BUCKET_LENGTH;
-    int last_bucket = normalized_x2 / BUCKET_LENGTH;
+    int first_bucket = normalized_x1 / obstaclemap->bucket_length;
+    int last_bucket = normalized_x2 / obstaclemap->bucket_length;
 
     /* clip */
     if(first_bucket < 0)
