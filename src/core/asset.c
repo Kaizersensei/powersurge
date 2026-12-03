@@ -26,6 +26,7 @@
 #include <string.h>
 #include <time.h>
 #include "asset.h"
+#include "asset_alias.h"
 #include "modutils.h"
 #include "global.h"
 #include "logfile.h"
@@ -537,6 +538,19 @@ const char* asset_path(const char* virtual_path)
     return virtual_path;
 }
 
+/* Explicit read resolution: never use this for writes. Requested files win over aliases. */
+const char* asset_read_path(const char* virtual_path)
+{
+    static char alternate[ASSET_PATH_MAX];
+    const char* fixed;
+    if(!virtual_path || strlen(virtual_path) >= ASSET_PATH_MAX) return NULL;
+    if(PHYSFS_exists(virtual_path)) return virtual_path;
+    fixed = case_insensitive_fix(virtual_path);
+    if(fixed) return fixed;
+    if(!ps_asset_alias_map(virtual_path, alternate, sizeof(alternate), false)) return NULL;
+    if(PHYSFS_exists(alternate)) return alternate;
+    return case_insensitive_fix(alternate);
+}
 /*
  * asset_foreach_file()
  * Enumerate files.
@@ -553,6 +567,66 @@ void asset_foreach_file(const char* virtual_path_of_directory, const char* exten
     al_destroy_path(dirpath);
 }
 
+/* Explicit read enumeration: merge aliases only for opted-in consumers. */
+typedef struct asset_read_iteration {
+    int (*callback)(const char*, void*);
+    void* user_data;
+    bool paired, modern;
+} asset_read_iteration;
+static bool asset_read_same_path(const char* a, const char* b)
+{
+    while(*a && *b) if(ps_asset_ascii_lower((unsigned char)*a++) != ps_asset_ascii_lower((unsigned char)*b++)) return false;
+    return *a == *b;
+}
+static int asset_read_visit(const char* path, void* user_data)
+{
+    asset_read_iteration* state = (asset_read_iteration*)user_data;
+    char first[ASSET_PATH_MAX], logical[ASSET_PATH_MAX];
+    const char* resolved;
+    if(!state->paired) return state->callback(path, state->user_data);
+    if(state->modern) {
+        if(!ps_asset_alias_map(path, logical, sizeof(logical), true)) {
+            if(!ps_asset_alias_map(path, first, sizeof(first), false) || !ps_asset_alias_map(first, logical, sizeof(logical), true)) return 0;
+        }
+    }
+    else {
+        if(ps_asset_alias_map(path, first, sizeof(first), true)) {
+            if(!ps_asset_alias_map(first, logical, sizeof(logical), false)) return 0;
+        }
+        else if(!ps_asset_alias_map(path, logical, sizeof(logical), false)) return 0;
+    }
+    /* If both layouts contain this logical file, only the requested layout wins. */
+    resolved = asset_read_path(logical);
+    if(!resolved || !asset_read_same_path(resolved, path)) return 0;
+    return state->callback(logical, state->user_data);
+}
+static bool asset_read_enumerate(const char* name, const char* filter, asset_read_iteration* state, bool recursive)
+{
+    PHYSFS_Stat stat;
+    const char* actual = PHYSFS_exists(name) ? name : case_insensitive_fix(name);
+    if(!actual || !PHYSFS_stat(actual, &stat) || stat.filetype != PHYSFS_FILETYPE_DIRECTORY) return false;
+    ALLEGRO_PATH* path = al_create_path_for_directory(actual);
+    if(!path) return false;
+    bool stopped = foreach_file(path, filter, asset_read_visit, state, recursive);
+    al_destroy_path(path);
+    return stopped;
+}
+void asset_foreach_read_file(const char* directory, const char* extension_filter, int (*callback)(const char*, void*), void* user_data, bool recursive)
+{
+    char name[ASSET_PATH_MAX], alternate[ASSET_PATH_MAX], modern[ASSET_PATH_MAX];
+    if(!directory || !callback) return;
+    size_t n = strlen(directory);
+    if(n == 0 || n + 2 > sizeof(name)) return;
+    memcpy(name, directory, n);
+    if(name[n-1] != '/') name[n++] = '/';
+    name[n] = '\0';
+    if(!ps_asset_alias_safe(name)) return;
+    asset_read_iteration state = {callback, user_data, false, false};
+    state.paired = ps_asset_alias_map(name, alternate, sizeof(alternate), false);
+    state.modern = state.paired && !ps_asset_alias_map(name, modern, sizeof(modern), true);
+    if(asset_read_enumerate(name, extension_filter, &state, recursive)) return;
+    if(state.paired) asset_read_enumerate(alternate, extension_filter, &state, recursive);
+}
 /*
  * asset_purge_user_data()
  * Purge the user-space data. Return false on error.

@@ -28,7 +28,7 @@ struct Visual {Wall definition;std::shared_ptr<Atlas> atlas;std::vector<Quad> qu
 struct State {Layout layout;std::vector<Visual> visuals;unsigned pixels=0;};
 std::unique_ptr<State> state;unsigned long long revision=0;std::string root,scene,last_error;
 auto stamp(const std::filesystem::path& p){return std::make_pair(std::filesystem::file_size(p),std::filesystem::last_write_time(p));}
-std::filesystem::path path(const std::filesystem::path& root,const std::string& name){require(source_path(name),"Wall asset must be a PNG below walls/");auto at=root;
+std::filesystem::path path(const std::filesystem::path& root,const std::string& name){require(source_path(name),"Wall asset must be a PNG below walls/ or images/walls/");auto at=root;
  for(auto check=root;!check.empty();){require(!std::filesystem::is_symlink(std::filesystem::symlink_status(check)),"Linked wall root refused");
 #ifdef _WIN32
  auto attr=GetFileAttributesW(check.c_str());require(attr!=INVALID_FILE_ATTRIBUTES&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),"Linked/missing wall root refused");

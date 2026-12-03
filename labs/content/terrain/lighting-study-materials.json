@@ -4,7 +4,7 @@
     {
       "id": "material:study-rounded",
       "name": "Study rounded",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -24,7 +24,7 @@
     {
       "id": "material:study-axes",
       "name": "Study axes",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -44,7 +44,7 @@
     {
       "id": "material:study-flat",
       "name": "Study flat",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,

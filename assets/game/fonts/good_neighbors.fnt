@@ -37,7 +37,7 @@ font "GoodNeighbors"
 
     bitmap
     {
-        source_file             "fonts/good_neighbors.png"
+        source_file             "images/fonts/good_neighbors.png"
         spacing                 -1 -2
 
         char " " {
@@ -1187,7 +1187,7 @@ font "GoodNeighborsLarge"
 {
     bitmap
     {
-        source_file             "fonts/good_neighbors.png"
+        source_file             "images/fonts/good_neighbors.png"
         spacing                 -2 2
 
         char " " {

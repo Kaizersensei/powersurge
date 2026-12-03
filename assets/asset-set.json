@@ -3,6 +3,7 @@
   "name": "Default game resources",
   "directories": [
     "images",
+    "audio",
     "fonts",
     "musics",
     "samples",

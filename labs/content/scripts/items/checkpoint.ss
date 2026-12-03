@@ -15,7 +15,7 @@ object "Checkpoint" is "entity", "basic"
 {
     public onActivate = Event();
 
-    sfx = Sound("samples/checkpoint.wav");
+    sfx = Sound("audio/sounds/checkpoint.wav");
     actor = Actor("Checkpoint");
     collider = CollisionBox(18, 65).setAnchor(0.5, 1.0);
     transform = Transform();

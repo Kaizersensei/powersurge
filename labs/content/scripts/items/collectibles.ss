@@ -20,7 +20,7 @@ using SurgeEngine.Collisions.Sensor;
 object "Base Collectible" is "private", "entity"
 {
     actor = Actor("Collectible");
-    sfx = Sound("samples/collectible.wav");
+    sfx = Sound("audio/sounds/collectible.wav");
     value = 1;
 
     state "main"

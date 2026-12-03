@@ -18,7 +18,7 @@ using SurgeEngine.Audio.Sound;
 //
 object "Transform Player"
 {
-    sfx = Sound("samples/destroy.wav");
+    sfx = Sound("audio/sounds/destroy.wav");
 
     fun call(character)
     {

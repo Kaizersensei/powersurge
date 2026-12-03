@@ -363,7 +363,7 @@ extern "C" bool bsl_shell_physics_body(const char* placement){uint64_t id=0;retu
 
 extern "C" void ps_terrain_material_probe(const char* id,int x,int y,PsTerrainMaterialProbe* out){
  if(!out)return;*out={};if(!active||!id)return;int index=material_index(id);if(index<0)return;
- try{Texture temporary;const Texture* t=&textures[index];if(t->w==0){auto image=cell::load_material_images({cell_materials[index]},[](const std::string& path){return al_fopen(asset_path(path.c_str()),"rb");});temporary=std::move(image.front());t=&temporary;}int px=x-cell::Field::floor_div(x,t->w)*t->w,py=y-cell::Field::floor_div(y,t->h)*t->h;auto color=t->pixels[py*t->w+px];out->present=true;for(int i=0;i<3;++i)out->tint[i]=cell_materials[index].tint[i];out->rgba[0]=color.r;out->rgba[1]=color.g;out->rgba[2]=color.b;out->rgba[3]=color.a;}catch(...){*out={};}
+ try{Texture temporary;const Texture* t=&textures[index];if(t->w==0){auto image=cell::load_material_images({cell_materials[index]},[](const std::string& path){auto* resolved=asset_read_path(path.c_str());return resolved?al_fopen(resolved,"rb"):nullptr;});temporary=std::move(image.front());t=&temporary;}int px=x-cell::Field::floor_div(x,t->w)*t->w,py=y-cell::Field::floor_div(y,t->h)*t->h;auto color=t->pixels[py*t->w+px];out->present=true;for(int i=0;i<3;++i)out->tint[i]=cell_materials[index].tint[i];out->rgba[0]=color.r;out->rgba[1]=color.g;out->rgba[2]=color.b;out->rgba[3]=color.a;}catch(...){*out={};}
 }
 
 extern "C" int ps_terrain_bevel_check(char* error,unsigned capacity){return ps_lab_automatic()?bevel_checks(error,capacity):-1;}

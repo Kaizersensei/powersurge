@@ -4,7 +4,7 @@
     {
       "id": "material:stone",
       "name": "Stone",
-      "texture": "textures/stone.png",
+      "texture": "images/textures/stone.png",
       "tint": [
         255,
         255,
@@ -24,7 +24,7 @@
     {
       "id": "material:wood",
       "name": "Wood",
-      "texture": "textures/brick_small_brown.png",
+      "texture": "images/textures/brick_small_brown.png",
       "tint": [
         255,
         255,
@@ -44,7 +44,7 @@
     {
       "id": "material:moss",
       "name": "Annex moss",
-      "texture": "textures/rock.png",
+      "texture": "images/textures/rock.png",
       "tint": [
         170,
         160,

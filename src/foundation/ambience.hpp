@@ -14,7 +14,7 @@ public:
  explicit AmbientMix(AmbientDefinition d):def_(std::move(d)){
   if(def_.layers.size()>8)throw std::invalid_argument("too many ambient layers");
   for(size_t i=0;i<def_.layers.size();++i){const auto& l=def_.layers[i];
-   if(l.id.rfind("ambience:",0)||l.id.size()>128||l.id.size()<10||l.id.find('\0')!=std::string::npos||l.path.rfind("samples/",0)||l.path.size()>256||l.path.find("..")!=std::string::npos||l.path.find_first_of("\\:\n\r")!=std::string::npos||l.path.find('\0')!=std::string::npos||!std::isfinite(l.max_gain)||l.max_gain<0||l.max_gain>1||!std::isfinite(l.fade_seconds)||l.fade_seconds<.01||l.fade_seconds>30||(l.driver!="wind"&&l.driver!="rain"&&l.driver!="snow"&&l.driver!="ash"))throw std::invalid_argument("invalid ambient layer");
+   if(l.id.rfind("ambience:",0)||l.id.size()>128||l.id.size()<10||l.id.find('\0')!=std::string::npos||(l.path.rfind("samples/",0)&&l.path.rfind("audio/sounds/",0))||l.path.size()>256||l.path.find("..")!=std::string::npos||l.path.find_first_of("\\:\n\r")!=std::string::npos||l.path.find('\0')!=std::string::npos||!std::isfinite(l.max_gain)||l.max_gain<0||l.max_gain>1||!std::isfinite(l.fade_seconds)||l.fade_seconds<.01||l.fade_seconds>30||(l.driver!="wind"&&l.driver!="rain"&&l.driver!="snow"&&l.driver!="ash"))throw std::invalid_argument("invalid ambient layer");
    for(size_t j=0;j<i;++j)if(def_.layers[j].id==l.id)throw std::invalid_argument("duplicate ambient layer");
   }
   gain_.resize(def_.layers.size());

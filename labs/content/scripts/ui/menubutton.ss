@@ -49,7 +49,7 @@ using SurgeEngine.Audio.Sound;
 object "MenuButton" is "private", "entity", "awake"
 {
     public readonly transform = Transform();
-    public sound = Sound("samples/select.wav"); // may be changed
+    public sound = Sound("audio/sounds/select.wav"); // may be changed
     actor = Actor("MenuButton");
     hand = Actor("SelectHand64");
     label = Text("MenuButton");

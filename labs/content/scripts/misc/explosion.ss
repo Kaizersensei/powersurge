@@ -18,7 +18,7 @@ object "Explosion" is "entity", "private", "disposable"
     {
         // play sound
         if(!silence) {
-            sfx = Sound("samples/destroy.wav");
+            sfx = Sound("audio/sounds/destroy.wav");
             sfx.play();
         }
 

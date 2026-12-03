@@ -13,6 +13,7 @@ extern "C" {
 // EasyRPG original database layouts adapted to the shared shell. Signed: President.
 #include "hub.h"
 #include "documents.hpp"
+#include "asset_migration.hpp"
 #include "dialogue.hpp"
 #include "scoped_state.hpp"
 #include "event_catalog.hpp"
@@ -52,6 +53,7 @@ extern "C" bool ps_lab_test_project(const char*);
 extern "C" void ps_lab_retain_authoring(const char*);
 namespace {
 using namespace ps::authoring;
+std::optional<ps::asset_migration::Preview> asset_migration_preview;bool asset_migration_open=false;
 bool visible=false,close_request=false,source_view=false,reference_window=false;std::string selected,section="Items",message;std::unique_ptr<Workspace> workspace;
 bool create_popup=false;std::string create_name="New level",create_key="new-level",create_parent,open_source_id;unsigned long long open_source_generation=0;
 bool test_popup=false;int test_action=0;unsigned long long test_generation=0,test_session=0;std::string test_project,test_sequence;
@@ -247,7 +249,7 @@ extern "C" void ps_hub_background_frame(){
 }
 extern "C" bool ps_hub_save_all(){try{if(workspace){retain();workspace->save_all();if(workspace->dirty())throw std::runtime_error("Some database drafts remain unsaved");}return true;}catch(const std::exception& e){message=e.what();bsl_shell_note("database",e.what(),2);return false;}}
 extern "C" bool ps_hub_has_drafts(){return workspace&&workspace->dirty();}
-extern "C" bool ps_hub_release_project(){if(workspace&&workspace->dirty())return false;ps_hub_wall_detach();background_drag.reset();background_property_pending.reset();background_arrange=false;background_pending.reset();background_displayed.clear();background_create_popup=false;background_assets.clear();background_attachment_choice.clear();background_create_project.clear();workspace.reset();selected.clear();detail_window.clear();origin_record.clear();origin_level.clear();origin_placement.clear();origin_object.clear();choice_selection.clear();command_selection.clear();return true;}
+extern "C" bool ps_hub_release_project(){if(workspace&&workspace->dirty())return false;ps_hub_wall_detach();asset_migration_preview.reset();asset_migration_open=false;background_drag.reset();background_property_pending.reset();background_arrange=false;background_pending.reset();background_displayed.clear();background_create_popup=false;background_assets.clear();background_attachment_choice.clear();background_create_project.clear();workspace.reset();selected.clear();detail_window.clear();origin_record.clear();origin_level.clear();origin_placement.clear();origin_object.clear();choice_selection.clear();command_selection.clear();return true;}
 extern "C" void ps_hub_suspend_for_transition(){ps_hub_wall_detach();visible=close_request=false;bsl_host_authoring_pause(false);}
 extern "C" void ps_hub_resume_authoring(bool editor){if(editor)bsl_cell_editor_open();visible=true;close_request=false;focus_requested=true;}
 extern "C" void ps_hub_test_prompt(int action){test_sequence.clear();guarded([&]{attach();PsLabTestInfo info{};ps_lab_test_info(&info);test_project=workspace->root().u8string();PsLabTestRequest request{1,action,info.session,info.generation,test_project.c_str(),false};PsLabTestReply reply{};int status=ps_lab_test_request(&request,&reply);message=reply.message;visible=true;focus_requested=true;if(status==PS_TEST_CONFIRM){test_action=action;test_popup=true;test_generation=info.generation;test_session=info.session;}});}
@@ -291,6 +293,7 @@ extern "C" void ps_hub_frame(){
   if(section=="Levels"){ImGui::BeginDisabled(workspace->dirty()||workspace->creation_pending()||test.active||test.pending);if(ps::ui::icon_button("New level...")){create_popup=true;create_parent="";message.clear();}ImGui::EndDisabled();if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("Save/discard database drafts, resolve creation recovery and stop the owned test first.");}
   if(create_popup){ImGui::OpenPopup("Create source level");create_popup=false;}
   if(ImGui::BeginPopupModal("Create source level",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){ImGui::SetNextItemWidth(420);input("Name",create_name);ImGui::SetNextItemWidth(420);input("Stable key",create_key);Json parent={{"parent",create_parent}};picker(parent,"parent","Parent (organization only):","level");create_parent=parent["parent"].get<std::string>();ImGui::TextWrapped("Creates a cell-terrain level, a removable starter floor and its own one-level sequence. Shared material library and runtime setup are reused. Existing files are never overwritten.");ImGui::TextWrapped("IDs: level:user-%s / sequence:user-%s",create_key.c_str(),create_key.c_str());if(ps::ui::icon_button("Create level"))guarded([&]{if(ps_lab_active()&&!ps_lab_retain_project(workspace->root().u8string().c_str(),"New source level retained"))throw std::runtime_error("Cannot retain authoring source before creation");selected=workspace->create_level(create_key,create_name,create_parent);section="Levels";origin_record.clear();message="Level and starter sequence created. Open for spatial editing, or choose its sequence to test.";ImGui::CloseCurrentPopup();});ImGui::SameLine();if(ps::ui::icon_button("Cancel"))ImGui::CloseCurrentPopup();if(!message.empty())ImGui::TextWrapped("%s",message.c_str());ImGui::EndPopup();}
+  if(ps::ui::icon_button("Preview asset paths"))guarded([&]{auto preview=ps::asset_migration::scan(workspace->root());asset_migration_preview=std::move(preview);asset_migration_open=true;});
   if(ps::ui::icon_button("Reload project index"))guarded([&]{if(workspace->dirty())throw std::runtime_error("Keep/export or discard drafts before reopening the registry.");auto replacement=std::make_unique<Workspace>(workspace->root(),workspace->cache());workspace=std::move(replacement);selected.clear();detail_window.clear();});
   if(selected.empty())for(auto& entry:workspace->entries())if(entry.kind==kind()){selected=entry.id;break;}
   ImGui::Separator();float h=std::max(100.f,ImGui::GetContentRegionAvail().y-ImGui::GetTextLineHeightWithSpacing()*2);ImGui::BeginChild("Sections",ImVec2(std::min(250.f,io.DisplaySize.x*.18f),h),ImGuiChildFlags_Borders);for(auto* name:sections)if(ps::ui::icon_selectable(name,section==name,0,ImVec2(0,0),(std::string("section.")+name).c_str())){section=name;selected.clear();}ImGui::EndChild();ImGui::SameLine();
@@ -298,6 +301,22 @@ extern "C" void ps_hub_frame(){
   ImGui::BeginDisabled();ps::ui::icon_button("Change Maximum...");ImGui::EndDisabled();if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip(type=="level"?"Use New level above. Deletion and structural migrations remain unavailable.":"Creation/deletion and structural migrations follow safe editing of existing definitions.");ImGui::EndChild();ImGui::SameLine();
   ImGui::BeginChild("Selected record",ImVec2(0,h),ImGuiChildFlags_Borders);if(selected==origin_record&&!origin_record.empty()){ImGui::TextWrapped("Opened from: %s",origin_object.c_str());ImGui::TextWrapped("Level: %s | Placement: %s",origin_level.c_str(),origin_placement.c_str());ImGui::Separator();}if(!selected.empty())guarded([&]{document_view(workspace->open(selected));});else ImGui::TextWrapped(type.empty()?"This EasyRPG database section is retained. Runtime/authoring binding is pending; Surge owns spatial level composition.":"Select a record with one click. Switching records retains their shared drafts.");ImGui::EndChild();
   if(reference_window&&!selected.empty()){ImGui::Begin("References",&reference_window);guarded([&]{for(auto& id:workspace->usages(selected))if(ImGui::Selectable(id.c_str())){selected=id;auto k=parse(workspace->open(id)->source).value("kind","");section=section_for(k);}});ImGui::End();}
+  if(asset_migration_open&&asset_migration_preview){
+   if(asset_migration_preview->root!=workspace->root()){asset_migration_open=false;asset_migration_preview.reset();}
+   else {
+    ImGui::SetNextWindowSize(ImVec2(900,600),ImGuiCond_FirstUseEver);ImGui::Begin("Asset path preview",&asset_migration_open);auto& preview=*asset_migration_preview;
+    size_t conflicts=0,missing=0;for(auto& row:preview.moves)if(!row.conflict.empty())++conflicts;for(auto& row:preview.references)if(row.status=="Source not found")++missing;
+    ImGui::TextWrapped("Read-only snapshot: supported asset mappings. No files or references are changed. Only quoted literals in supported text files are inspected; comments may match and dynamic paths, other resource types and non-ASCII case rules need separate review. Rescan after changes.");
+    ImGui::Text("Files: %llu | Moves: %llu | Conflicts: %llu | Links skipped: %llu",(unsigned long long)preview.files,(unsigned long long)preview.moves.size(),(unsigned long long)conflicts,(unsigned long long)preview.linked);
+    ImGui::Text("Text files: %llu | Skipped: %llu | Literal references: %llu | Not found: %llu | Unresolved: %llu",(unsigned long long)preview.text_scanned,(unsigned long long)preview.text_skipped,(unsigned long long)preview.references.size(),(unsigned long long)missing,(unsigned long long)preview.unresolved);
+    if(ImGui::BeginTabBar("##migration-view")){
+     if(ImGui::BeginTabItem("Proposed moves")){if(ImGui::BeginChild("##asset-migration-rows",ImVec2(0,0),ImGuiChildFlags_Borders)){ImGuiListClipper clipper;clipper.Begin(int(preview.moves.size()));while(clipper.Step())for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i){auto& row=preview.moves[size_t(i)];if(!row.conflict.empty())ImGui::TextColored(ImVec4(1,.55f,.4f,1),"%s -> %s [%s]",row.source.c_str(),row.destination.c_str(),row.conflict.c_str());else ImGui::TextUnformatted((row.source+" -> "+row.destination).c_str());}}ImGui::EndChild();ImGui::EndTabItem();}
+     if(ImGui::BeginTabItem("Literal references")){if(ImGui::BeginChild("##asset-migration-references",ImVec2(0,0),ImGuiChildFlags_Borders)){ImGuiListClipper clipper;clipper.Begin(int(preview.references.size()));while(clipper.Step())for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i){auto& row=preview.references[size_t(i)];ImGui::Text("%s:%llu | %s -> %s | %s",row.file.c_str(),(unsigned long long)row.line,row.source.c_str(),row.destination.c_str(),row.status.c_str());}}ImGui::EndChild();ImGui::EndTabItem();}
+     ImGui::EndTabBar();
+    }
+    ImGui::End();
+   }
+  }
   bool effect_focus=false;if(!detail_window.empty()){bool effect_open=true;ImGui::SetNextWindowSize(ImVec2(520,400),ImGuiCond_FirstUseEver);ImGui::Begin("Record details",&effect_open);effect_focus=ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);guarded([&]{document_view(workspace->open(detail_window));});ImGui::End();if(!effect_open)detail_window.clear();}
   if(io.KeyCtrl&&ImGui::IsKeyPressed(ImGuiKey_S,false)){guarded([&]{if(io.KeyShift){retain();workspace->save_all();if(editing_current())ps_lab_mark_saved();}else{auto id=effect_focus?detail_window:selected;if(!id.empty())save(*workspace->open(id));}});}
   if(!io.WantTextInput&&io.KeyCtrl&&!selected.empty())guarded([&]{auto d=workspace->open(effect_focus?detail_window:selected);if(ImGui::IsKeyPressed(ImGuiKey_Z,false))workspace->undo(*d);if(ImGui::IsKeyPressed(ImGuiKey_Y,false))workspace->redo(*d);});

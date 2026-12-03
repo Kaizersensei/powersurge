@@ -49,8 +49,8 @@ This is a simple menu system that is easy to use.
            .setDefaultColor("ffffff")        // the color of the unhighlighted options (RGB hex)
            .setHighlightColor("ffff00")      // the color of the highlighted option (RGB hex)
            .setHighlightedOption("yes")      // the option that is initially highlighted
-           .setHighlightSound("samples/pause_highlight.wav") // customize the sound
-           .setChooseSound("samples/pause_confirm.wav")      // customize the sound
+           .setHighlightSound("audio/sounds/pause_highlight.wav") // customize the sound
+           .setChooseSound("audio/sounds/pause_confirm.wav")      // customize the sound
            .setBackOption("no")              // select this option when the back button is pressed
            .build();
 
@@ -114,8 +114,8 @@ object "Simple Menu Builder"
     fontName = "GoodNeighbors";
     alignment = "left";
     blinking = false;
-    highlightSoundPath = "samples/choose.wav";
-    chooseSoundPath = "samples/select.wav";
+    highlightSoundPath = "audio/sounds/choose.wav";
+    chooseSoundPath = "audio/sounds/select.wav";
 
     fun addOption(id, text, offset)
     {
@@ -237,8 +237,8 @@ object "Simple Menu" is "private", "entity"
 {
     transform = Transform();
     input = Input("default");
-    highlight = Sound("samples/choose.wav");
-    choose = Sound("samples/select.wav");
+    highlight = Sound("audio/sounds/choose.wav");
+    choose = Sound("audio/sounds/select.wav");
     options = [];
     indexOfHighlightedOption = 0;
     nextButton = "down";

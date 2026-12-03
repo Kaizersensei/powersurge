@@ -9,7 +9,7 @@ using SurgeEngine.Level;
 
 object "Boss Music"
 {
-    music = Music("musics/boss.ogg");
+    music = Music("audio/music/boss.ogg");
     fadeTime = 0.5; // seconds
     timer = 0.0;
 

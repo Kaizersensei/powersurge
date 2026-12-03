@@ -34,10 +34,10 @@ std::map<uint64_t,std::unique_ptr<Voice>> voices;uint64_t next=1;bool world_paus
 void filter(void* buffer,unsigned frames,void* data){static_cast<bsl::SpatialProcessor*>(data)->process(static_cast<float*>(buffer),frames);}
 }
 static uint64_t create_voice(const char* path,uint64_t owner,bool looping,bool cached){
- if(!path||std::strncmp(path,"samples/",8)||std::strstr(path,"..")||std::strchr(path,'\\')||!owner||voices.size()>=32)return 0;
+ if(!path||(std::strncmp(path,"samples/",8)&&std::strncmp(path,"audio/sounds/",13))||std::strstr(path,"..")||std::strchr(path,'\\')||!owner||voices.size()>=32)return 0;
  auto v=std::make_unique<Voice>();v->owner=owner;
  if(cached){v->lease=bsl_audio_cached_acquire(path);if(!v->lease)return 0;cached_probe.acquired++;cached_probe.active++;v->sample=static_cast<ALLEGRO_SAMPLE*>(bsl_audio_cached_sample(v->lease));}
- else {if(!asset_exists(path))return 0;v->sample=al_load_sample(asset_path(path));cached_probe.decoded++;}
+ else {const char* resolved=asset_read_path(path);if(!resolved)return 0;v->sample=al_load_sample(resolved);cached_probe.decoded++;}
  if(!v->sample)return 0;
  auto* sample=v->sample;v->parent=static_cast<ALLEGRO_MIXER*>(bsl_audio_parent());if(!sample||!v->parent)return 0;
  unsigned frequency=al_get_mixer_frequency(v->parent);v->processor=std::make_unique<bsl::SpatialProcessor>(frequency);

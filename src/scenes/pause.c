@@ -372,7 +372,7 @@ void pause_init(void *_)
     if(legacy_mode) {
         music_pause();
         sound_swap_mixers();
-        if(asset_exists(LEGACY_SOUND_PATH))
+        if(asset_read_path(LEGACY_SOUND_PATH))
             sound_play(sound_load(LEGACY_SOUND_PATH));
         return;
     }
@@ -1015,7 +1015,7 @@ bool want_legacy_mode()
     }
 
     for(int i = 0; i < SOUND_COUNT; i++) {
-        if(!asset_exists(SOUND_PATH[i]))
+        if(!asset_read_path(SOUND_PATH[i]))
             return true;
     }
 

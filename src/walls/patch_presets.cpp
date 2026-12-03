@@ -29,7 +29,7 @@ fs::path fenced(const fs::path& root,const std::string& relative){
  auto p=root;for(auto& part:fs::u8path(relative)){require(part!="."&&part!=".."&&!part.empty(),"Unsafe preset path");p/=part;require(!linked(p),"Linked preset path refused");}
  auto resolved=fs::weakly_canonical(p).lexically_relative(root);require(!resolved.empty()&&!resolved.is_absolute()&&*resolved.begin()!="..","Preset path escaped mounted project");return p;
 }
-std::string relative_name(const std::string& source){require(source_path(source),"Patch source must be a PNG below walls/");return source+".patch.json";}
+std::string relative_name(const std::string& source){require(source_path(source),"Patch source must be a PNG below walls/ or images/walls/");return source+".patch.json";}
 struct Bytes {bool exists=false;std::string value;};
 Bytes read(const fs::path& root,const std::string& relative){auto p=fenced(root,relative);if(!fs::exists(p))return {};require(fs::is_regular_file(p)&&fs::file_size(p)<=1024*1024,"Preset file missing, oversized or nonregular");auto raw=authoring::read_file(p);require(raw.size()<=1024*1024,"Preset exceeds1MiB");fenced(root,relative);return {true,std::move(raw)};}
 bool equal(const Bytes& a,const Bytes& b){return a.exists==b.exists&&a.value==b.value;}

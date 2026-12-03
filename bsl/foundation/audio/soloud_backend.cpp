@@ -88,7 +88,7 @@ struct Context {
  ~Context(){voices.clear();music.clear();samples.clear();engine.setGlobalFilter(master_slot,nullptr);engine.deinit();}
 };
 std::unique_ptr<Context> context;
-bool valid_path(const char* path){return path&&(!std::strncmp(path,"samples/",8)||!std::strncmp(path,"musics/",7))&&std::strlen(path)<1024&&!std::strstr(path,"..")&&!std::strchr(path,'\\')&&!std::strchr(path,':');}
+bool valid_path(const char* path){return path&&(!std::strncmp(path,"samples/",8)||!std::strncmp(path,"musics/",7)||!std::strncmp(path,"audio/sounds/",13)||!std::strncmp(path,"audio/music/",12))&&std::strlen(path)<1024&&!std::strstr(path,"..")&&!std::strchr(path,'\\')&&!std::strchr(path,':');}
 uint64_t resident_bytes(){if(!context)return 0;std::set<const Sample*> seen;uint64_t sum=0;for(const auto& p:context->samples)if(seen.insert(p.second.get()).second)sum+=p.second->bytes;for(const auto& p:context->voices)if(seen.insert(p.second->sample.get()).second)sum+=p.second->sample->bytes;return sum;}
 unsigned owned_count(){if(!context)return 0;unsigned count=0;for(const auto& p:context->voices)if(p.second->scope==BSL_AUDIO_OWNED)count++;return count;}
 void apply(Voice& voice){

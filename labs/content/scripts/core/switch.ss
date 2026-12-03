@@ -11,7 +11,7 @@ using SurgeEngine.Audio.Sound;
 object "Switch Controller" is "private", "entity", "awake"
 {
     public enabled = true; // enable character switching?
-    deny = Sound("samples/deny.wav");
+    deny = Sound("audio/sounds/deny.wav");
     secondaryActionButton = "fire2";
 
     // we use lateUpdate() because other scripts may call

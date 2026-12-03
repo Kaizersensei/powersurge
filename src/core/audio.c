@@ -137,7 +137,8 @@ music_t *music_load(const char *path)
         return NULL;
 
     if(NULL == (m = resourcemanager_find_music(path))) {
-        const char* fullpath = asset_path(path);
+        const char* fullpath = asset_read_path(path);
+        if(!fullpath) fullpath = path;
         logfile_message("Loading music \"%s\"...", fullpath);
 
         /* build the music object */
@@ -384,7 +385,8 @@ sound_t* sound_load(const char* path)
     sound_t* sound;
 
     if(NULL == (sound = resourcemanager_find_sample(path))) {
-        const char* fullpath = asset_path(path);
+        const char* fullpath = asset_read_path(path);
+        if(!fullpath) fullpath = path;
         logfile_message("Loading sound \"%s\"...", fullpath);
 
         /* build the sound object */
@@ -703,7 +705,7 @@ void audio_preload()
     logfile_message("Preloading samples...");
 
     /* preload the samples, so that we don't access the disk during gameplay */
-    asset_foreach_file("samples/", ".wav", preload_sample, NULL, true);
+    asset_foreach_read_file("samples/", ".wav", preload_sample, NULL, true);
     /*asset_foreach_file("samples/", ".ogg", preload_sample, NULL, true);*/
 }
 

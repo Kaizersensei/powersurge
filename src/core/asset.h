@@ -31,7 +31,11 @@ bool asset_is_init();
 
 bool asset_exists(const char* virtual_path);
 const char* asset_path(const char* virtual_path);
+/* Resolve an existing read-only asset, preferring its requested path over a legacy/modern alias. */
+const char* asset_read_path(const char* virtual_path);
 void asset_foreach_file(const char* virtual_path_of_directory, const char* extension_filter, int (*callback)(const char* virtual_path, void* user_data), void* user_data, bool recursive);
+/* Read-only alias-aware enumeration; callbacks receive paths in the requested layout. */
+void asset_foreach_read_file(const char* directory, const char* extension_filter, int (*callback)(const char*, void*), void* user_data, bool recursive);
 
 char* asset_user_datadir(char* dest, size_t dest_size);
 char* asset_shared_datadir(char* dest, size_t dest_size);

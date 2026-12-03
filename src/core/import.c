@@ -128,6 +128,8 @@ static const char* WHITELIST[] = {
 
     PREFIX("musics/"),
     PREFIX("samples/"),
+    PREFIX("audio/music/"),
+    PREFIX("audio/sounds/"),
 
     PREFIX("fonts/"), /* FIXME: should we have a fonts/overrides/ instead? */
 

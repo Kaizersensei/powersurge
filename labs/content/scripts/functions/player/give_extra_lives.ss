@@ -17,7 +17,7 @@ using SurgeEngine.Audio.Sound;
 //
 object "Give Extra Lives"
 {
-    jingle = Sound("samples/1up.ogg");
+    jingle = Sound("audio/sounds/1up.ogg");
     volumeReducer = Level.child("Reduce Music Volume Temporarily") ||
                     Level.spawn("Reduce Music Volume Temporarily");
 

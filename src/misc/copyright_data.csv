@@ -1,26 +1,26 @@
 Type;File;License;Author;Website;Notes
-music;musics/theme.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/template.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/intro.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/sharp.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/invincible.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;Edited by Alexandre Martins (alemart)
-music;musics/winning.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/winning_plus.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/winning_plusplus.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/menu.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/boss.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
-music;musics/allegro.ogg;CC0-1.0;Johan Brodd (jobromedia);;
-music;musics/creativecommons.ogg;CC0-1.0;Johan Brodd (jobromedia);;
-music;musics/silence.ogg;CC0-1.0;Johan Brodd (jobromedia);;
-music;musics/drowning.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-music;musics/gameover.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-music;musics/speed.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-music;musics/title.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-music;musics/sunshine.ogg;CC-BY-3.0;Victor Seven (TheSeventhEmerald);;
-music;musics/gimacian.ogg;CC-BY-3.0;Colin Beard (SilverstepP);;
-music;musics/citychill.ogg;CC-BY-3.0;Mateus Reis (KZR);;
-music;musics/waterworks.ogg;CC0-1.0;cynicmusic;cynicmusic.com, pixelsphere.ogg, opengameart.org;
-music;musics/options.ogg;CC-BY-3.0;Viktor Kraus;opengameart.org;'Birthday Cake' composed, performed, mixed and mastered by Viktor Kraus
+music;audio/music/theme.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/template.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/intro.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/sharp.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/invincible.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;Edited by Alexandre Martins (alemart)
+music;audio/music/winning.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/winning_plus.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/winning_plusplus.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/menu.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/boss.ogg;CC-BY-SA-3.0;Johan Brodd (jobromedia);;
+music;audio/music/allegro.ogg;CC0-1.0;Johan Brodd (jobromedia);;
+music;audio/music/creativecommons.ogg;CC0-1.0;Johan Brodd (jobromedia);;
+music;audio/music/silence.ogg;CC0-1.0;Johan Brodd (jobromedia);;
+music;audio/music/drowning.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+music;audio/music/gameover.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+music;audio/music/speed.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+music;audio/music/title.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+music;audio/music/sunshine.ogg;CC-BY-3.0;Victor Seven (TheSeventhEmerald);;
+music;audio/music/gimacian.ogg;CC-BY-3.0;Colin Beard (SilverstepP);;
+music;audio/music/citychill.ogg;CC-BY-3.0;Mateus Reis (KZR);;
+music;audio/music/waterworks.ogg;CC0-1.0;cynicmusic;cynicmusic.com, pixelsphere.ogg, opengameart.org;
+music;audio/music/options.ogg;CC-BY-3.0;Viktor Kraus;opengameart.org;'Birthday Cake' composed, performed, mixed and mastered by Viktor Kraus
 image;surge.png;CC0-1.0;João Victor (Race the Hedgehog);;
 image;images/players/surge.png;CC-BY-3.0;João Victor (Race the Hedgehog), Alexandre Martins (alemart), TopHatter;;
 image;images/players/surge_extra.png;CC-BY-4.0;Alexandre Martins (alemart);;Special thanks to João Victor (Race the Hedgehog), TopHatter
@@ -156,106 +156,106 @@ image;images/debug_mode/item_picker.png;CC-BY-4.0;Alexandre Martins (alemart);;
 image;images/debug_mode/trash.png;CC-BY-4.0;Alexandre Martins (alemart);;
 image;images/debug_mode/selection.png;CC0-1.0;Alexandre Martins (alemart);;
 image;images/debug_mode/mouse_cursor.png;CC0-1.0;qubodup;opengameart.org;
-font;fonts/default.png;CC0-1.0;Clint Bellanger;opengameart.org;
-font;fonts/good_neighbors.png;CC0-1.0;Clint Bellanger;opengameart.org;Expanded by usr_share / devurandom, PROWNE, Alexandre Martins (alemart), Halatnikov, Linasmi, Eggmanplant
-font;fonts/boxy_bold.png;CC0-1.0;Clint Bellanger;opengameart.org;Lowercase letters added by devurandom
-font;fonts/tiny.png;CC0-1.0;Robey Pointer;opengameart.org;
+font;images/fonts/default.png;CC0-1.0;Clint Bellanger;opengameart.org;
+font;images/fonts/good_neighbors.png;CC0-1.0;Clint Bellanger;opengameart.org;Expanded by usr_share / devurandom, PROWNE, Alexandre Martins (alemart), Halatnikov, Linasmi, Eggmanplant
+font;images/fonts/boxy_bold.png;CC0-1.0;Clint Bellanger;opengameart.org;Lowercase letters added by devurandom
+font;images/fonts/tiny.png;CC0-1.0;Robey Pointer;opengameart.org;
 font;fonts/Roboto-Medium.ttf;Apache-2.0;Christian Robertson;;
 font;fonts/Roboto-Bold.ttf;Apache-2.0;Christian Robertson;;
 font;fonts/Roboto-Black.ttf;Apache-2.0;Christian Robertson;;
 font;fonts/NotoSans-Black.ttf;OFL-1.1;The Noto Project Authors;github.com/notofonts/adlam;
 font;fonts/NotoSans-Bold.ttf;OFL-1.1;The Noto Project Authors;github.com/notofonts/adlam;
-sound;samples/pause_appear.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/pause_cancel.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/pause_confirm.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/pause_highlight.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/break.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/checkpoint.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/jump.wav;CC-BY-4.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;Originally charge.wav by Alexandre Almeida (M374LX)
-sound;samples/spring.wav;CC-BY-3.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;
-sound;samples/bosshit.wav;CC-BY-3.0;Mateus Reis (KZR);;Volume increased by Cody Licorish (svgmovement)
-sound;samples/brake.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/drown.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/collectible.wav;CC-BY-4.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;
-sound;samples/collectible_loss.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/collectible_count.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/select.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/select_2.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/return.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/roll.wav;CC-BY-3.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;
-sound;samples/release.wav;CC-BY-3.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;Based on Mateus Reis (KZR)'s release.wav and Alexandre Martins (alemart)'s destroy.wav
-sound;samples/choose.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/bigring.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/endsign.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/glasses.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/teleporter.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/teleporter_backwards.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/water_in.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/water_out.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/walk_on_water.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/death.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/spikes.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/switch.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/door1.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/door2.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/powerup.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/cannon.ogg;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/floorhit.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/growlmod.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/trotada.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/help.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/crococopter.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/crococopter_swoop_up.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/crococopter_swoop_down.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/secret.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/pipe_in.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/pipe_out.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/tube.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/jetpack2.wav;CC-BY-3.0;Mateus Reis (KZR);;Edited by Alexandre Martins (alemart)
-sound;samples/springfling.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/skaterbug.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/fish.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/shield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
-sound;samples/acidshield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
-sound;samples/fireshield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
-sound;samples/thundershield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
-sound;samples/watershield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
-sound;samples/windshield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
-sound;samples/bubbleget.wav;CC-BY-3.0;Colin Beard (SilverstepP);;
-sound;samples/bumper.wav;CC-BY-3.0;Colin Beard (SilverstepP);;
-sound;samples/cash.wav;CC-BY-3.0;Colin Beard (SilverstepP);;
-sound;samples/1up.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/charge.wav;CC-BY-4.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;Based on a previous charge.wav by Alexandre Almeida (M374LX)
-sound;samples/damaged.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/shot.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
-sound;samples/spikes_appearing.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/spikes_disappearing.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/destroy.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/talk.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/zipline.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/zipline2.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/impact.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/slide.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/jetpack.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/underwater_tick.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/lightning_boom.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/lightning_smash.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/deny.wav;CC-BY-3.0;d1337r;;
-sound;samples/roar.ogg;CC-BY-3.0;CGEffex;freesound.org;
-sound;samples/waterlevel.wav;CC-BY-3.0;InspectorJ;www.jshaw.co.uk, freesound.org;
-sound;samples/waterfall.wav;CC0-1.0;mas123456;freesound.org;
-sound;samples/charging_up.wav;CC-BY-3.0;LG;freesound.org;
-sound;samples/electric_bulb.wav;CC-BY-3.0;Eddy Bergman;youtube.com/ededitz, freesound.org;
-sound;samples/discharge.wav;CC0-1.0;Selector;freesound.org;
-sound;samples/teleport_appear.wav;CC0-1.0;little_dog4000;freesound.org;Edited by Alexandre Martins (alemart)
-sound;samples/teleport_disappear.wav;CC0-1.0;little_dog4000;freesound.org;Edited by Alexandre Martins (alemart)
-sound;samples/vibrate.wav;CC0-1.0;kyles;freesound.org;Edited by Alexandre Martins (alemart)
-sound;samples/trash_empty.wav;CC0-1.0;daboy291;freesound.org;Edited by Alexandre Martins (alemart)
-sound;samples/power_pluggy_enter.wav;CC-BY-3.0;Alexandre Martins (alemart);;
-sound;samples/power_pluggy_exit.wav;CC-BY-3.0;Mateus Reis (KZR);;
-sound;samples/salamander_ascent.ogg;CC-BY-4.0;Cody Licorish (svgmovement);;
-sound;samples/salamander_boom.ogg;CC-BY-4.0;Cody Licorish (svgmovement);;
-sound;samples/salamander_charge.ogg;CC-BY-4.0;Cody Licorish (svgmovement);;
+sound;audio/sounds/pause_appear.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/pause_cancel.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/pause_confirm.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/pause_highlight.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/break.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/checkpoint.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/jump.wav;CC-BY-4.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;Originally charge.wav by Alexandre Almeida (M374LX)
+sound;audio/sounds/spring.wav;CC-BY-3.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;
+sound;audio/sounds/bosshit.wav;CC-BY-3.0;Mateus Reis (KZR);;Volume increased by Cody Licorish (svgmovement)
+sound;audio/sounds/brake.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/drown.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/collectible.wav;CC-BY-4.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;
+sound;audio/sounds/collectible_loss.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/collectible_count.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/select.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/select_2.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/return.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/roll.wav;CC-BY-3.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;
+sound;audio/sounds/release.wav;CC-BY-3.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;Based on Mateus Reis (KZR)'s release.wav and Alexandre Martins (alemart)'s destroy.wav
+sound;audio/sounds/choose.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/bigring.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/endsign.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/glasses.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/teleporter.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/teleporter_backwards.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/water_in.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/water_out.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/walk_on_water.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/death.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/spikes.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/switch.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/door1.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/door2.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/powerup.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/cannon.ogg;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/floorhit.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/growlmod.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/trotada.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/help.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/crococopter.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/crococopter_swoop_up.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/crococopter_swoop_down.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/secret.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/pipe_in.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/pipe_out.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/tube.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/jetpack2.wav;CC-BY-3.0;Mateus Reis (KZR);;Edited by Alexandre Martins (alemart)
+sound;audio/sounds/springfling.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/skaterbug.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/fish.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/shield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
+sound;audio/sounds/acidshield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
+sound;audio/sounds/fireshield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
+sound;audio/sounds/thundershield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
+sound;audio/sounds/watershield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
+sound;audio/sounds/windshield.wav;CC-BY-3.0;Colin Beard (SilverstepP);;Compressed by Mateus Reis (KZR)
+sound;audio/sounds/bubbleget.wav;CC-BY-3.0;Colin Beard (SilverstepP);;
+sound;audio/sounds/bumper.wav;CC-BY-3.0;Colin Beard (SilverstepP);;
+sound;audio/sounds/cash.wav;CC-BY-3.0;Colin Beard (SilverstepP);;
+sound;audio/sounds/1up.ogg;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/charge.wav;CC-BY-4.0;Carlos Quinones (MoonDeLaAxel);github.com/MoonDeLaAxel;Based on a previous charge.wav by Alexandre Almeida (M374LX)
+sound;audio/sounds/damaged.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/shot.wav;CC-BY-4.0;Alexandre Almeida (M374LX);m374lx.users.sourceforge.net;
+sound;audio/sounds/spikes_appearing.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/spikes_disappearing.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/destroy.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/talk.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/zipline.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/zipline2.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/impact.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/slide.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/jetpack.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/underwater_tick.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/lightning_boom.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/lightning_smash.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/deny.wav;CC-BY-3.0;d1337r;;
+sound;audio/sounds/roar.ogg;CC-BY-3.0;CGEffex;freesound.org;
+sound;audio/sounds/waterlevel.wav;CC-BY-3.0;InspectorJ;www.jshaw.co.uk, freesound.org;
+sound;audio/sounds/waterfall.wav;CC0-1.0;mas123456;freesound.org;
+sound;audio/sounds/charging_up.wav;CC-BY-3.0;LG;freesound.org;
+sound;audio/sounds/electric_bulb.wav;CC-BY-3.0;Eddy Bergman;youtube.com/ededitz, freesound.org;
+sound;audio/sounds/discharge.wav;CC0-1.0;Selector;freesound.org;
+sound;audio/sounds/teleport_appear.wav;CC0-1.0;little_dog4000;freesound.org;Edited by Alexandre Martins (alemart)
+sound;audio/sounds/teleport_disappear.wav;CC0-1.0;little_dog4000;freesound.org;Edited by Alexandre Martins (alemart)
+sound;audio/sounds/vibrate.wav;CC0-1.0;kyles;freesound.org;Edited by Alexandre Martins (alemart)
+sound;audio/sounds/trash_empty.wav;CC0-1.0;daboy291;freesound.org;Edited by Alexandre Martins (alemart)
+sound;audio/sounds/power_pluggy_enter.wav;CC-BY-3.0;Alexandre Martins (alemart);;
+sound;audio/sounds/power_pluggy_exit.wav;CC-BY-3.0;Mateus Reis (KZR);;
+sound;audio/sounds/salamander_ascent.ogg;CC-BY-4.0;Cody Licorish (svgmovement);;
+sound;audio/sounds/salamander_boom.ogg;CC-BY-4.0;Cody Licorish (svgmovement);;
+sound;audio/sounds/salamander_charge.ogg;CC-BY-4.0;Cody Licorish (svgmovement);;
 level;levels/sunshine-1.lev;CC-BY-3.0;Alexandre Martins (alemart);;
 level;levels/sunshine-2.lev;CC-BY-3.0;Alexandre Martins (alemart);;
 level;levels/sunshine-3.lev;CC-BY-3.0;Alexandre Martins (alemart);;

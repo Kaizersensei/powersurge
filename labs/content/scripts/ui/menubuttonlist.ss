@@ -23,7 +23,7 @@ object "MenuButtonList" is "private", "awake", "entity"
     buttonSpacing = Vector2(0, 64);
     basePosition = Vector2(Screen.width / 2, Screen.height / 2);
     transform = Transform();
-    slide = Sound("samples/slide.wav");
+    slide = Sound("audio/sounds/slide.wav");
     title = spawn("MenuTitle");
 
     state "main"

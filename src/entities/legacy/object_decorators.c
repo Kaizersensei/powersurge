@@ -675,10 +675,10 @@ audiostrategy_t* playsamplestrategy_new(const char *sample_name, expression_t *v
 
     /* backwards compatibility */
     sound_t *sfx = NULL;
-    if(!asset_exists(sample_name)) {
+    if(!asset_read_path(sample_name)) {
         char *compat_path = mallocx((12 + strlen(sample_name) + 1) * sizeof(char));
         sprintf(compat_path, "samples/%s.wav", sample_name);
-        if(asset_exists(compat_path))
+        if(asset_read_path(compat_path))
             sfx = sound_load(compat_path);
         free(compat_path);
     }
@@ -809,10 +809,10 @@ audiostrategy_t* stopsamplestrategy_new(const char *sample_name)
 
     /* backwards compatibility */
     sound_t *sfx = NULL;
-    if(!asset_exists(sample_name)) {
+    if(!asset_read_path(sample_name)) {
         char *compat_path = mallocx((12 + strlen(sample_name) + 1) * sizeof(char));
         sprintf(compat_path, "samples/%s.wav", sample_name);
-        if(asset_exists(compat_path))
+        if(asset_read_path(compat_path))
             sfx = sound_load(compat_path);
         free(compat_path);
     }

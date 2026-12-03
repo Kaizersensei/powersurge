@@ -1,0 +1,18 @@
+# Read-only content prerequisites, shared by the build and portable packaging. Signed: President.
+if(POLICY CMP0057)
+ cmake_policy(SET CMP0057 NEW)
+endif()
+include("${PS_SOURCE}/cmake/Content.cmake")
+ps_content_catalog()
+# Refuse an incomplete selected content pack before replacing any executable/artifact.
+file(STRINGS "${PS_SOURCE}/labs/required-assets.txt" required_assets)
+foreach(asset IN LISTS required_assets)
+ string(STRIP "${asset}" asset)
+ if(asset STREQUAL "" OR asset MATCHES "^#")
+  continue()
+ endif()
+ ps_content_source("${asset}" source)
+ if(NOT asset IN_LIST PS_CONTENT_FILES OR NOT EXISTS "${source}")
+  message(FATAL_ERROR "Required runtime content is missing: ${asset}. Current portable output is preserved.")
+ endif()
+endforeach()

@@ -1,6 +1,6 @@
 # Maintained starter workspace
 
-Main menu > Editor creates a permanent `projects/Starter` beside the application on first use, using the packaged starter template. It enters spatial editing automatically; no manual level selection is needed. Existing Starter content and its saved entry are reopened, never overwritten. File > New project creates another project from the current template; File > Open project opens work stored elsewhere. If the installation folder is not writable, the existing project dialog provides the alternative.
+Main menu > Editor opens the editable bundled project directly at `build/labs`, using its `content` data and assets. It enters spatial editing automatically. File > New project can copy the current bundled content into an independent project; File > Open project supports existing projects, including earlier `projects/Starter` folders. Creators manage their own backups. Rebuilding with `Build.ps1` deletes and recreates the entire `build` folder, including bundled edits and saves.
 
 Templatev2 adds an empty optional wall collection; existing projects are never migrated automatically.
 

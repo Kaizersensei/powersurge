@@ -11,7 +11,7 @@ using SurgeEngine.Audio.Sound;
 //
 // Arguments:
 // - path: string. The path of the sound file to be played
-//                 (e.g., "samples/collectible.wav")
+//                 (e.g., "audio/sounds/collectible.wav")
 //
 object "Play Sound"
 {

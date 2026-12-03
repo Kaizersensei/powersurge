@@ -36,8 +36,9 @@ mufflerprofile_t profile=MUFFLER_MEDIUM;int muffle_flags=0;
 BslVoiceProbe view(uint64_t id){BslVoiceProbe out{};bsl_voice_probe(id,&out);return out;}
 const unsigned char* read_asset(void*,const char* path,size_t* size){
  // Read the engine VFS, independent of the process working directory. Signed: President.
- if(!size||!asset_exists(path))return nullptr;
- ALLEGRO_FILE* file=al_fopen(asset_path(path),"rb");if(!file)return nullptr;
+ if(!size)return nullptr;
+ const char* resolved=asset_read_path(path);if(!resolved)return nullptr;
+ ALLEGRO_FILE* file=al_fopen(resolved,"rb");if(!file)return nullptr;
  const auto count=al_fsize(file);
  if(count<=0||count>128*1024*1024){al_fclose(file);return nullptr;}
  auto* bytes=new(std::nothrow) unsigned char[size_t(count)];
@@ -53,7 +54,7 @@ void start_journey(){
  // One application audio-session cue, independent of the legacy scene-music slot.
  // Historical/external projects missing either clip keep their normal soundtrack.
  const char* intro="musics/journey_intro.ogg";const char* loop="musics/journey_loop.ogg";
- if(!asset_exists(intro)||!asset_exists(loop))return;
+ if(!asset_read_path(intro)||!asset_read_path(loop))return;
  if(!bsl_soloud_stream_preload(intro)||!bsl_soloud_stream_preload(loop)){logfile_message("Journey music preload refused; existing music retained");return;}
  const BslMusicLayer layers[]={{intro,0,1,false},{loop,16,1,true}};
  journey_cue=bsl_soloud_music_layers_at(UINT64_C(0x4a4f55524e455900),layers,2,nullptr,journey_elapsed,journey_paused);
@@ -80,7 +81,7 @@ extern "C" void bsl_audio_startup_music(){if(!journey_cue)start_journey();}
 extern "C" void audio_release(){if(journey_cue){BslMusicCueProbe cue{};BslSoloudInfo info{};if(bsl_soloud_music_probe(journey_cue,&cue)&&bsl_soloud_info(&info)&&info.sample_rate){journey_elapsed=double(cue.elapsed_frames)/info.sample_rate;journey_paused=cue.requested_pause;}bsl_soloud_music_stop(journey_cue);journey_cue=0;}engine_remove_event_listener(ALLEGRO_EVENT_DISPLAY_RESUME_DRAWING,nullptr,halt_resume);engine_remove_event_listener(ALLEGRO_EVENT_DISPLAY_HALT_DRAWING,nullptr,halt_resume);music_stop();for(auto& entry:loops)delete entry.second;loops.clear();bsl_soloud_shutdown();logfile_message("audio_release(): selected output closed");}
 extern "C" void audio_update(){bsl_soloud_collect();for(auto& slot:pool)if(slot.voice&&!view(slot.voice).present)slot.voice=0;if(current&&!current->paused&&!view(current->voice).present)current=nullptr;trace();}
 extern "C" void audio_editor_music_pause(bool paused){bsl_soloud_music_editor_pause(paused);}
-extern "C" void audio_preload(){asset_foreach_file("samples/",".wav",preload,nullptr,true);}
+extern "C" void audio_preload(){asset_foreach_read_file("samples/",".wav",preload,nullptr,true);}
 extern "C" bool audio_is_muted(){return muted;}
 extern "C" void audio_set_muted(bool value){muted=value;mix();}
 extern "C" float audio_get_master_volume(){return master;}

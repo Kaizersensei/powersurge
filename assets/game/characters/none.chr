@@ -59,11 +59,11 @@ character "None"
 
     samples
     {
-        jump                        "samples/jump.wav"
-        roll                        "samples/roll.wav"
-        death                       "samples/death.wav"
-        brake                       "samples/brake.wav"
-        charge                      "samples/charge.wav"
-        release                     "samples/release.wav"
+        jump                        "audio/sounds/jump.wav"
+        roll                        "audio/sounds/roll.wav"
+        death                       "audio/sounds/death.wav"
+        brake                       "audio/sounds/brake.wav"
+        charge                      "audio/sounds/charge.wav"
+        release                     "audio/sounds/release.wav"
     }
 }

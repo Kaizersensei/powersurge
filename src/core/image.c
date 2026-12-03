@@ -93,7 +93,8 @@ image_t* image_try_load_owned_png_file(ALLEGRO_FILE* file,unsigned max_pixels,bo
 }
 image_t* image_try_load_owned_png(const char* path,unsigned max_pixels,char* error,unsigned capacity)
 {
-    ALLEGRO_FILE* file=path?al_fopen(asset_path(path),"rb"):NULL;
+    const char* resolved=path?asset_read_path(path):NULL;
+    ALLEGRO_FILE* file=resolved?al_fopen(resolved,"rb"):NULL;
     image_t* result=image_try_load_owned_png_file(file,max_pixels,false,error,capacity);if(file)al_fclose(file);return result;
 }
 
@@ -103,7 +104,8 @@ image_t* image_load(const char* path)
     image_t* img;
 
     if(NULL == (img = resourcemanager_find_image(path))) {
-        const char* fullpath = asset_path(path);
+        const char* fullpath = asset_read_path(path);
+        if(!fullpath) fullpath = path;
         logfile_message("Loading image \"%s\"...", fullpath);
 
         /* allocate the image */

@@ -1,6 +1,6 @@
 # Native scene dependencies include paths not declared by authored level files.
 # Signed: President.
-musics/options.ogg
+audio/music/options.ogg
 fonts/editor.fnt
 fonts/menu.fnt
 sprites/ui/pointer.spr
@@ -121,10 +121,10 @@ database/records/light-torch.json
 database/records/light-spot.json
 
 # Opt-in normal-map lighting study
-textures/lighting-study/color.png
-generated/lighting-study/rounded.png
-generated/lighting-study/axes.png
-generated/lighting-study/flat.png
+images/textures/lighting-study/color.png
+images/generated/lighting-study/rounded.png
+images/generated/lighting-study/axes.png
+images/generated/lighting-study/flat.png
 database/records/terrain-lighting-study.json
 terrain/lighting-study-materials.json
 database/records/level-lighting-study.json
@@ -142,8 +142,8 @@ levels/terrain-lighting.lev
 # Shared creator material library
 database/records/creator-textures.json
 terrain/creator-textures.json
-textures/material_types/catalog.json
-inspection/material_types/README.md
+images/textures/material_types/catalog.json
+images/inspection/material_types/README.md
 
 # Contour bevel course and reusable fallback light
 database/records/light-bevel-default.json
@@ -195,11 +195,11 @@ terrain/wall-tool.json
 quests/wall-tool.qst
 database/records/level-wall-tool.json
 database/records/sequence-wall-tool.json
-walls/2025-04-21_16-33-15_1188_01_10.png
+images/walls/2025-04-21_16-33-15_1188_01_10.png
 
 # Creator-supplied startup journey cue. Signed: President.
-musics/journey_intro.ogg
-musics/journey_loop.ogg
+audio/music/journey_intro.ogg
+audio/music/journey_loop.ogg
 
 # Managed application-home sequence. Signed: President.
 quests/editor-home.qst

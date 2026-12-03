@@ -4,7 +4,7 @@
     {
       "id": "material:stone",
       "name": "Stone",
-      "texture": "textures/material_types/architecture/cobblestone/cobblestone_generic.png",
+      "texture": "images/textures/material_types/architecture/cobblestone/cobblestone_generic.png",
       "tint": [
         255,
         255,
@@ -24,7 +24,7 @@
     {
       "id": "material:wood",
       "name": "Wood",
-      "texture": "textures/material_types/architecture/worked_wood/dojo_1.png",
+      "texture": "images/textures/material_types/architecture/worked_wood/dojo_1.png",
       "tint": [
         255,
         255,
@@ -44,7 +44,7 @@
     {
       "id": "material:moss",
       "name": "Moss",
-      "texture": "textures/material_types/terrain/grass/mossy_04.png",
+      "texture": "images/textures/material_types/terrain/grass/mossy_04.png",
       "tint": [
         255,
         255,

@@ -10,7 +10,7 @@ font "BoxyBold"
 {
     bitmap
     {
-        source_file             "fonts/boxy_bold.png"
+        source_file             "images/fonts/boxy_bold.png"
         spacing                 -1 1
 
         char " " {

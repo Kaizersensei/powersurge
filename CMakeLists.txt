@@ -388,7 +388,7 @@ target_sources(${GAME_UNIXNAME} PRIVATE src/labs/lab.cpp src/labs/ui_compat_chec
 get_filename_component(PS_COMPILER_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
 add_custom_target(powersurge_portable
  COMMAND "${CMAKE_COMMAND}" "-DPS_EXE=$<TARGET_FILE:${GAME_UNIXNAME}>"
- "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_BINARY_DIR}/../portable-v3"
+ "-DPS_SOURCE=${CMAKE_SOURCE_DIR}" "-DPS_OUTPUT=${CMAKE_SOURCE_DIR}/build"
  "-DPS_DLLDIR=${PS_COMPILER_BIN}" "-DPS_OBJDUMP=${CMAKE_OBJDUMP}"
  -P "${CMAKE_SOURCE_DIR}/cmake/Portable.cmake"
  DEPENDS ${GAME_UNIXNAME} VERBATIM)

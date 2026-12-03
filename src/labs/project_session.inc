@@ -30,11 +30,10 @@ extern "C" bool ps_lab_open_editor(){
   if(!bsl_engine_level_file()||std::string(bsl_engine_level_file())!="levels/presentation/mainmenu.lev")throw std::runtime_error("Open Editor from the main menu.");
   if(project_pending()||owned_busy()||!pending_lab.empty()||project_resume||(ps_lab_automatic()&&!editor_entry_check))throw std::runtime_error("Finish the current test or transition before opening Editor.");
   BslShellState view{};bsl_shell_snapshot(&view);if(view.terrain_dirty||view.placements_dirty||ps_hub_has_drafts())throw std::runtime_error("Save or discard source edits before opening Editor.");
-  auto parent=editor_entry_check?editor_entry_check_root:run.exe.parent_path()/"projects";
-  parent=ps::project::plain(parent);if(!fs::exists(parent)&&!fs::create_directory(parent))throw std::runtime_error("Cannot create the projects folder; choose a writable location.");
-  if(!fs::is_directory(parent))throw std::runtime_error("The projects location is not a folder.");
-  auto starter=ps::project::plain(parent/"Starter");public_project_path(starter);auto path=starter.u8string();
-  PsProjectRequest request{1,fs::exists(starter)?PS_PROJECT_OPEN:PS_PROJECT_NEW,generation,path.c_str(),"Starter"};PsProjectReply reply{};
+  auto bundled=ps::project::plain(editor_entry_check?editor_entry_check_root/"Bundled":run.exe.parent_path()/"labs");
+  if(!fs::is_regular_file(bundled/"powersurge.project.json"))throw std::runtime_error("Bundled project is missing; rebuild the installation before opening Editor.");
+  public_project_path(bundled);auto path=bundled.u8string();
+  PsProjectRequest request{1,PS_PROJECT_OPEN,generation,path.c_str(),nullptr};PsProjectReply reply{};
   if(ps_project_request(&request,&reply)!=PS_TEST_ACCEPTED)throw std::runtime_error(reply.message);
   project_editor_only_pending=true;return true;
  }catch(const std::exception& e){editor_menu_error=e.what();if(!editor_entry_check){bsl_shell_note("project",editor_menu_error.c_str(),2);ps_project_prompt(PS_PROJECT_NEW);}return false;}

@@ -627,7 +627,7 @@ object "Spring Graphic" is "private", "entity"
 
 object "Spring Behavior" is "private", "entity"
 {
-    sfx = Sound("samples/spring.wav");
+    sfx = Sound("audio/sounds/spring.wav");
     collider = CollisionBox(32, 16);
     direction = Vector2.up;
     speed = 600; // 960;
@@ -779,7 +779,7 @@ object "Spring Behavior" is "private", "entity"
 
     // set the sound of the spring
     // path must be the path of a sound (or null)
-    // e.g., "samples/spring.wav"
+    // e.g., "audio/sounds/spring.wav"
     fun setSound(path)
     {
         sfx = (path !== null) ? Sound(path) : null;

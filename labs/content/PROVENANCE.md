@@ -12,11 +12,11 @@ Temporary helper-object icons in images/editor/helper-placeholders.png are origi
 
 ### Lighting study calibration images
 
-`textures/lighting-study/color.png` and `generated/lighting-study/` contain original deterministic checker, axis, flat and rounded-normal calibration images created for PowerSurge. These four images are dedicated to the public domain under CC0-1.0. They contain no prototype artwork. Normal RGB channels are linear data; albedo RGB is sRGB.
+`images/textures/lighting-study/color.png` and `images/generated/lighting-study/` contain original deterministic checker, axis, flat and rounded-normal calibration images created for PowerSurge. These four images are dedicated to the public domain under CC0-1.0. They contain no prototype artwork. Normal RGB channels are linear data; albedo RGB is sRGB.
 
 ### Creator-supplied material collection
 
-`textures/material_types/` and `inspection/material_types/` contain the project creator's supplied collection, imported at their request without changing PNG bytes. Existing project asset terms apply; this import does not relicense those images as CC0. The relative-path/hash/compatibility manifest is `textures/material_types/catalog.json`; machine-local source paths remain private.
+`images/textures/material_types/` and `images/inspection/material_types/` contain the project creator's supplied collection, imported at their request. Later creator edits are retained, and the catalog records prior import fingerprints when current image bytes differ. One edited translucent variant is retained under inspection alongside its catalog-verified opaque original. Existing project asset terms apply; this import does not relicense those images as CC0. The relative-path/hash/compatibility manifest is `images/textures/material_types/catalog.json`; machine-local source paths remain private.
 
 The sky study level, procedural sky/cloud shader, palette/profile records and fully transparent32px PNG fixture are original project test content. Signed: President.
 
@@ -26,6 +26,6 @@ Dedicated background library: images/background/study/{far,near,marker}.png copi
 
 UI helper atlas: images/ui/helper-icons.png is the original creator-supplied32px RGBA sheet, copied byte-for-byte with permission to integrate. The first30 row-major cells follow the creator's supplied meanings; ui/helper-icons.json provides editable semantic mappings. No generated/replacement art or raster rescaling. Signed: President.
 
-Wall Tool: walls/2025-04-21_16-33-15_1188_01_10.png is the creator-supplied64px timber/plaster texture, copied byte-for-byte into runtime/project packs. Existing project asset terms apply. The parametric wall course and native implementation are original project content. Signed: President.
+Wall Tool: images/walls/2025-04-21_16-33-15_1188_01_10.png is the creator-supplied64px timber/plaster texture, copied byte-for-byte into runtime/project packs. Existing project asset terms apply. The parametric wall course and native implementation are original project content. Signed: President.
 
-Journey startup music: musics/journey_intro.ogg and musics/journey_loop.ogg are the creator-supplied files copied byte-for-byte; existing project asset terms apply. The loop starts16 seconds after the intro on the shared mixer clock and mixes with its tail. Signed: President.
+Journey startup music: audio/music/journey_intro.ogg and audio/music/journey_loop.ogg are the creator-supplied files copied byte-for-byte; existing project asset terms apply. The loop starts16 seconds after the intro on the shared mixer clock and mixes with its tail. Signed: President.

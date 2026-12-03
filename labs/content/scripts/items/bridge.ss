@@ -153,7 +153,7 @@ object "Bridge" is "entity", "gimmick"
                 elements[j].collapse();
 
             // play sound
-            sfx = Sound("samples/break.wav");
+            sfx = Sound("audio/sounds/break.wav");
             sfx.play();
 
             // change state

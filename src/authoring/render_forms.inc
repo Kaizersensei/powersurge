@@ -2,8 +2,31 @@ struct RenderFormId {explicit RenderFormId(const char* id){ImGui::PushID(id);}~R
 struct RenderFormDisabled {explicit RenderFormDisabled(bool value){ImGui::BeginDisabled(value);}~RenderFormDisabled(){ImGui::EndDisabled();}};
 struct RenderFormCombo {~RenderFormCombo(){ImGui::EndCombo();}};
 void render_form_shape(Json j){auto kind=j.at("kind").get<std::string>();if(kind=="lighting_profile"){j["sun"]=nullptr;j["moon"]=nullptr;}if(kind=="terrain_material_library")for(auto& m:j.at("materials")){m["shader"]=nullptr;if(m.contains("parameters"))render_require(m["parameters"].is_object(),"Invalid material parameter object");m["parameters"]=Json::object();}compile_render({j});}
+// Physical texture choices retain their explicit path; selecting one only changes the shared draft. Signed: President.
+std::vector<std::string> material_texture_choices;std::string material_texture_root,material_texture_filter;
+bool material_texture_link(const fs::path& path){
+#ifdef _WIN32
+ auto flags=GetFileAttributesW(path.c_str());return flags!=INVALID_FILE_ATTRIBUTES&&(flags&FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+ return fs::is_symlink(fs::symlink_status(path));
+#endif
+}
+void material_scan_textures(){
+ if(!workspace)throw std::runtime_error("Open a project before browsing textures");std::vector<std::string> found;auto root=workspace->root();
+ for(auto folder:{"textures","images/textures"}){auto directory=root;bool safe=true;for(auto& part:fs::u8path(folder)){directory/=part;if(material_texture_link(directory)){safe=false;break;}}if(!safe||!fs::is_directory(directory))continue;
+  std::error_code error;fs::recursive_directory_iterator it(directory,fs::directory_options::none,error),end;if(error)throw std::runtime_error("Cannot scan texture folder");
+  for(;it!=end;it.increment(error)){if(error)throw std::runtime_error("Cannot scan texture folder");if(material_texture_link(it->path())){it.disable_recursion_pending();continue;}if(!it->is_regular_file())continue;auto name=it->path().lexically_relative(root).generic_u8string();if(!render_path(name,folder==std::string("textures")?"textures/":"images/textures/",".png"))continue;if(found.size()>=65536)throw std::runtime_error("Texture list exceeds 65536 files");found.push_back(std::move(name));}if(error)throw std::runtime_error("Cannot finish texture scan");
+ }std::sort(found.begin(),found.end());material_texture_choices.swap(found);material_texture_root=root.u8string();
+}
+void material_texture_picker(Json& material){
+ if(workspace&&material_texture_root!=workspace->root().u8string()){material_texture_choices.clear();material_texture_root.clear();}
+ if(ImGui::Button("Scan project textures"))guarded([]{material_scan_textures();});ImGui::SameLine();ImGui::TextDisabled("%zu found",material_texture_choices.size());
+ if(material_texture_root.empty())return;ImGui::SetNextItemWidth(-1);input("Filter texture paths",material_texture_filter);
+ if(ImGui::BeginCombo("Choose texture",material["texture"].get<std::string>().c_str())){RenderFormCombo close_combo;for(auto& path:material_texture_choices)if((material_texture_filter.empty()||path.find(material_texture_filter)!=std::string::npos)&&ImGui::Selectable(path.c_str(),material["texture"]==path))material["texture"]=path;}
+ ImGui::TextWrapped("PNG compatibility is checked when saving. Choosing an image edits this material; it does not create a new material.");
+}
 // Original Terrain groups plus project-specific lighting/profile surfaces. Signed: President.
-std::map<std::string,int> material_selection;
+std::map<std::string,int> material_selection;std::string material_new_key,material_new_name;
 void render_number_field(Json& j,const char* key,const char* label) {
  double value=j.at(key).get<double>();ImGui::TextUnformatted(label);ImGui::SetNextItemWidth(-1);
  if(ImGui::InputDouble(("##"+std::string(key)).c_str(),&value,.05,1,"%.4f")&&std::isfinite(value))j[key]=value;
@@ -38,7 +61,14 @@ void material_form(Json& library) {
  text_field(library,"name","Library name:");disabled_text("Compatibility attachment",library.at("legacy_path").get<std::string>().c_str(),"This indexed library is authoritative; the old file is used only by projects without the indexed adapter. Attachment changes require migration.");
  auto& materials=library.at("materials");render_require(materials.is_array()&&!materials.empty()&&materials.size()<=4096,"Invalid material list; use Source data or Undo");auto& at=material_selection[library.at("id").get<std::string>()];at=std::clamp(at,0,int(materials.size())-1);
  if(ImGui::BeginCombo("Material",materials.at(at).at("name").get<std::string>().c_str())){RenderFormCombo close_combo;for(size_t i=0;i<materials.size();++i)if(ImGui::Selectable(materials[i]["name"].get<std::string>().c_str(),int(i)==at))at=int(i);}else ps::ui::wheel_selection(at,int(materials.size()));
- auto& authored=materials.at(at);auto m=authored;if(!m.contains("maps"))m["maps"]=Json::object();for(auto* role:{"normal","height","roughness","ao","emission"})if(!m["maps"].contains(role))m["maps"][role]=nullptr;if(!m.contains("normal_convention"))m["normal_convention"]="opengl";if(!m.contains("lighting"))m["lighting"]={{"receive",false},{"block",true},{"transmission",0}};if(!m.contains("bevel")||m["bevel"].is_null())m["bevel"]={{"enabled",false},{"profile","linear"},{"width_m",.0625},{"depth_m",.0625},{"smoothness",.5},{"contact","separate"}};auto view_before=m;RenderFormId material_id(m.at("id").get<std::string>().c_str());disabled_text("Material ID",m.at("id").get<std::string>().c_str(),"Stable identity; material creation/removal and reorder need reference migration.");text_field(m,"name","Display name:");text_field(m,"texture","Color texture (textures/*.png):");
+ if(ImGui::CollapsingHeader("Add material")){
+  ImGui::TextWrapped("Copy the selected material as a starting point. Existing material IDs and order remain unchanged.");ImGui::SetNextItemWidth(-1);input("New material key",material_new_key);ImGui::SetNextItemWidth(-1);input("New material name",material_new_name);
+  bool key_ok=!material_new_key.empty()&&material_new_key.size()<=119&&std::all_of(material_new_key.begin(),material_new_key.end(),[](unsigned char c){return c<128&&(std::isalnum(c)||c=='_'||c=='-'||c=='.');});auto id=std::string("material:")+material_new_key;bool used=std::any_of(materials.begin(),materials.end(),[&](const auto& entry){return entry.at("id")==id;});bool name_ok=!material_new_name.empty()&&material_new_name.size()<=128&&std::none_of(material_new_name.begin(),material_new_name.end(),[](unsigned char c){return c<32;});
+  {RenderFormDisabled disabled(!key_ok||used||!name_ok||materials.size()>=4096);if(ImGui::Button("Add material to draft")){auto added=materials.at(at);added["id"]=id;added["name"]=material_new_name;materials.push_back(std::move(added));at=int(materials.size())-1;material_new_key.clear();material_new_name.clear();}}
+  ImGui::TextWrapped("Choose a unique key across all material libraries. Save validates the new entry and its assets. Removing or reordering existing materials needs a migration.");
+ }
+
+ auto& authored=materials.at(at);auto m=authored;if(!m.contains("maps"))m["maps"]=Json::object();for(auto* role:{"normal","height","roughness","ao","emission"})if(!m["maps"].contains(role))m["maps"][role]=nullptr;if(!m.contains("normal_convention"))m["normal_convention"]="opengl";if(!m.contains("lighting"))m["lighting"]={{"receive",false},{"block",true},{"transmission",0}};if(!m.contains("bevel")||m["bevel"].is_null())m["bevel"]={{"enabled",false},{"profile","linear"},{"width_m",.0625},{"depth_m",.0625},{"smoothness",.5},{"contact","separate"}};auto view_before=m;RenderFormId material_id(m.at("id").get<std::string>().c_str());disabled_text("Material ID",m.at("id").get<std::string>().c_str(),"Stable identity; removing or reordering materials needs reference migration.");text_field(m,"name","Display name:");text_field(m,"texture","Color texture (textures/ or images/textures/):");material_texture_picker(m);
  float tint[3];for(int i=0;i<3;++i)tint[i]=m.at("tint").at(i).get<float>()/255.f;if(ImGui::ColorEdit3("Tint",tint))for(int i=0;i<3;++i)m["tint"][i]=int(std::round(std::clamp(tint[i],0.f,1.f)*255));
  ImGui::TextWrapped("Color texture and tint are runtime-bound. Save, then start/reload a test. The current session keeps its immutable saved registry.");
  if(ImGui::CollapsingHeader("Surface / normal maps (opt-in study)")){picker(m,"shader","Shader profile:","shader_profile");for(auto* role:{"normal","height","roughness","ao","emission"}){RenderFormId role_id(role);std::string path=m["maps"][role].is_string()?m["maps"][role].get<std::string>():"";ImGui::TextUnformatted(role);ImGui::SetNextItemWidth(-1);if(input("##map",path))m["maps"][role]=path.empty()?Json(nullptr):Json(path);}named_option(m,"normal_convention","Normal convention",{{"opengl","OpenGL"},{"directx","DirectX (green conversion required)"}});ImGui::TextWrapped("Normal maps, UV transforms and scalar lighting parameters work on static-profile terrain and in the study. Height, roughness/AO/emission map sampling and calendar light projection remain pending. Normal maps are raw data; color is sRGB.");}

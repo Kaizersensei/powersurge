@@ -185,7 +185,7 @@ std::vector<Material> decode_materials(const std::string& text){
   Material m;m.id=get(record,"id",3).string;m.name=get(record,"name",3).string;m.texture=get(record,"texture",3).string;
   require(safe(m.id)&&ids.insert(m.id).second,"Invalid/duplicate material ID");
   require(!m.name.empty()&&m.name.size()<=128&&std::none_of(m.name.begin(),m.name.end(),[](unsigned char c){return c<32;}),"Invalid material display name");
-  require(m.texture.size()<=256&&m.texture.rfind("textures/",0)==0&&m.texture.size()>13,"Material texture must be a relative textures PNG path");
+  require(m.texture.size()<=256&&((m.texture.rfind("textures/",0)==0&&m.texture.size()>13)||(m.texture.rfind("images/textures/",0)==0&&m.texture.size()>20)),"Material texture must be a PNG below textures/ or images/textures/");
   require(std::all_of(m.texture.begin(),m.texture.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-'||c=='.'||c=='/';}),"Unsafe texture path");
   size_t first=0;while(first<m.texture.size()){size_t end=m.texture.find('/',first);if(end==std::string::npos)end=m.texture.size();auto part=m.texture.substr(first,end-first);require(!part.empty()&&part!="."&&part!="..","Unsafe texture path component");first=end+1;}
   std::string suffix=m.texture.substr(m.texture.size()-4);std::transform(suffix.begin(),suffix.end(),suffix.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});require(suffix==".png","Material texture must be PNG");

@@ -75,7 +75,7 @@ void native_checks(){
   check(refuses(missing)&&resource_hash()==tinted_hash,"missing material identity was substituted");
   missing=tinted;at=missing.find(default_texture);missing.replace(at,default_texture.size(),"textures/missing-material.png");
   check(refuses(missing)&&resource_hash()==tinted_hash,"missing texture discarded the valid material set");
-  std::string alpha_path="textures/check-alpha-"+std::to_string(GetCurrentProcessId())+".png";
+  std::string alpha_path="images/textures/check-alpha-"+std::to_string(GetCurrentProcessId())+".png";
   struct AlphaCleanup {std::filesystem::path p;bool owned=false;~AlphaCleanup(){if(owned){std::error_code e;std::filesystem::remove(p,e);}}} cleanup{std::filesystem::u8path(alpha_path)};
   if(std::filesystem::exists(cleanup.p))throw std::runtime_error("Private alpha fixture already exists");
   std::filesystem::copy_file(std::filesystem::u8path(asset_path("images/presentation/transparent.png")),cleanup.p);cleanup.owned=true;
@@ -91,7 +91,7 @@ void native_checks(){
   history(true);
   bool redo_refused=refuses(registry);redo_stack.clear();
   check(redo_refused,"material removal invalidated redo history");
-  std::string live_path="textures/check-live-"+std::to_string(GetCurrentProcessId())+".png";
+  std::string live_path="images/textures/check-live-"+std::to_string(GetCurrentProcessId())+".png";
   AlphaCleanup live_cleanup{std::filesystem::u8path(live_path)};if(std::filesystem::exists(live_cleanup.p))throw std::runtime_error("Private live texture fixture already exists");
   auto write_swatch=[&](Pixel color){
    std::unique_ptr<image_t,decltype(&image_destroy)> swatch(image_create_ex(cell::chunk,cell::chunk,IC_DEFAULT),image_destroy);

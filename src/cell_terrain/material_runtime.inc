@@ -6,7 +6,7 @@ void validate_material_references(const cell::Document& doc,const std::vector<ce
 void ensure_material_images(const std::vector<CellMaterial>& records,std::vector<Texture>& images){
  std::set<int> used,shapes;for(auto& block:field.blocks)for(auto id:block.second.cells)if(id)shapes.insert(id);for(auto id:shapes){auto* shape=field.shape(id);if(shape){auto m=std::find_if(records.begin(),records.end(),[&](const auto& m){return m.id==shape->material;});if(m==records.end())throw std::runtime_error("Missing material: "+shape->material);used.insert(int(m-records.begin()));}}
  std::vector<std::pair<int,Texture>> staged;size_t pixels=0;
- for(int n:used){if(images[n].w>0)pixels+=images[n].pixels.size();else{auto image=cell::load_material_images({records[n]},[](const std::string& path){return asset_exists(path.c_str())?al_fopen(asset_path(path.c_str()),"rb"):nullptr;});pixels+=image[0].pixels.size();staged.emplace_back(n,std::move(image[0]));}if(pixels>8*1024*1024)throw std::runtime_error("Active terrain textures exceed8M pixels; palette entries are loaded only when used");}
+ for(int n:used){if(images[n].w>0)pixels+=images[n].pixels.size();else{auto image=cell::load_material_images({records[n]},[](const std::string& path){auto* resolved=asset_read_path(path.c_str());return resolved?al_fopen(resolved,"rb"):nullptr;});pixels+=image[0].pixels.size();staged.emplace_back(n,std::move(image[0]));}if(pixels>8*1024*1024)throw std::runtime_error("Active terrain textures exceed8M pixels; palette entries are loaded only when used");}
  for(size_t i=0;i<images.size();++i)if(!used.count(int(i)))images[i]=Texture{};
  for(auto& entry:staged)images[entry.first]=std::move(entry.second);
 }

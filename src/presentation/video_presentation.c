@@ -334,7 +334,7 @@ void bsl_presentation_play_logo(void)
     if(!settings.enabled||!settings.logo_enabled||!*settings.logo||engine_must_quit()) return;
     bsl_presentation_loading_end();skip_requested=false;halted=false;strcpy(phase,"logo");
     /* Retain soundtrack before starting either timeline; no decoding in the audio callback. */
-    if(*settings.audio&&asset_exists(settings.audio)){
+    if(*settings.audio&&asset_read_path(settings.audio)){
         soundtrack_retained=bsl_soloud_stream_preload(settings.audio);
         if(!soundtrack_retained) audio_failures++;
     }

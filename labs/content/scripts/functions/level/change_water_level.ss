@@ -21,7 +21,7 @@ object "Change Water Level"
     animationTime = 3.0; // seconds
     newLevel = Level.waterlevel;
     oldLevel = Level.waterlevel;
-    sfx = Sound("samples/waterlevel.wav");
+    sfx = Sound("audio/sounds/waterlevel.wav");
     timer = 0;
 
     state "main"

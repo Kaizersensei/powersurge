@@ -2,7 +2,7 @@
 
 Open **Level > Wall Tool** or **Walls** on the editor toolbar. The Walls toolbar button opens the Properties inspector and selects Walls mode. The inspector shares the loaded level record with Database; it is not a second level file or document owner.
 
-Add PNG textures under `assets/game/walls/` in the asset source; subfolders are supported. Builds copy them to `walls/` and to the complete new-project seed. Existing projects own their `content/walls/` copies. Refresh wall textures discovers images already present in that mounted project. Editing the source asset repository requires a new build/copy; an existing project is never overwritten automatically.
+Add PNG textures under `assets/game/images/walls/` in the asset source; subfolders are supported. Builds copy them to `images/walls/` and to the complete new-project seed. Existing projects own their `content/images/walls/` copies. Refresh wall textures discovers images already present in that mounted project. Editing the source asset repository requires a new build/copy; an existing project is never overwritten automatically.
 
 A thumbnail of the selected texture appears beside the new-wall selector. Select a texture, then use **Add rectangle** to create and preview it immediately, or choose **Draw rectangle** and drag in the level. **Select / move** selects and moves a wall; **Draw opening** cuts a door or window within the selected wall. Openings have numeric local X/Y/width/height controls. Esc/right click cancels a gesture; Esc again closes Walls. Middle click samples the wall, middle drag pans, Ctrl+wheel zooms the editor only.
 

@@ -4,7 +4,7 @@
     {
       "id": "material:terrain-round",
       "name": "Terrain round",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -24,7 +24,7 @@
     {
       "id": "material:terrain-axes",
       "name": "Terrain axes",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -44,7 +44,7 @@
     {
       "id": "material:terrain-unlit",
       "name": "Terrain unlit",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -64,7 +64,7 @@
     {
       "id": "material:terrain-mirror",
       "name": "Terrain mirror",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -84,7 +84,7 @@
     {
       "id": "material:terrain-directx",
       "name": "Terrain directx",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,

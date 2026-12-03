@@ -8,7 +8,7 @@
     {
       "id": "material:study-rounded",
       "name": "Study rounded",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -25,7 +25,7 @@
       },
       "reactions": [],
       "maps": {
-        "normal": "generated/lighting-study/rounded.png",
+        "normal": "images/generated/lighting-study/rounded.png",
         "height": null,
         "roughness": null,
         "ao": null,
@@ -61,7 +61,7 @@
     {
       "id": "material:study-axes",
       "name": "Study axes",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -78,7 +78,7 @@
       },
       "reactions": [],
       "maps": {
-        "normal": "generated/lighting-study/axes.png",
+        "normal": "images/generated/lighting-study/axes.png",
         "height": null,
         "roughness": null,
         "ao": null,
@@ -114,7 +114,7 @@
     {
       "id": "material:study-flat",
       "name": "Study flat",
-      "texture": "textures/lighting-study/color.png",
+      "texture": "images/textures/lighting-study/color.png",
       "tint": [
         255,
         255,
@@ -131,7 +131,7 @@
       },
       "reactions": [],
       "maps": {
-        "normal": "generated/lighting-study/flat.png",
+        "normal": "images/generated/lighting-study/flat.png",
         "height": null,
         "roughness": null,
         "ao": null,

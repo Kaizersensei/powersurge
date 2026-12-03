@@ -23,7 +23,7 @@ image_t* upload(const cell::MaterialTexture& pixels){
 cell::MaterialTexture read_normal_data(const std::string& path){
  // Role-aware: bounded raw PNG, no tint, sRGB conversion or alpha masking.
  if(path.empty())return {1,1,{{128,128,255,255}}};
- auto* file=al_fopen(asset_path(path.c_str()),"rb");if(!file)throw std::runtime_error("Cannot open normal map: "+path);
+ auto* resolved=asset_read_path(path.c_str());auto* file=resolved?al_fopen(resolved,"rb"):nullptr;if(!file)throw std::runtime_error("Cannot open normal map: "+path);
  std::unique_ptr<ALLEGRO_FILE,decltype(&al_fclose)> owner(file,al_fclose);
  unsigned char h[24];const unsigned char magic[]={137,80,78,71,13,10,26,10};
  if(al_fsize(file)>16*1024*1024||al_fread(file,h,24)!=24||std::memcmp(h,magic,8)||std::memcmp(h+12,"IHDR",4))throw std::runtime_error("Invalid normal PNG");
@@ -66,7 +66,7 @@ void Surface::load(const authoring::RenderRegistry& registry,const std::string& 
  if(!record)throw std::runtime_error("Study material missing from library");auto& m=*record;if(!m.contains("lighting")||!m["lighting"].value("receive",false))throw std::runtime_error("Study material does not receive light");
  auto shader=m.value("shader",authoring::Json{});if(!shader.is_string()||registry.shaders.at(shader.get<std::string>()).program!="builtin:terrain-lit")throw std::runtime_error("Study requires the builtin terrain-lit profile; trusted source is not executed");
  auto definitions=cell::decode_materials(lib.legacy);auto definition=std::find_if(definitions.begin(),definitions.end(),[&](const auto& d){return d.id==material;});
- color_pixels_=cell::load_material_images({*definition},[](const std::string& path){return al_fopen(asset_path(path.c_str()),"rb");}).front();
+ color_pixels_=cell::load_material_images({*definition},[](const std::string& path){auto* resolved=asset_read_path(path.c_str());return resolved?al_fopen(resolved,"rb"):nullptr;}).front();
  normal_pixels_=detail::normal_data(m.contains("maps")&&!m["maps"].value("normal",authoring::Json{}).is_null()?m["maps"]["normal"].get<std::string>():"");
  defaults=detail::material_settings(registry,m);auto illumination=detail::light_settings(registry,light,profile);defaults.angle=illumination.angle;defaults.elevation=illumination.elevation;defaults.energy=illumination.energy;defaults.color=illumination.color;defaults.ambient=illumination.ambient;defaults.ambient_energy=illumination.ambient_energy;
  color_=upload(color_pixels_);normal_=upload(normal_pixels_);

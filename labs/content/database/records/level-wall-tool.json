@@ -39,7 +39,7 @@
         {
           "id": "wall-backdrop",
           "name": "Decorative backdrop",
-          "source": "walls/2025-04-21_16-33-15_1188_01_10.png",
+          "source": "images/walls/2025-04-21_16-33-15_1188_01_10.png",
           "rect": [
             3808,
             3872,
@@ -64,7 +64,7 @@
         {
           "id": "wall-solid",
           "name": "Optional solid wall",
-          "source": "walls/2025-04-21_16-33-15_1188_01_10.png",
+          "source": "images/walls/2025-04-21_16-33-15_1188_01_10.png",
           "rect": [
             4224,
             3872,
@@ -112,7 +112,7 @@
         {
           "id": "wall-foreground",
           "name": "Foreground / brightness",
-          "source": "walls/2025-04-21_16-33-15_1188_01_10.png",
+          "source": "images/walls/2025-04-21_16-33-15_1188_01_10.png",
           "rect": [
             4560,
             3968,

@@ -54,7 +54,7 @@ extern "C" void* bsl_shell_material_image(int index){
  if(!shell_thumbs[index]){
   if(std::count_if(shell_thumbs.begin(),shell_thumbs.end(),[](auto* p){return p!=nullptr;})>=128){bsl_shell_terrain_thumbs_clear();shell_thumbs.resize(textures.size(),nullptr);}
   try{
-   Texture temporary;const Texture* source=&textures[index];if(source->w==0){auto image=cell::load_material_images({cell_materials[index]},[](const std::string& path){return asset_exists(path.c_str())?al_fopen(asset_path(path.c_str()),"rb"):nullptr;});temporary=std::move(image.front());source=&temporary;}
+   Texture temporary;const Texture* source=&textures[index];if(source->w==0){auto image=cell::load_material_images({cell_materials[index]},[](const std::string& path){auto* resolved=asset_read_path(path.c_str());return resolved?al_fopen(resolved,"rb"):nullptr;});temporary=std::move(image.front());source=&temporary;}
    const auto& t=*source;auto* p=image_create_ex(64,64,IC_DEFAULT);if(!p)return nullptr;
    auto* lock=al_lock_bitmap(IMAGE2BITMAP(p),ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE,ALLEGRO_LOCK_WRITEONLY);if(!lock){image_destroy(p);return nullptr;}
    double factor=64./std::max(t.w,t.h);int w=std::max(1,int(t.w*factor)),h=std::max(1,int(t.h*factor)),ox=(64-w)/2,oy=(64-h)/2;

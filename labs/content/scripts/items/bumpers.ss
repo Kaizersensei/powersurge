@@ -12,7 +12,7 @@ using SurgeEngine.Collisions.CollisionBall;
 
 object "Bumper" is "entity", "basic"
 {
-    sfx = Sound("samples/bumper.wav");
+    sfx = Sound("audio/sounds/bumper.wav");
     actor = Actor("Bumper");
     collider = CollisionBall(16);
     transform = Transform();
