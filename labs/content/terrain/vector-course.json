@@ -1,0 +1,25 @@
+{
+  "format": "powersurge-vector-terrain", "version": 1,
+  "shapes": [
+    {
+      "id": "floor", "name": "Floor", "material": "material:stone", "position": [4096, 4148], "rotation": 0, "scale": [1, 1],
+      "collision": true, "route": 0, "z": 0, "blend": false, "blend_cells": 0, "filled": true, "outline_width": 32,
+      "contours": [{ "id": "floor-contour", "closed": true, "hole": false, "width": 32, "samples": [], "nodes": [
+        { "id": "a", "position": [-256, 0], "curve": false, "in": [0, 0], "out": [0, 0] },
+        { "id": "b", "position": [256, 0], "curve": false, "in": [0, 0], "out": [0, 0] },
+        { "id": "c", "position": [256, 64], "curve": false, "in": [0, 0], "out": [0, 0] },
+        { "id": "d", "position": [-256, 64], "curve": false, "in": [0, 0], "out": [0, 0] }
+      ] }]
+    },
+    {
+      "id": "slope", "name": "Slope", "material": "material:stone", "position": [4352, 4148], "rotation": 0, "scale": [1, 1],
+      "collision": true, "route": 0, "z": 0, "blend": false, "blend_cells": 0, "filled": true, "outline_width": 32,
+      "contours": [{ "id": "slope-contour", "closed": true, "hole": false, "width": 32, "samples": [], "nodes": [
+        { "id": "a", "position": [0, 0], "curve": false, "in": [0, 0], "out": [0, 0] },
+        { "id": "b", "position": [192, -96], "curve": false, "in": [0, 0], "out": [0, 0] },
+        { "id": "c", "position": [192, 64], "curve": false, "in": [0, 0], "out": [0, 0] },
+        { "id": "d", "position": [0, 64], "curve": false, "in": [0, 0], "out": [0, 0] }
+      ] }]
+    }
+  ]
+}

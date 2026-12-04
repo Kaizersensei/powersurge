@@ -24,6 +24,7 @@
 #include "../core/video.h"
 #include "../core/timer.h"
 #include "../scenes/level.h"
+#include "../vector_terrain/scene.h"
 
 /* private stuff */
 typedef struct camera_t camera_t;
@@ -131,12 +132,15 @@ void camera_move_to(v2d_t position, float seconds)
  */
 void camera_lock(int x1, int y1, int x2, int y2)
 {
-    int max_x = max(level_size().x - 1, 0);
-    int max_y = max(level_size().y - 1, 0);
-    int left = max(min(x1, x2), 0);
-    int top = max(min(y1, y2), 0);
-    int right = min(max(x1, x2), max_x);
-    int bottom = min(max(y1, y2), max_y);
+    bool vector_world = ps_vector_scene_world() != NULL;
+    int min_x = vector_world ? -PS_VECTOR_WORLD_LIMIT : 0;
+    int min_y = vector_world ? -PS_VECTOR_WORLD_LIMIT : 0;
+    int max_x = vector_world ? PS_VECTOR_WORLD_LIMIT : max(level_size().x - 1, 0);
+    int max_y = vector_world ? PS_VECTOR_WORLD_LIMIT : max(level_size().y - 1, 0);
+    int left = vector_world ? clip(min(x1, x2), min_x, max_x) : max(min(x1, x2), 0);
+    int top = vector_world ? clip(min(y1, y2), min_y, max_y) : max(min(y1, y2), 0);
+    int right = vector_world ? clip(max(x1, x2), min_x, max_x) : min(max(x1, x2), max_x);
+    int bottom = vector_world ? clip(max(y1, y2), min_y, max_y) : min(max(y1, y2), max_y);
 
     /* not enough space? */
     if(right < left + VIDEO_SCREEN_W) {
@@ -191,6 +195,12 @@ void camera_set_position(v2d_t position)
  * camera_is_locked()
  * Is the camera locked?
  */
+void camera_vector_scene_activated(v2d_t position)
+{
+    if(!camera.is_locked)
+        reset_boundaries();
+    camera_set_position(position);
+}
 bool camera_is_locked()
 {
     return camera.is_locked;
@@ -237,10 +247,11 @@ void define_boundaries(float x1, float y1, float x2, float y2)
 
 void reset_boundaries()
 {
-    camera.boundaries.x1 = 0.0f;
-    camera.boundaries.y1 = 0.0f;
-    camera.boundaries.x2 = INFINITY;
-    camera.boundaries.y2 = INFINITY;
+    bool vector_world = ps_vector_scene_world() != NULL;
+    camera.boundaries.x1 = vector_world ? -PS_VECTOR_WORLD_LIMIT : 0.0f;
+    camera.boundaries.y1 = vector_world ? -PS_VECTOR_WORLD_LIMIT : 0.0f;
+    camera.boundaries.x2 = vector_world ? PS_VECTOR_WORLD_LIMIT : INFINITY;
+    camera.boundaries.y2 = vector_world ? PS_VECTOR_WORLD_LIMIT : INFINITY;
     sanitize_boundaries();
     enable_boundaries();
 }
@@ -258,10 +269,11 @@ void disable_boundaries()
 /* ensures x1 <= x2 and y1 <= y2, clipping all coordinates to the playfield */
 void sanitize_boundaries()
 {
-    float min_x = VIDEO_SCREEN_W / 2;
-    float max_x = max(min_x, level_size().x - VIDEO_SCREEN_W / 2);
-    float min_y = VIDEO_SCREEN_H / 2;
-    float max_y = max(min_y, level_size().y - VIDEO_SCREEN_H / 2);
+    bool vector_world = ps_vector_scene_world() != NULL;
+    float min_x = vector_world ? -PS_VECTOR_WORLD_LIMIT + VIDEO_SCREEN_W / 2 : VIDEO_SCREEN_W / 2;
+    float max_x = vector_world ? max(min_x, PS_VECTOR_WORLD_LIMIT - VIDEO_SCREEN_W / 2) : max(min_x, level_size().x - VIDEO_SCREEN_W / 2);
+    float min_y = vector_world ? -PS_VECTOR_WORLD_LIMIT + VIDEO_SCREEN_H / 2 : VIDEO_SCREEN_H / 2;
+    float max_y = vector_world ? max(min_y, PS_VECTOR_WORLD_LIMIT - VIDEO_SCREEN_H / 2) : max(min_y, level_size().y - VIDEO_SCREEN_H / 2);
 
     float x1 = clip(camera.boundaries.x1, min_x, max_x);
     float y1 = clip(camera.boundaries.y1, min_y, max_y);
@@ -300,6 +312,9 @@ v2d_t clip_position(v2d_t position, float x1, float y1, float x2, float y2)
     position.x = clip(position.x, x1, x2);
     position.y = clip(position.y, y1, y2);
     
+    if(ps_vector_scene_world() != NULL)
+        return position;
+
     max_y = level_height_at(position.x) - VIDEO_SCREEN_H / 2;
     if(position.y > max_y)
         position.y = max_y;

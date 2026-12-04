@@ -23,6 +23,7 @@
 
 #include <surgescript.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "../core/color.h"
 #include "../util/v2d.h"
 #include "../entities/brick.h"
@@ -82,6 +83,9 @@ bool level_is_setup_object(const char* object_name);
 const struct obstaclemap_t* level_obstaclemap();
 struct checkpoint_terrain_t;
 struct checkpoint_terrain_t* level_checkpoint_terrain_create(v2d_t center);
+struct PsVectorWorld;
+/* Optional vector world is sampled into resources owned by the checkpoint query. */
+struct checkpoint_terrain_t* level_checkpoint_terrain_create_vector(v2d_t center, const struct PsVectorWorld* world, size_t max_work);
 const struct obstaclemap_t* level_checkpoint_terrain_map(const struct checkpoint_terrain_t* query);
 void level_checkpoint_terrain_destroy(struct checkpoint_terrain_t* query);
 void level_checkpoint_rebase(v2d_t center);

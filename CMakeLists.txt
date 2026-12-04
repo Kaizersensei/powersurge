@@ -23,6 +23,10 @@
 # ------------------------------------------
 
 cmake_minimum_required(VERSION 3.22)
+# Explicitly normalize install destinations on CMake versions that support it.
+if(POLICY CMP0177)
+  cmake_policy(SET CMP0177 NEW)
+endif()
 project(opensurge LANGUAGES C CXX)
 
 # Diagnostics must not embed developer workspace/home paths. Symbols stay in private builds.
@@ -363,6 +367,11 @@ include(bsl/foundation/audio/surge.cmake)
 include(bsl/foundation/presentation/presentation.cmake)
 
 target_sources(${GAME_UNIXNAME} PRIVATE src/cell_terrain/terrain.cpp src/cell_terrain/material_images.cpp src/cell_terrain/native.cpp src/cell_terrain/native_c.c)
+
+# Vector geometry foundation; authoring/runtime integration remains in progress. Signed: President.
+target_sources(${GAME_UNIXNAME} PRIVATE src/vector_terrain/geometry.cpp src/vector_terrain/draft.cpp src/vector_terrain/authoring.cpp src/vector_terrain/storage.cpp src/vector_terrain/tools.cpp src/vector_terrain/collision.cpp src/vector_terrain/world.cpp src/vector_terrain/api.cpp src/vector_terrain/obstacle.cpp src/vector_terrain/scene.cpp src/vector_terrain/visual.cpp src/vector_terrain/check.cpp
+ bsl/third_party/clipper2/src/clipper.engine.cpp bsl/third_party/clipper2/src/clipper.offset.cpp bsl/third_party/clipper2/src/clipper.triangulation.cpp)
+target_include_directories(${GAME_UNIXNAME} PRIVATE bsl/third_party/clipper2/include)
 
 # BSL unified editor shell; pinned MIT toolkit. Signed: President.
 target_sources(${GAME_UNIXNAME} PRIVATE src/ui/widgets.cpp src/ui/icons.cpp src/editor_shell/shell.cpp

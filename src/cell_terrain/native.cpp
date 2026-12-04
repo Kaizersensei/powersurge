@@ -1,4 +1,7 @@
 #include "../walls/runtime.h"
+#include "../vector_terrain/scene.h"
+#include "../vector_terrain/authoring.hpp"
+#include "../vector_terrain/storage.hpp"
 #include "../labs/lab.h"
 extern "C" int bsl_shell_paint_action(void);
 extern "C" const char* level_file(void);
@@ -38,6 +41,7 @@ extern "C" {
 #include "../core/video.h"
 
 #include "../core/logfile.h"
+void fatal_error(const char*, ...);
 #include "c_api.h"
 
 
@@ -53,12 +57,20 @@ using CellMaterial=cell::Material;std::vector<CellMaterial> cell_materials;
 std::shared_ptr<ps::lighting::TerrainMaterials> terrain_lighting;std::string lighting_diagnostic;bool lighting_failed=false;uint64_t lighting_draws=0,lighting_uploads=0;
 cell::SelectionOutline selection_contours;int outlined_shape=0,outlined_segments=0;
 cell::Field field;std::vector<Resource> resources;std::vector<Texture> textures;
+std::unique_ptr<ps::vector_terrain::AuthoringSession> vector_authoring;
+int vector_selected=0;uint64_t vector_outline_revision=UINT64_MAX;int vector_outline_selected=0;ps::vector_terrain::Region vector_outline;
+int vector_material=0,vector_template=1;bool vector_pending=false,vector_fill=true,vector_collision=true,vector_hole=false;int vector_line_mode=0;double vector_line_curve=.5,vector_path_width=32;std::vector<ps::vector_terrain::Point> vector_points;double vector_width=32;double vector_anchor_x=0,vector_anchor_y=0,vector_cursor_x=0,vector_cursor_y=0;
+struct VectorMove {bool active=false;std::string id;uint64_t revision=0;double x=0,y=0,dx=0,dy=0;int grid=1;};VectorMove vector_move;
+bool vector_nodes_enabled=false;std::string vector_node_shape,vector_node_contour,vector_node_id;
+struct VectorNodeDrag {bool active=false;int part=0,grid=1;uint64_t revision=0;double x=0,y=0;ps::vector_terrain::Point start,target;};VectorNodeDrag vector_node_drag;
+struct VectorNodeCache {uint64_t revision=UINT64_MAX;int selected=0,part=0;bool dragging=false;std::string contour,node;ps::vector_terrain::Point target;ps::vector_terrain::Shape shape;std::vector<std::vector<ps::vector_terrain::Point>> paths;};VectorNodeCache vector_node_cache;
 std::vector<cell::Document> undo_stack,redo_stack;
 std::set<cell::Key> visual_dirty,collision_dirty;
 double last_visual=0;
 struct BakeStats {uint64_t uploads=0,masks=0,blend_calls=0;double seconds=0;} bake_stats;
 std::vector<int> shape_materials(65536,-1);
 cell::Document before,published;bool active=false,tool=true,dirty=false,drag=false,pending=false;
+struct TerrainMove {bool active=false,moved=false;int shape=0,grid=2;double x=0,y=0,dx=0,dy=0;cell::Document baseline;std::string encoded;};TerrainMove terrain_move;
 int selected=1,brush=32,mode=0,visible_chunks=0;double curve=.5,ax=0,ay=0,lastx=0,lasty=0,cursorx=0,cursory=0;
 bool terrain_wait_release=false;unsigned previous_buttons=0;std::array<bool,ALLEGRO_KEY_MAX> keys{};
 std::string loaded,path,message,terrain_level,terrain_scene,material_path; font_t* label=nullptr;
@@ -226,24 +238,36 @@ void trace(){
 }
 #include "../physics_lab/contours.inc"
 #include "../physics_lab/live.inc"
-extern "C" void bsl_cell_end(){lab_end();release(resources);terrain_lighting.reset();lighting_diagnostic.clear();lighting_failed=false;lighting_draws=lighting_uploads=0;textures.clear();cell_materials.clear();if(label){font_destroy(label);label=nullptr;}active=false;undo_stack.clear();redo_stack.clear();field={};loaded.clear();terrain_level.clear();terrain_scene.clear();material_path.clear();visual_dirty.clear();collision_dirty.clear();last_visual=0;drag=pending=dirty=false;keys.fill(false);previous_buttons=0;terrain_wait_release=false;preview={};tools_visible=true;pointer_capture=false;bsl_shell_terrain_thumbs_clear();selection_contours={};outlined_shape=outlined_segments=0;}
+extern "C" void bsl_cell_end(){vector_authoring.reset();vector_selected=0;vector_material=0;vector_template=1;vector_pending=false;vector_fill=true;vector_collision=true;vector_hole=false;vector_points.clear();vector_nodes_enabled=false;vector_node_shape.clear();vector_node_contour.clear();vector_node_id.clear();vector_node_drag={};vector_node_cache={};vector_width=32;vector_line_mode=0;vector_line_curve=.5;vector_path_width=32;vector_move={};vector_outline={};vector_outline_revision=UINT64_MAX;vector_outline_selected=0;lab_end();release(resources);terrain_lighting.reset();lighting_diagnostic.clear();lighting_failed=false;lighting_draws=lighting_uploads=0;textures.clear();cell_materials.clear();if(label){font_destroy(label);label=nullptr;}active=false;undo_stack.clear();redo_stack.clear();field={};loaded.clear();terrain_level.clear();terrain_scene.clear();material_path.clear();terrain_move={};visual_dirty.clear();collision_dirty.clear();last_visual=0;drag=pending=dirty=false;keys.fill(false);previous_buttons=0;terrain_wait_release=false;preview={};tools_visible=true;pointer_capture=false;bsl_shell_terrain_thumbs_clear();selection_contours={};outlined_shape=outlined_segments=0;}
 extern "C" void bsl_cell_begin(const char* level){
  std::string requested=level?level:"";bsl_cell_end();BslLevelTerrain attachment{};if(requested.empty()||!bsl_host_level_terrain(requested.c_str(),&attachment))return;
- terrain_level=attachment.id;terrain_scene=requested;material_path=attachment.materials;
+ terrain_level=attachment.id;terrain_scene=requested;material_path=attachment.materials;bool vector_source=false;
  try{
-  path=asset_path(attachment.document);loaded=read(path);field.doc=cell::decode(loaded);field.rebuild();selection_contours.clear();if(field.doc.shapes.empty())throw std::runtime_error("Terrain requires a shape");selected=field.doc.shapes.front().id;
+  path=asset_path(attachment.document);
+  loaded=ps::vector_terrain::read_document(std::filesystem::u8path(path));
+  if(loaded.find("powersurge-vector-terrain")!=std::string::npos){auto root=ps::authoring::Json::parse(loaded);if(root.value("format",std::string{})=="powersurge-vector-terrain"){vector_source=true;
+   auto registered=ps::authoring::render_snapshot().legacy_materials(material_path);auto materials=registered.empty()?read(asset_path(material_path.c_str())):registered;char error[512]{};
+   auto vector_materials=cell::decode_materials(materials);if(vector_materials.empty())throw std::runtime_error("Vector terrain has no registered materials");
+   auto session=std::make_unique<ps::vector_terrain::AuthoringSession>(ps::vector_terrain::decode(loaded),[materials](const ps::vector_terrain::Document& document){auto source=ps::vector_terrain::encode(document);char failure[512]{};if(!ps_vector_scene_replace_textured(source.data(),source.size(),materials.data(),materials.size(),65536,failure,sizeof failure))throw std::runtime_error(failure);});
+   if(!ps_vector_scene_begin_textured(loaded.data(),loaded.size(),materials.data(),materials.size(),error,sizeof error))fatal_error("Vector terrain could not be loaded: %s",error);
+   cell_materials=std::move(vector_materials);textures.resize(cell_materials.size());vector_authoring=std::move(session);if(!vector_authoring->draft().current().shapes.empty()){int material=material_index(vector_authoring->draft().current().shapes.front().material);if(material>=0)vector_material=material;}
+   logfile_message("Vector terrain loaded for %s",requested.c_str());return;
+  }}
+  if(loaded.size()>4*1024*1024)throw std::runtime_error("Terrain file budget exceeded");field.doc=cell::decode(loaded);field.rebuild();selection_contours.clear();if(field.doc.shapes.empty())throw std::runtime_error("Terrain requires a shape");selected=field.doc.shapes.front().id;
   auto registered=ps::authoring::render_snapshot().legacy_materials(material_path);
   auto proposed=prepare_materials(registered.empty()?read(asset_path(material_path.c_str())):registered);cell_materials=std::move(proposed.records);textures=std::move(proposed.images);terrain_lighting=std::move(proposed.lighting);lighting_diagnostic=std::move(proposed.diagnostic);if(!lighting_diagnostic.empty())logfile_message("Terrain lighting: %s",lighting_diagnostic.c_str());
   rebuild();active=true;tool=true;label=font_create(ui_font_role);message="F12 edits this level; F6 switches terrain/object tools";if(terrain_lighting)bsl_shell_note("lighting","Static terrain lighting active. F10: Terrain materials, Lights and Lighting; save definitions and start a fresh test. Ctrl+Shift+R refreshes current-session images.",0);if(!lighting_diagnostic.empty()&&terrain_lighting)bsl_shell_note("lighting",lighting_diagnostic.c_str(),1);trace();
- }catch(const std::exception& e){logfile_message("Cell terrain load failed: %s",e.what());bsl_cell_end();video_showmessage("Cell terrain refused: %s",e.what());}
+ }catch(const std::exception& e){logfile_message("Terrain load failed: %s",e.what());if(vector_source)fatal_error("Vector terrain could not be loaded: %s",e.what());bsl_cell_end();video_showmessage("Cell terrain refused: %s",e.what());}
 }
 extern "C" void bsl_cell_obstacles(obstaclemap_t* map){if(active)for(const auto& r:resources)for(auto* o:r.obstacles)obstaclemap_add(map,o);}
 extern "C" int bsl_cell_world_height(){return active?8192:0;}
-extern "C" bool bsl_cell_painting(){return active&&tool;}
-extern "C" bool bsl_cell_tool(){return active&&tool;}
+extern "C" bool bsl_cell_painting(){return (active||bool(vector_authoring))&&tool;}
+extern "C" bool bsl_cell_tool(){return (active||bool(vector_authoring))&&tool;}
 extern "C" bool bsl_cell_actors_clear(void);
-extern "C" bool bsl_cell_leave(){lab_end();if(!active){if(!ps_walls_count())return true;bool okay=bsl_cell_actors_clear();if(!okay)bsl_shell_note("walls","Wall overlaps an actor. Move the wall or opening before resuming.",2);return okay;}try{commit();pending=false;rebuild(false);if(!bsl_cell_actors_clear()){message="Terrain overlaps an actor. Undo/erase the enclosing area before resuming.";return false;}return true;}catch(const std::exception& e){message=e.what();return false;}}
+extern "C" bool bsl_vector_actors_clear(void);
+extern "C" bool bsl_cell_leave(){lab_end();if(vector_authoring){vector_pending=false;vector_points.clear();vector_move={};vector_node_drag={};if(!bsl_vector_actors_clear()){bsl_shell_note("terrain","Terrain overlaps an actor or its collision query failed. Move the shape or undo before resuming.",2);return false;}return true;}if(!active){if(!ps_walls_count())return true;bool okay=bsl_cell_actors_clear();if(!okay)bsl_shell_note("walls","Wall overlaps an actor. Move the wall or opening before resuming.",2);return okay;}try{commit();pending=false;rebuild(false);if(!bsl_cell_actors_clear()){message="Terrain overlaps an actor. Undo/erase the enclosing area before resuming.";return false;}return true;}catch(const std::exception& e){message=e.what();return false;}}
 extern "C" bool bsl_cell_cancel_line(){
+ if(vector_authoring&&vector_pending){vector_pending=false;vector_points.clear();bsl_shell_note("terrain","Shape creation cancelled.",0);return true;}
  if(!active||!pending)return false;
  pending=false;preview.valid=false;message="Line cancelled; terrain unchanged";return true;
 }
@@ -257,6 +281,26 @@ void reject_terrain_input(const std::string& error){
 }
 void observe_terrain_input(const TerrainInput& input){
  previous_buttons=input.buttons;keys=input.down;if(!(input.buttons&3)){terrain_wait_release=false;if(drag)try{commit();}catch(const std::exception& e){reject_terrain_input(e.what());terrain_wait_release=false;}}
+}
+void vector_primitive_bounds(double x,double y,double& center_x,double& center_y,double& width,double& height){
+ double dx=x-vector_anchor_x,dy=y-vector_anchor_y;width=std::abs(dx);height=std::abs(dy);if(vector_template==3){double side=std::max(width,height);dx=std::copysign(side,dx==0?1:dx);dy=std::copysign(side,dy==0?1:dy);width=height=side;}center_x=vector_anchor_x+dx*.5;center_y=vector_anchor_y+dy*.5;
+}
+std::string vector_new_shape_id(){unsigned long long n=1;std::string id;do{id="shape-"+std::to_string(n++);if(n==0)throw std::runtime_error("Shape identity space exhausted");}while(vector_authoring->token(id));return id;}
+bool vector_finish_polygon(){
+ try{if(!vector_authoring||vector_points.size()<3)throw std::runtime_error("A closed shape needs at least three points");if(vector_hole){auto parent=vector_authoring->identity(vector_selected);if(parent.empty())throw std::runtime_error("Pick a parent shape before adding a hole");if(!vector_authoring->add_polygon_hole(parent,vector_points))return false;}else{if(vector_material<0||vector_material>=int(cell_materials.size()))throw std::runtime_error("Choose a material first");auto id=vector_new_shape_id();if(!vector_authoring->add_polygon(id,cell_materials[vector_material].id,vector_points,vector_fill,vector_width,vector_collision))return false;vector_selected=vector_authoring->token(id);}vector_pending=false;vector_points.clear();bsl_shell_note("terrain","Closed shape created. Undo is available.",0);return true;}catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);return false;}
+}
+bool vector_finish_freehand(){
+ try{if(!vector_authoring||vector_points.size()<2)throw std::runtime_error("A freehand path needs at least two distinct points");if(vector_material<0||vector_material>=int(cell_materials.size()))throw std::runtime_error("Choose a material first");auto id=vector_new_shape_id();if(!vector_authoring->add_freehand(id,cell_materials[vector_material].id,vector_points,vector_path_width,.75,.3,vector_collision))return false;vector_selected=vector_authoring->token(id);vector_pending=false;vector_points.clear();bsl_shell_note("terrain","Freehand path created. Undo is available.",0);return true;}catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);return false;}
+}
+void vector_primitive_input(float px,float py,int grid,const TerrainInput& input){
+ try{
+  if(!std::isfinite(px)||!std::isfinite(py))throw std::runtime_error("Invalid vector cursor position");double spacing=std::max(1,grid);double x=std::round(double(px)/spacing)*spacing,y=std::round(double(py)/spacing)*spacing;vector_cursor_x=vector_template==6?double(px):x;vector_cursor_y=vector_template==6?double(py):y;bool left=input.buttons&1,right=input.buttons&2;bool press=left&&!(previous_buttons&1);bool escape=input.down[ALLEGRO_KEY_ESCAPE]&&!keys[ALLEGRO_KEY_ESCAPE];bool enter=input.down[ALLEGRO_KEY_ENTER]&&!keys[ALLEGRO_KEY_ENTER];
+  if(vector_pending&&(right||escape)){vector_pending=false;vector_points.clear();bsl_shell_note("terrain","Shape creation cancelled.",0);}
+  else if(vector_template==4){if(enter&&vector_pending)vector_finish_polygon();else if(press){if(vector_points.size()>=3&&std::hypot(x-vector_points.front().x,y-vector_points.front().y)<=std::max(4.,spacing*.25))vector_finish_polygon();else{if(!vector_points.empty()&&x==vector_points.back().x&&y==vector_points.back().y)throw std::runtime_error("Choose a different point");vector_points.push_back({x,y});vector_pending=true;bsl_shell_note("terrain","Add points; Enter or the first point closes the shape.",0);}}}
+  else if(vector_template==6){if(press){if(!vector_pending)vector_points.clear();auto point=ps::vector_terrain::Point{double(px),double(py)};if(vector_points.empty()||std::hypot(point.x-vector_points.back().x,point.y-vector_points.back().y)>=1.)vector_points.push_back(point);vector_pending=true;}else if(left&&vector_pending){auto last=vector_points.back();if(std::hypot(double(px)-last.x,double(py)-last.y)>=1.)vector_points.push_back({double(px),double(py)});}else if(!left&&(previous_buttons&1)&&vector_pending)vector_finish_freehand();}
+  else if(vector_template==5&&press){if(!vector_pending){vector_anchor_x=x;vector_anchor_y=y;vector_pending=true;bsl_shell_note("terrain","Choose the line endpoint; Esc cancels.",0);}else{if(vector_material<0||vector_material>=int(cell_materials.size()))throw std::runtime_error("Choose a material first");auto id=vector_new_shape_id();if(vector_authoring->add_line(id,cell_materials[vector_material].id,{vector_anchor_x,vector_anchor_y},{x,y},vector_path_width,vector_line_mode,vector_line_curve,vector_collision)){vector_selected=vector_authoring->token(id);vector_pending=false;bsl_shell_note("terrain","Vector line created. Undo is available.",0);}}}
+  else if(press){if(!vector_pending){vector_anchor_x=x;vector_anchor_y=y;vector_pending=true;bsl_shell_note("terrain","Choose the opposite corner; Esc cancels.",0);}else{double cx,cy,width,height;vector_primitive_bounds(x,y,cx,cy,width,height);if(width<1||height<1)throw std::runtime_error("Shape requires a nonzero width and height");if(vector_hole){auto parent=vector_authoring->identity(vector_selected);if(parent.empty())throw std::runtime_error("Pick a parent shape before adding a hole");if(vector_authoring->add_hole(parent,static_cast<ps::vector_terrain::Template>(vector_template),cx,cy,width,height)){vector_pending=false;bsl_shell_note("terrain","Hole added to shape. Undo is available.",0);}}else{if(vector_material<0||vector_material>=int(cell_materials.size()))throw std::runtime_error("Choose a material first");auto id=vector_new_shape_id();if(vector_authoring->add(static_cast<ps::vector_terrain::Template>(vector_template),id,cell_materials[vector_material].id,cx,cy,width,height,vector_fill,vector_width,vector_collision)){vector_selected=vector_authoring->token(id);vector_pending=false;bsl_shell_note("terrain","Vector shape created. Undo is available.",0);}}}}
+ }catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);}previous_buttons=input.buttons;keys=input.down;
 }
 void terrain_input(float px,float py,int grid,float screen_x,float screen_y,const TerrainInput& input){
  if(!active)return;
@@ -298,8 +342,8 @@ void terrain_input(float px,float py,int grid,float screen_x,float screen_y,cons
  previous_buttons=input.buttons;keys=input.down;
 }
 }
-extern "C" void bsl_cell_input_observe(){if(active)observe_terrain_input(poll_terrain_input());}
-extern "C" void bsl_cell_input(float px,float py,int grid,float screen_x,float screen_y){if(active&&!std::getenv("BSL_CELL_UI_CAPTURE"))terrain_input(px,py,grid,screen_x,screen_y,poll_terrain_input());}
+extern "C" void bsl_cell_input_observe(){if(active||vector_authoring){auto input=poll_terrain_input();if(vector_authoring&&vector_template==6&&vector_pending&&!(input.buttons&1)&&(previous_buttons&1))vector_finish_freehand();observe_terrain_input(input);}}
+extern "C" void bsl_cell_input(float px,float py,int grid,float screen_x,float screen_y){if(std::getenv("BSL_CELL_UI_CAPTURE"))return;if(vector_authoring){vector_primitive_input(px,py,grid,poll_terrain_input());return;}if(active)terrain_input(px,py,grid,screen_x,screen_y,poll_terrain_input());}
 extern "C" void bsl_cell_render(float cx,float cy,bool editing){
  level_journey_tick();
  if(!active)return;
@@ -327,11 +371,11 @@ extern "C" void bsl_cell_render(float cx,float cy,bool editing){
 namespace {
 void draw_shape_selection(float dx,float dy){
  outlined_shape=outlined_segments=0;BslShellState state{};bsl_shell_snapshot(&state);
- if(state.tool!=1&&(state.tool!=0||state.selection))return;
+ if(state.tool!=1&&(state.tool!=0||state.selection||state.selected_shape==0))return;
  outlined_shape=selected;auto view=video_get_screen_size();auto* target=al_get_target_bitmap();if(!target)return;
  float pixel=view.x/std::max(1,al_get_bitmap_width(target));
  // Match the integer camera origin used by terrain chunk images at fractional zoom/pan.
- float ox=origin-static_cast<int>(dx),oy=origin-static_cast<int>(dy),padding=ui_selection_halo*pixel*.5f;
+ float ox=origin-static_cast<int>(dx)+(terrain_move.active?terrain_move.dx:0),oy=origin-static_cast<int>(dy)+(terrain_move.active?terrain_move.dy:0),padding=ui_selection_halo*pixel*.5f;
  bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);
  for(int pass=0;pass<2;pass++){
   auto color=tool_color(pass?ui_selection:ui_selection_shadow);float width=(pass?ui_selection_width:ui_selection_halo)*pixel;
@@ -339,13 +383,64 @@ void draw_shape_selection(float dx,float dy){
    for(auto& e:selection_contours.lines(field,block.first)){if(e.shape!=selected)continue;al_draw_line(ox+e.x+pixel*.5f,oy+e.y+pixel*.5f,ox+e.u+pixel*.5f,oy+e.v+pixel*.5f,color._color,width);if(pass)outlined_segments++;}
   }
  }
+ if(bsl_shell_terrain_guides()){
+  int count=0;for(const auto& stroke:field.doc.strokes){if(stroke.shape!=selected)continue;if(count++>=256)break;double sx=stroke.x,sy=stroke.y,ex=stroke.u,ey=stroke.v;double vx=ex-sx,vy=ey-sy,len=std::hypot(vx,vy),offset=(stroke.mode==1?1:stroke.mode==2?-1:0)*stroke.curve*len*.5;double cx=(sx+ex)*.5+(len>0?-vy/len*offset:0),cy=(sy+ey)*.5+(len>0?vx/len*offset:0);auto line=stroke.erase?al_map_rgb(255,135,100):al_map_rgb(255,220,85);auto handle=al_map_rgb(110,235,255);float lx=ox+sx,ly=oy+sy;for(int n=1;n<=16;++n){double t=n/16.0,u=1-t;float x=ox+u*u*sx+2*u*t*cx+t*t*ex,y=oy+u*u*sy+2*u*t*cy+t*t*ey;al_draw_line(lx,ly,x,y,line,1.5f*pixel);lx=x;ly=y;}al_draw_filled_circle(ox+sx,oy+sy,2.5f*pixel,handle);al_draw_filled_circle(ox+ex,oy+ey,2.5f*pixel,handle);if(stroke.mode){al_draw_line(ox+sx,oy+sy,ox+cx,oy+cy,handle,pixel);al_draw_line(ox+cx,oy+cy,ox+ex,oy+ey,handle,pixel);al_draw_filled_circle(ox+cx,oy+cy,2.5f*pixel,line);}}
+ }
  if(held)al_hold_bitmap_drawing(true);
 }
 }
 extern "C" int bsl_cell_selection_check(char* error,unsigned capacity){
  if(!ps_lab_automatic())return -1;try{int checks=cell::selection_outline_checks();if(!active||outlined_shape!=selected||outlined_segments<=0)throw std::runtime_error("Selected terrain outline was not rendered");auto document=cell::encode(field.doc);auto masks=bake_stats.masks,uploads=bake_stats.uploads;for(auto& block:field.blocks)selection_contours.lines(field,block.first);auto built=selection_contours.builds;for(auto& block:field.blocks)selection_contours.lines(field,block.first);if(built!=selection_contours.builds||cell::encode(field.doc)!=document||masks!=bake_stats.masks||uploads!=bake_stats.uploads)throw std::runtime_error("Selection contour query rebuilt idle geometry or changed terrain");return checks+2;}catch(const std::exception& e){if(error&&capacity)snprintf(error,capacity,"%s",e.what());return -1;}
 }
+namespace {
+bool vector_point_in_triangle(const PsVectorTriangle& t,double x,double y){
+ auto side=[&](int a,int b){return (t.xy[b*2]-t.xy[a*2])*(y-t.xy[a*2+1])-(t.xy[b*2+1]-t.xy[a*2+1])*(x-t.xy[a*2]);};double a=side(0,1),b=side(1,2),c=side(2,0);return !((a< -1e-8||b< -1e-8||c< -1e-8)&&(a>1e-8||b>1e-8||c>1e-8));
+}
+bool vector_pick(double x,double y){
+ if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y))return false;const auto* world=ps_vector_scene_world();if(!world)return false;size_t count=0;char error[512]{};if(!ps_vector_world_query(world,x-.001,y-.001,x+.001,y+.001,nullptr,0,&count,error,sizeof error)){bsl_shell_note("terrain",error,2);return false;}std::vector<size_t> indices(count);if(count&&!ps_vector_world_query(world,x-.001,y-.001,x+.001,y+.001,indices.data(),indices.size(),&count,error,sizeof error)){bsl_shell_note("terrain",error,2);return false;}
+ bool found=false;double best=0;int selected_token=0;for(size_t i:indices){PsVectorShapeInfo info{};if(!ps_vector_world_shape(world,i,&info))continue;for(size_t n=0;n<info.triangles;++n){PsVectorTriangle triangle{};if(ps_vector_world_triangle(world,i,n,&triangle)&&vector_point_in_triangle(triangle,x,y)){if(!found||info.z>=best){found=true;best=info.z;selected_token=vector_authoring->token(info.id);}break;}}}if(found&&selected_token>0){vector_selected=selected_token;return true;}return false;
+}
+void vector_move_begin(double x,double y,int grid){
+ vector_move={};if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y))return;auto id=vector_authoring->identity(vector_selected);for(const auto& shape:vector_authoring->draft().current().shapes)if(shape.id==id){vector_move.active=true;vector_move.id=id;vector_move.revision=vector_authoring->revision();vector_move.x=x;vector_move.y=y;vector_move.grid=std::max(1,grid);return;}
+}
+int vector_move_update(double x,double y,bool held){
+ if(!vector_move.active)return 0;try{if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y)||vector_authoring->revision()!=vector_move.revision)throw std::runtime_error("Vector terrain changed during drag; move cancelled");vector_move.dx=std::round((x-vector_move.x)/vector_move.grid)*vector_move.grid;vector_move.dy=std::round((y-vector_move.y)/vector_move.grid)*vector_move.grid;if(held)return 0;auto move=vector_move;vector_move={};if(move.dx==0&&move.dy==0)return 0;if(!vector_authoring->move(move.id,move.dx,move.dy))return 0;bsl_shell_note("terrain","Vector shape moved. Undo is available.",0);return 1;}catch(const std::exception& e){vector_move={};bsl_shell_note("terrain",e.what(),2);return -1;}
+}
+ps::vector_terrain::Point vector_to_world(const ps::vector_terrain::Transform& t,ps::vector_terrain::Point p){double a=t.rotation*3.14159265358979323846/180.,cs=std::cos(a),sn=std::sin(a),x=p.x*t.scale_x,y=p.y*t.scale_y;return {t.position.x+x*cs-y*sn,t.position.y+x*sn+y*cs};}
+ps::vector_terrain::Point vector_to_local(const ps::vector_terrain::Transform& t,ps::vector_terrain::Point p){double a=t.rotation*3.14159265358979323846/180.,cs=std::cos(a),sn=std::sin(a),x=p.x-t.position.x,y=p.y-t.position.y;return {(x*cs+y*sn)/t.scale_x,(-x*sn+y*cs)/t.scale_y};}
+const ps::vector_terrain::Shape* vector_selected_shape(){if(!vector_authoring)return nullptr;auto id=vector_authoring->identity(vector_selected);for(const auto& shape:vector_authoring->draft().current().shapes)if(shape.id==id)return &shape;return nullptr;}
+bool vector_node_begin(double x,double y,double radius,int grid){
+ vector_node_drag={};auto* shape=vector_selected_shape();if(!vector_nodes_enabled||!shape||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(radius)||radius<=0)return false;double best=radius*radius;bool found=false;int part=0;std::string contour_id,node_id;ps::vector_terrain::Point start;
+ auto consider=[&](const auto& contour,const auto& node,int candidate,ps::vector_terrain::Point local){auto world=vector_to_world(shape->transform,local);double dx=x-world.x,dy=y-world.y,d=dx*dx+dy*dy;if(d<=best){found=true;best=d;part=candidate;contour_id=contour.id;node_id=node.id;start=world;}};
+ for(const auto& contour:shape->contours)for(const auto& node:contour.nodes){if(node.curve){consider(contour,node,1,{node.position.x+node.in.x,node.position.y+node.in.y});consider(contour,node,2,{node.position.x+node.out.x,node.position.y+node.out.y});}consider(contour,node,0,node.position);}
+ if(!found)return false;vector_node_shape=shape->id;vector_node_contour=contour_id;vector_node_id=node_id;vector_node_drag.active=true;vector_node_drag.part=part;vector_node_drag.grid=std::max(1,grid);vector_node_drag.revision=vector_authoring->revision();vector_node_drag.x=x;vector_node_drag.y=y;vector_node_drag.start=vector_node_drag.target=start;return true;
+}
+int vector_node_update(double x,double y,bool held){
+ if(!vector_node_drag.active)return 0;try{if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y)||vector_node_drag.revision!=vector_authoring->revision())throw std::runtime_error("Vector terrain changed during point drag; edit cancelled");double dx=std::round((x-vector_node_drag.x)/vector_node_drag.grid)*vector_node_drag.grid,dy=std::round((y-vector_node_drag.y)/vector_node_drag.grid)*vector_node_drag.grid;vector_node_drag.target={vector_node_drag.start.x+dx,vector_node_drag.start.y+dy};if(held)return 0;auto edit=vector_node_drag;vector_node_drag={};if(dx==0&&dy==0)return 0;bool changed=edit.part==0?vector_authoring->move_node(vector_node_shape,vector_node_contour,vector_node_id,edit.target):vector_authoring->move_handle(vector_node_shape,vector_node_contour,vector_node_id,edit.part==1,edit.target);if(changed)bsl_shell_note("terrain",vector_authoring->draft().valid()?"Point updated. Undo is available.":"Invalid contour retained as a draft; fix it or undo before saving.",vector_authoring->draft().valid()?0:1);return changed?1:0;}catch(const std::exception& e){vector_node_drag={};bsl_shell_note("terrain",e.what(),2);return -1;}
+}
+void draw_vector_nodes(float cx,float cy){
+ auto* source=vector_selected_shape();if(!source||!vector_nodes_enabled)return;try{
+  bool changed=vector_node_cache.revision!=vector_authoring->revision()||vector_node_cache.selected!=vector_selected||vector_node_cache.dragging!=vector_node_drag.active;
+  if(vector_node_drag.active)changed=changed||vector_node_cache.part!=vector_node_drag.part||vector_node_cache.contour!=vector_node_contour||vector_node_cache.node!=vector_node_id||vector_node_cache.target.x!=vector_node_drag.target.x||vector_node_cache.target.y!=vector_node_drag.target.y;
+  if(changed){VectorNodeCache next;next.revision=vector_authoring->revision();next.selected=vector_selected;next.dragging=vector_node_drag.active;next.part=vector_node_drag.part;next.contour=vector_node_contour;next.node=vector_node_id;next.target=vector_node_drag.target;next.shape=*source;if(vector_node_drag.active&&next.shape.id==vector_node_shape)for(auto& contour:next.shape.contours)if(contour.id==vector_node_contour)for(auto& node:contour.nodes)if(node.id==vector_node_id){auto local=vector_to_local(next.shape.transform,vector_node_drag.target);if(vector_node_drag.part==0)node.position=local;else{ps::vector_terrain::Point relative{local.x-node.position.x,local.y-node.position.y};if(vector_node_drag.part==1)node.in=relative;else node.out=relative;}}for(const auto& contour:next.shape.contours)next.paths.push_back(ps::vector_terrain::flatten(contour,next.shape.transform,.25));vector_node_cache=std::move(next);}
+  const auto& shape=vector_node_cache.shape;auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;struct RestoreHold {bool held=al_is_bitmap_drawing_held();RestoreHold(){if(held)al_hold_bitmap_drawing(false);}~RestoreHold(){if(held)al_hold_bitmap_drawing(true);}} restore_hold;auto outline=vector_authoring->draft().valid()?al_map_rgb(80,230,240):al_map_rgb(255,100,100),point=al_map_rgb(255,215,80),handle=al_map_rgb(170,200,255);for(size_t ci=0;ci<shape.contours.size();++ci){const auto& contour=shape.contours[ci];const auto& path=vector_node_cache.paths[ci];for(size_t i=1;i<path.size();++i)al_draw_line(float(path[i-1].x-dx),float(path[i-1].y-dy),float(path[i].x-dx),float(path[i].y-dy),outline,2.f);if(contour.closed&&path.size()>1)al_draw_line(float(path.back().x-dx),float(path.back().y-dy),float(path.front().x-dx),float(path.front().y-dy),outline,2.f);for(const auto& node:contour.nodes){auto a=vector_to_world(shape.transform,node.position);if(node.curve)for(auto offset:{node.in,node.out}){auto b=vector_to_world(shape.transform,{node.position.x+offset.x,node.position.y+offset.y});al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),handle,1.f);al_draw_filled_circle(float(b.x-dx),float(b.y-dy),3.f,handle);}auto point_color=(shape.id==vector_node_shape&&contour.id==vector_node_contour&&node.id==vector_node_id)?al_map_rgb(255,255,255):point;al_draw_filled_circle(float(a.x-dx),float(a.y-dy),4.f,point_color);}}
+ }catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);}
+}
+void draw_vector_preview(float cx,float cy){
+ if(!vector_authoring||!vector_pending||!tool)return;
+ if(vector_template==6){if(vector_points.empty())return;auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgba(255,215,80,180);for(size_t i=1;i<vector_points.size();++i){auto a=vector_points[i-1],b=vector_points[i];al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),color,float(vector_path_width));}if(held)al_hold_bitmap_drawing(true);return;}
+ if(vector_template==5){double ex=vector_cursor_x-vector_anchor_x,ey=vector_cursor_y-vector_anchor_y;if(std::hypot(ex,ey)<1e-9)return;try{auto contour=ps::vector_terrain::line_path("preview",{ex,ey},vector_path_width,vector_line_mode,vector_line_curve);ps::vector_terrain::Transform transform;transform.position={vector_anchor_x,vector_anchor_y};auto points=ps::vector_terrain::flatten(contour,transform,.25);auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgba(255,215,80,180);for(size_t i=1;i<points.size();++i){auto a=points[i-1],b=points[i];al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),color,float(vector_path_width));}if(held)al_hold_bitmap_drawing(true);}catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);}return;}
+ if(vector_template==4){if(vector_points.empty())return;auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=vector_hole?al_map_rgb(255,120,100):al_map_rgb(255,215,80);for(size_t i=0;i<vector_points.size();++i){auto a=vector_points[i];al_draw_filled_circle(float(a.x-dx),float(a.y-dy),3.f,color);if(i){auto b=vector_points[i-1];al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),color,2.f);}}auto last=vector_points.back(),first=vector_points.front();al_draw_line(float(last.x-dx),float(last.y-dy),float(vector_cursor_x-dx),float(vector_cursor_y-dy),color,2.f);if(vector_points.size()>=2)al_draw_line(float(vector_cursor_x-dx),float(vector_cursor_y-dy),float(first.x-dx),float(first.y-dy),color,1.f);if(held)al_hold_bitmap_drawing(true);return;}
+ double x,y,width,height;vector_primitive_bounds(vector_cursor_x,vector_cursor_y,x,y,width,height);if(width<1||height<1)return;try{auto shape=ps::vector_terrain::make_template(static_cast<ps::vector_terrain::Template>(vector_template),"preview","preview",width,height);shape.transform.position={x,y};auto points=ps::vector_terrain::flatten(shape.contours.front(),shape.transform,.25);auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=vector_hole?al_map_rgb(255,120,100):al_map_rgb(255,215,80);for(size_t i=0;i<points.size();++i){auto a=points[i],b=points[(i+1)%points.size()];al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),color,2.f);}if(held)al_hold_bitmap_drawing(true);}catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);}
+}
+void draw_vector_selection(float cx,float cy){
+ if(!vector_authoring||!vector_selected)return;BslShellState state{};bsl_shell_snapshot(&state);if(state.selection||state.selected_shape!=vector_selected||state.tool!=0)return;auto id=vector_authoring->identity(vector_selected);const auto& shapes=vector_authoring->draft().published().shapes;auto shape=std::find_if(shapes.begin(),shapes.end(),[&](const auto& s){return s.id==id;});if(shape==shapes.end())return;
+ if(vector_outline_revision!=vector_authoring->revision()||vector_outline_selected!=vector_selected){try{vector_outline=ps::vector_terrain::coverage(*shape,.25);vector_outline_revision=vector_authoring->revision();vector_outline_selected=vector_selected;}catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);return;}}
+ auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;double ox=vector_move.active?vector_move.dx:0,oy=vector_move.active?vector_move.dy:0;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgb(80,230,240);for(const auto& ring:vector_outline.rings)for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];al_draw_line(float(a.x+ox-dx),float(a.y+oy-dy),float(b.x+ox-dx),float(b.y+oy-dy),color,2.f);}if(held)al_hold_bitmap_drawing(true);
+}
+}
 extern "C" void bsl_cell_overlay(float cx,float cy){
+ if(vector_authoring){if(vector_nodes_enabled)draw_vector_nodes(cx,cy);else draw_vector_selection(cx,cy);draw_vector_preview(cx,cy);return;}
  if(!active)return;
  float dx=cx-video_get_screen_size().x*.5f,dy=cy-video_get_screen_size().y*.5f;
 
@@ -359,6 +454,20 @@ extern "C" void bsl_cell_overlay(float cx,float cy){
 
 #include "../editor_shell/terrain_adapter.inc"
 
+extern "C" int ps_vector_editor_check(char* error,unsigned capacity){
+ int checks=0;try{
+  auto check=[&](bool ok,const char* why){if(!ok)throw std::runtime_error(why);++checks;};check(ps_lab_automatic()&&bool(vector_authoring)&&bool(ps_vector_scene_world()),"Vector course was not loaded in a disposable lab");auto original_count=vector_authoring->draft().current().shapes.size();previous_buttons=0;keys.fill(false);vector_pending=false;vector_points.clear();vector_template=1;vector_hole=false;vector_fill=true;vector_collision=true;vector_width=8;
+  auto tick=[&](float x,float y,unsigned buttons){TerrainInput input;input.buttons=buttons;vector_primitive_input(x,y,1,input);};auto click=[&](float x,float y){tick(x,y,1);tick(x,y,0);};
+  click(4200,4000);check(vector_pending,"Rectangle start was not recorded");click(4264,4064);check(!vector_pending&&vector_authoring->draft().current().shapes.size()==original_count+1&&vector_authoring->dirty(),"Rectangle creation failed");auto created=vector_authoring->identity(vector_selected);check(!created.empty()&&vector_pick(4204,4004),"Created shape could not be picked");
+  vector_hole=true;vector_template=3;click(4216,4016);click(4248,4048);auto shaped=vector_authoring->draft().current().shapes.back();check(!vector_pending&&shaped.contours.size()==2&&shaped.contours.back().hole,"Hole placement failed");
+  vector_move_begin(4204,4004,1);check(vector_move.active&&vector_move_update(4212,4004,true)==0&&vector_move_update(4212,4004,false)==1,"Shape drag failed");double moved=vector_authoring->draft().current().shapes.back().transform.position.x;bsl_shell_terrain_command("undo",0);check(vector_authoring->draft().current().shapes.back().transform.position.x==moved-8,"Shape drag undo failed");bsl_shell_terrain_command("redo",0);check(vector_authoring->draft().current().shapes.back().transform.position.x==moved,"Shape drag redo failed");
+  vector_hole=false;vector_template=4;click(4400,3900);click(4450,3900);click(4425,3940);check(vector_points.size()==3&&vector_finish_polygon(),"Multipoint shape failed");check(vector_authoring->draft().current().shapes.back().contours.front().closed,"Multipoint contour was not closed");
+  vector_template=5;vector_line_mode=1;vector_line_curve=.5;click(4400,3800);click(4480,3800);check(!vector_authoring->draft().current().shapes.back().contours.front().closed,"Line is not open");
+  vector_template=6;tick(4400,3700,1);tick(4420,3710,1);tick(4440,3700,1);tick(4440,3700,0);check(!vector_pending&&vector_authoring->draft().current().shapes.back().contours.front().samples.size()>=2,"Freehand samples were not retained");
+  check(bsl_shell_terrain_preflight()&&bsl_shell_terrain_save()&&!vector_authoring->dirty(),"Vector editor save failed");auto saved=ps::vector_terrain::read_document(std::filesystem::u8path(path));check(ps::vector_terrain::decode(saved).shapes.size()==vector_authoring->draft().current().shapes.size()&&std::filesystem::exists(std::filesystem::u8path(path+".bak")),"Saved vector document or backup missing");
+  check(vector_authoring->move(created,1,0),"Conflict fixture could not be edited");{std::ofstream external(std::filesystem::u8path(path),std::ios::binary|std::ios::app);external<<' ';if(!external)throw std::runtime_error("Conflict fixture write failed");}bool refused=!bsl_shell_terrain_preflight();{std::ofstream restore(std::filesystem::u8path(path),std::ios::binary|std::ios::trunc);restore<<saved;if(!restore)throw std::runtime_error("Conflict fixture restore failed");}check(refused&&vector_authoring->dirty(),"External edit did not block save");check(bsl_shell_terrain_save()&&!vector_authoring->dirty(),"Vector save did not recover after conflict");return checks;
+ }catch(const std::exception& e){if(error&&capacity)snprintf(error,capacity,"%s",e.what());return -1;}
+}
 extern "C" bool bsl_shell_physics_body(const char* placement){uint64_t id=0;return lab.factory&&bsl_object_factory_lookup(lab.factory,placement,&id);}
 
 extern "C" void ps_terrain_material_probe(const char* id,int x,int y,PsTerrainMaterialProbe* out){

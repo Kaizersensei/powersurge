@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "kind": "level",
+  "id": "level:vector-course",
+  "scene": "levels/vector-course.lev",
+  "parent": "",
+  "name": "Vector Terrain Course",
+  "location": { "country": "", "locality": "Vector Terrain Course" },
+  "properties": {
+    "editable": true,
+    "weather": { "region": "", "hemisphere": "inherit", "indoor": false, "preset": "", "wind_factor": 1, "precipitation_factor": 1 },
+    "terrain": { "document": "terrain/vector-course.json", "materials": "terrain/cell-materials.json" }
+  }
+}

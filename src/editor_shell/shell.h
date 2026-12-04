@@ -8,12 +8,13 @@ extern "C" {
 #endif
 union ALLEGRO_EVENT;
 typedef struct BslShellState {
- bool editing,terrain,terrain_dirty,placements_dirty,readonly,presentation;
+ bool editing,terrain,vector_terrain,terrain_dirty,placements_dirty,readonly,presentation,terrain_history;
  int ready_kind,ready_index;
  int tool,grid,paint_action,brightness,selected_shape,preset,mode,blend_cells,material,materials;
- bool blend,bevel_override,bevel_enabled;
+ bool blend,bevel_override,bevel_enabled,vector_pending,vector_filled,vector_collision,vector_hole,vector_open,vector_nodes,vector_node_selected,vector_node_curve,vector_node_can_insert,vector_node_can_delete,vector_invalid;
+ int vector_template,vector_point_count;
  int bevel_profile,bevel_contact;float bevel_width,bevel_depth,bevel_smoothness;
- float curve,x,y,selected_x,selected_y,zoom;
+ float curve,x,y,selected_x,selected_y,zoom,vector_outline_width,vector_path_width;
  uint64_t selection;
  char level[512],name[256],message[512],definition[257];
 } BslShellState;
@@ -58,6 +59,18 @@ void bsl_shell_terrain_command(const char*,double);
 bool bsl_shell_terrain_preflight(void);
 bool bsl_shell_terrain_save(void);
 bool bsl_shell_terrain_pick(double x,double y);
+void bsl_shell_terrain_deselect(void);
+bool bsl_shell_vector_node_begin(double x,double y,double radius,int grid);
+int bsl_shell_vector_node_update(double x,double y,bool held);
+bool bsl_shell_vector_nodes_enabled(void);
+int bsl_shell_terrain_shape_count(void);
+bool bsl_shell_terrain_shape_info(int index,int* id,char* label,int capacity);
+bool bsl_shell_terrain_select(int id);
+void bsl_shell_terrain_move_begin(double x,double y,int grid);
+int bsl_shell_terrain_move_update(double x,double y,bool held);
+void bsl_shell_terrain_move_cancel(void);
+bool bsl_shell_terrain_move_active(void);
+bool bsl_shell_terrain_guides(void);
 bool bsl_shell_file_capture(const char* path);
 bool bsl_shell_file_unchanged(const char* path);
 unsigned bsl_shell_debug_get(void);

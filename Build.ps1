@@ -28,8 +28,13 @@ function Run([string] $program, [string[]] $arguments) {
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { throw "$program failed with exit code $LASTEXITCODE." }
 }
+$logDir = Join-Path $root 'out'
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+$buildLog = Join-Path $logDir 'build.log'
+Start-Transcript -LiteralPath $buildLog -Force | Out-Null
 Push-Location -LiteralPath $root
 try {
+    Write-Host "Build output is recorded in $buildLog"
     Write-Host 'Configuring PowerSurge...'
     Run 'cmake' @('--preset', 'native')
     Write-Host 'Compiling changed source...'
@@ -59,4 +64,4 @@ try {
     Run 'cmake' $params
     if (-not (Test-Path -LiteralPath (Join-Path $output 'powersurge.exe') -PathType Leaf)) { throw 'Staging did not produce powersurge.exe.' }
     Write-Host "Ready: $(Join-Path $output 'powersurge.exe')"
-} finally { Pop-Location }
+} finally { Pop-Location; Stop-Transcript | Out-Null }

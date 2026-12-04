@@ -18,7 +18,9 @@ void native_checks(){
   }
   obstaclemap_destroy(map);check(same,"render/collision coverage mismatch");
   const auto* sampled=field.sample(-160,96);check(sampled&&sampled->id==1&&sampled->blend&&sampled->blend_cells==2,"sampled shape association lost");
-  selected=sampled->id;start_edit();stroke(-1536,-320,-1536,-320,false,0);commit();rebuild();
+  selected=sampled->id;
+  {auto baseline=field.doc;auto encoded=cell::encode(baseline);auto old_undo=undo_stack,old_redo=redo_stack;bool old_dirty=dirty;auto first=std::find_if(baseline.strokes.begin(),baseline.strokes.end(),[](const auto& stroke){return stroke.shape==selected;});check(first!=baseline.strokes.end(),"Movement fixture has no selected stroke");size_t index=size_t(first-baseline.strokes.begin());bsl_shell_terrain_move_begin(0,0,16);check(bsl_shell_terrain_move_active(),"Terrain move did not begin");check(bsl_shell_terrain_move_update(17,0,true)==0&&cell::encode(field.doc)==encoded,"Move preview changed terrain before release");check(bsl_shell_terrain_move_update(17,0,false)==1&&field.doc.strokes[index].x==first->x+16,"Shape move lost grid snapping");for(size_t i=0;i<baseline.strokes.size();++i)if(baseline.strokes[i].shape!=selected)check(field.doc.strokes[i].x==baseline.strokes[i].x&&field.doc.strokes[i].y==baseline.strokes[i].y,"Shape move changed another shape");history(true);check(cell::encode(field.doc)==encoded,"Terrain move undo did not restore strokes");bsl_shell_terrain_move_begin(0,0,16);bsl_shell_terrain_move_update(32,0,true);bsl_shell_terrain_move_cancel();check(!bsl_shell_terrain_move_active()&&cell::encode(field.doc)==encoded,"Cancelled move changed terrain");undo_stack=std::move(old_undo);redo_stack=std::move(old_redo);dirty=old_dirty;}
+  start_edit();stroke(-1536,-320,-1536,-320,false,0);commit();rebuild();
   check(field.sample(-1536,-320)!=nullptr,"signed paint failed");
   map=obstaclemap_create();bsl_cell_obstacles(map);obstaclemap_build(map);
   bool distant_present=bsl_cell_point(map,origin-1536,origin-320,0);obstaclemap_destroy(map);

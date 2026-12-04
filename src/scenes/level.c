@@ -80,6 +80,9 @@ extern void scripting_prepare_bsl_level(void); /* After-header service defaults.
 #include "../entities/background.h"
 #include "../entities/renderqueue.h"
 #include "../cell_terrain/native.h"
+#include "../vector_terrain/obstacle.h"
+#include "../vector_terrain/api.h"
+#include "../vector_terrain/scene.h"
 #include "../entities/sfx.h"
 #include "../entities/legacy/entitymanager.h"
 #include "../entities/legacy/item.h"
@@ -1441,6 +1444,7 @@ void level_init(void *path_to_lev_file)
     /* load level file */
     level_load(filepath);
     bsl_cell_begin(filepath);
+    if(ps_vector_scene_world() != NULL) camera_vector_scene_activated(level_spawnpoint());
     if(!ps_walls_begin(filepath))fatal_error("Wall layout refused: %s",ps_walls_error());
     bsl_shell_level_begin();
 
@@ -1508,6 +1512,7 @@ void level_release()
     cached_entity_manager = NULL;
 
     destroy_obstaclemap();
+    ps_vector_scene_end();
     bsl_shell_level_end();
     ps_walls_end();
     bsl_cell_end();
@@ -2215,6 +2220,7 @@ const obstaclemap_t* level_obstaclemap()
 struct checkpoint_terrain_t {
     obstaclemap_t* map;
     DARRAY(obstacle_t*, owned)
+    struct PsVectorObstacleRegion* vector_region;
     int left, right;
 };
 static bool checkpoint_intersects(const obstacle_t* obstacle, v2d_t center)
@@ -2234,14 +2240,16 @@ void level_checkpoint_terrain_destroy(struct checkpoint_terrain_t* query)
 {
     if(query == NULL) return;
     obstaclemap_destroy(query->map);
+    ps_vector_obstacle_region_destroy(query->vector_region);
     for(int i = 0; i < darray_length(query->owned); i++) obstacle_destroy(query->owned[i]);
     darray_release(query->owned);
     free(query);
 }
-struct checkpoint_terrain_t* level_checkpoint_terrain_create(v2d_t center)
+struct checkpoint_terrain_t* level_checkpoint_terrain_create_vector(v2d_t center, const struct PsVectorWorld* world, size_t max_work)
 {
+    if(!isfinite(center.x) || !isfinite(center.y) || (double)center.x < (double)INT_MIN + 1024 || (double)center.x > (double)INT_MAX - 1024 || (double)center.y < (double)INT_MIN + 1024 || (double)center.y > (double)INT_MAX - 1024) return NULL;
     struct checkpoint_terrain_t* query = mallocx(sizeof *query);
-    query->map = obstaclemap_create(); query->left = (int)center.x; query->right = (int)center.x;
+    query->map = obstaclemap_create(); query->vector_region = NULL; query->left = (int)center.x; query->right = (int)center.x;
     darray_init(query->owned);
     iterator_t* it = brickmanager_retrieve_all_bricks(brick_manager);
     while(iterator_has_next(it)) {
@@ -2267,9 +2275,27 @@ struct checkpoint_terrain_t* level_checkpoint_terrain_create(v2d_t center)
     if(query->right - query->left > 12000) { level_checkpoint_terrain_destroy(query); return NULL; }
     bsl_cell_obstacles(query->map);
     ps_walls_obstacles(query->map);
+    if(world != NULL) {
+        double lx = floor(((double)center.x - 512.0) / PS_VECTOR_CHUNK_PIXELS);
+        double ly = floor(((double)center.y - 512.0) / PS_VECTOR_CHUNK_PIXELS);
+        double rx = floor(((double)center.x + 512.0) / PS_VECTOR_CHUNK_PIXELS);
+        double ry = floor(((double)center.y + 512.0) / PS_VECTOR_CHUNK_PIXELS);
+        char error[512] = "";
+        if(!isfinite(lx) || !isfinite(ly) || !isfinite(rx) || !isfinite(ry) ||
+           lx < INT32_MIN || ly < INT32_MIN || rx > INT32_MAX || ry > INT32_MAX) {
+            level_checkpoint_terrain_destroy(query); return NULL;
+        }
+        query->vector_region = ps_vector_obstacle_region_create(world, (int32_t)lx, (int32_t)ly, (int32_t)rx, (int32_t)ry, max_work, error, sizeof error);
+        if(query->vector_region == NULL) {
+            logfile_message("Vector checkpoint terrain refused: %s", error);
+            level_checkpoint_terrain_destroy(query); return NULL;
+        }
+        ps_vector_obstacle_region_add(query->vector_region, query->map);
+    }
     obstaclemap_build(query->map);
     return query;
 }
+struct checkpoint_terrain_t* level_checkpoint_terrain_create(v2d_t center) { return level_checkpoint_terrain_create_vector(center, ps_vector_scene_world(), 65536); }
 const obstaclemap_t* level_checkpoint_terrain_map(const struct checkpoint_terrain_t* query) { return query->map; }
 void level_checkpoint_rebase(v2d_t center)
 {
@@ -2817,6 +2843,12 @@ void render_level(const item_list_t *major_items, const enemy_list_t *major_enem
     renderqueue_end();
     v2d_t cell_camera=editor_is_enabled()?editor_camera:camera_get_position();
     bsl_cell_render(cell_camera.x,cell_camera.y,editor_is_enabled());
+    if(ps_vector_scene_world() != NULL) {
+        char vector_error[512] = "";
+        v2d_t vector_view = video_get_screen_size();
+        if(!ps_vector_scene_render(cell_camera.x, cell_camera.y, vector_view.x, vector_view.y, vector_error, sizeof vector_error))
+            fatal_error("Vector terrain rendering unavailable: %s", vector_error);
+    }
     ps_walls_render(cell_camera.x,cell_camera.y,true);
 }
 
@@ -3267,6 +3299,13 @@ void update_obstaclemap(const item_list_t* item_list, const object_list_t* objec
     /* The signed cell field remains collision-active off screen. */
     bsl_cell_obstacles(obstaclemap);
     ps_walls_obstacles(obstaclemap);
+    if(ps_vector_scene_world() != NULL) {
+        char vector_error[512] = "";
+        v2d_t vector_camera = camera_get_position();
+        v2d_t vector_view = video_get_screen_size();
+        if(!ps_vector_scene_add_live(obstaclemap, vector_camera.x, vector_camera.y, vector_view.x, vector_view.y, 65536, vector_error, sizeof vector_error))
+            fatal_error("Vector terrain collision unavailable: %s", vector_error);
+    }
     /* build the obstacle map */
     obstaclemap_build(obstaclemap);
 }
@@ -3767,7 +3806,7 @@ void editor_update()
     if(bsl_cell_tool()) {
         editor_grid_update();
         editor_cursor_update();
-        bsl_cell_input(editor_cursor.world_position.x,editor_cursor.world_position.y,editor_grid_size,editor_cursor.screen_position.x,editor_cursor.screen_position.y);
+        bsl_cell_input(editor_cursor.world_position.x,editor_cursor.world_position.y,editor_grid_is_enabled()?editor_grid_size:1,editor_cursor.screen_position.x,editor_cursor.screen_position.y);
         if((editorcmd_is_triggered(editor_cmd,"quit") || editorcmd_is_triggered(editor_cmd,"quit-alt"))) editor_disable();
         return;
     }

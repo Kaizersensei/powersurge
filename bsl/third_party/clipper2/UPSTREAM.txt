@@ -1,0 +1,1 @@
+Clipper2 2.0.1; commit 4be4655694d7e15e76ac6bfe9024fa534eed3428; https://github.com/AngusJohnson/Clipper2; Boost Software License 1.0.

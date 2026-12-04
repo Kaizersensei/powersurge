@@ -50,6 +50,8 @@ v2d_t camera_get_position();
 
 /* sets a new position */
 void camera_set_position(v2d_t position);
+/* Refresh boundaries after a vector world becomes active. */
+void camera_vector_scene_activated(v2d_t position);
 
 /* clip position to the visible playfield */
 v2d_t camera_clip(v2d_t position);

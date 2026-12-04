@@ -2,6 +2,7 @@
 /* Native level adapter: reuse placement actions, fields, selection and protected writers. Signed: President. */
 static int shell_tool=0;
 static bool shell_level_dirty=false;
+static bool shell_terrain_picked=true,shell_last_terrain_move=false;
 static uint64_t shell_brick=0;
 static void shell_mark_dirty(void){shell_level_dirty=true;}
 static char shell_level_message[512]="";
@@ -11,12 +12,12 @@ static brick_t* shell_selected_brick(void){
  iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);brick_t* result=NULL;
  while(iterator_has_next(it)){brick_t* b=iterator_next(it);if(brick_placement_id(b)==shell_brick){result=b;break;}}iterator_destroy(it);return result;
 }
-void bsl_shell_level_begin(void){shell_level_message[0]=0;shell_level_dirty=false;shell_brick=0;shell_tool=0;bsl_shell_file_capture(file);}
+void bsl_shell_level_begin(void){shell_level_message[0]=0;shell_level_dirty=false;shell_brick=0;shell_tool=0;shell_terrain_picked=true;shell_last_terrain_move=false;bsl_shell_file_capture(file);}
 void bsl_shell_level_end(void){bsl_shell_detach();shell_brick=0;shell_tool=0;}
 void bsl_shell_enter(void){shell_tool=0;editor_selected_entity_type=EDT_INSPECT;bsl_shell_terrain_tool(false);editor_brush_reset();}
 void bsl_shell_snapshot(BslShellState* s){
  memset(s,0,sizeof *s);s->editing=editor_is_enabled();s->presentation=level_is_setup_object("BSL Presentation Only");s->ready_kind=-1;s->ready_index=-1;s->tool=shell_tool;s->grid=editor_grid_size;
- s->placements_dirty=shell_level_dirty||bsl_inspect_unsaved;s->readonly=readonly;s->zoom=editor_zoom;
+ s->placements_dirty=shell_level_dirty||bsl_inspect_unsaved;s->terrain_history=shell_tool==1||(shell_tool==0&&shell_last_terrain_move);s->readonly=readonly;s->zoom=editor_zoom;
  snprintf(s->level,sizeof s->level,"%s",file?file:"");
  s->x=(editor_cursor.world_position.x-4096)/32;s->y=(editor_cursor.world_position.y-4096)/32;
  surgescript_object_t* o=bsl_inspect_object();
@@ -25,7 +26,9 @@ void bsl_shell_snapshot(BslShellState* s){
  if((shell_tool==2||shell_tool==3)&&(editor_selected_entity_type==EDT_SSOBJ||editor_selected_entity_type==EDT_EVENTS)){s->ready_kind=0;s->ready_index=editor_selected_entity_id;}
  else if(shell_tool==4&&editor_selected_entity_type==EDT_BRICK){s->ready_kind=1;for(int i=0;i<editor_brick_count;i++)if(editor_brick_id(i)==editor_selected_entity_id){s->ready_index=i;break;}}
  bsl_shell_terrain_snapshot(s);
- if(shell_tool==1&&s->terrain){s->ready_kind=2;s->ready_index=s->material;}
+ if(s->vector_terrain){s->x=editor_cursor.world_position.x/32;s->y=editor_cursor.world_position.y/32;}
+ if(shell_tool==0&&!shell_terrain_picked)s->selected_shape=0;
+ if(shell_tool==1&&s->terrain&&!(s->vector_terrain&&s->vector_hole)){s->ready_kind=2;s->ready_index=s->material;}
  if(*shell_level_message)snprintf(s->message,sizeof s->message,"%s",shell_level_message);
 }
 int bsl_shell_palette_count(int kind){return kind==3?bsl_host_event_count():kind==0?editor_ssobj_count:kind==1?editor_brick_count:kind==2?({BslShellState s={0};bsl_shell_terrain_snapshot(&s);s.materials;}):0;}
@@ -79,7 +82,7 @@ static void shell_pick_brick(void){
 }
 static void shell_sample(v2d_t point){
  editor_cursor.world_position=point;
- if(shell_tool==1){bsl_cell_cancel_line();if(bsl_shell_terrain_pick(point.x,point.y))bsl_shell_note("sample","Terrain shape and material sampled.",0);return;}
+ if(shell_tool==1){bsl_cell_cancel_line();if(bsl_shell_terrain_pick(point.x,point.y)){bsl_shell_terrain_command("vector.sample",0);bsl_shell_note("sample","Terrain shape and material sampled.",0);}return;}
  if(shell_tool==4||shell_tool==0){
   shell_pick_brick();brick_t* b=shell_selected_brick();
   if(b&&shell_tool==4&&!editor_brick_matches_filter(b)){shell_brick=0;b=NULL;}
@@ -135,14 +138,16 @@ bool bsl_shell_level_update(void){
  while(bsl_shell_pop(command,sizeof command,&value)){
   if(!isfinite(value)){bsl_shell_note("commands","Non-finite editor input refused.",2);continue;}
   if(shell_view_command(command,value)){gesture=true;continue;}
-  if(!strcmp(command,"cancel")){bsl_inspect_drag_cancel();editor_brush_reset();bsl_shell_terrain_command("finish",0);continue;}
+  if(!strcmp(command,"cancel")){bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();editor_brush_reset();bsl_shell_terrain_command("finish",0);continue;}
   if(!strcmp(command,"tool")){
    BslShellState availability={0};bsl_shell_terrain_snapshot(&availability);if((int)value==1&&!availability.terrain){bsl_shell_note("tools","Terrain is unavailable: this level has no cell attachment.",1);continue;}
-   bsl_inspect_drag_cancel();editor_brush_reset();shell_tool=clip((int)value,0,4);if(shell_tool==1){bsl_inspect_id=0;shell_brick=0;}
+   bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();editor_brush_reset();shell_tool=clip((int)value,0,4);if(shell_tool!=0)shell_last_terrain_move=false;if(shell_tool==1){bsl_inspect_id=0;shell_brick=0;}
    bsl_shell_terrain_tool(shell_tool==1);
    editor_selected_entity_type=shell_tool==0?EDT_INSPECT:shell_tool==3?EDT_EVENTS:shell_tool==4?EDT_BRICK:EDT_SSOBJ;
    if(shell_tool==3)editor_selected_entity_id=editor_ssobj_index("BSL Event Anchor");
    if(shell_tool==4)editor_selected_entity_id=editor_brick_id(0);
+  }else if(!strcmp(command,"deselect")){bsl_shell_terrain_deselect();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_terrain_picked=false;ps_hub_wall_detach();shell_tool=0;editor_selected_entity_type=EDT_INSPECT;bsl_shell_terrain_tool(false);bsl_shell_note("selection","Selection cleared.",0);
+  }else if(!strcmp(command,"scene.terrain")){bsl_shell_terrain_move_cancel();if(!isfinite(value)||value<1||value>INT_MAX||floor(value)!=value){bsl_shell_note("selection","Invalid terrain shape identity.",1);continue;}bsl_shell_terrain_tool(false);if(!bsl_shell_terrain_select((int)value)){bsl_shell_note("selection","Terrain shape is no longer available.",1);continue;}bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;ps_hub_wall_detach();shell_tool=0;shell_terrain_picked=true;editor_selected_entity_type=EDT_INSPECT;
   }else if(!strcmp(command,"palette.entity")){if(value<0||value>=editor_ssobj_count)continue;bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_tool=2;bsl_shell_terrain_tool(false);editor_selected_entity_type=EDT_SSOBJ;editor_selected_entity_id=(int)value;}
   else if(!strcmp(command,"palette.brick")){if(value<0||value>=editor_brick_count)continue;bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_tool=4;bsl_shell_terrain_tool(false);editor_selected_entity_type=EDT_BRICK;editor_selected_entity_id=editor_brick_id((int)value);}
   else if(!strcmp(command,"palette.drop")){
@@ -159,10 +164,10 @@ bool bsl_shell_level_update(void){
    editor_action_t placed=editor_action_entity_new(true,editor_selected_entity_type,editor_selected_entity_id,at);placed=editor_action_commit(placed);
    if(!placed.rejected){editor_action_register(placed);if(drop.kind==0)bsl_inspect_id=placed.ssobj_id;bsl_shell_note("placement","Placed. Undo is available.",0);}
   }
-  else if(!strncmp(command,"terrain.",8))bsl_shell_terrain_command(command+8,value);
+  else if(!strncmp(command,"terrain.",8)){bsl_shell_terrain_command(command+8,value);if(shell_tool==0&&(!strcmp(command,"terrain.vector.node_curve")||!strcmp(command,"terrain.vector.node_insert")||!strcmp(command,"terrain.vector.node_delete")||!strcmp(command,"terrain.vector.fill")||!strcmp(command,"terrain.vector.width")||!strcmp(command,"terrain.vector.path_width")||!strcmp(command,"terrain.vector.collision")||!strcmp(command,"terrain.vector.material")))shell_last_terrain_move=true;}
   else if(!strcmp(command,"grid")){editor_grid_size=clip((int)value,8,128);bsl_shell_terrain_command("brush",editor_grid_size);}
-  else if(!strcmp(command,"undo")){if(shell_tool==1)bsl_shell_terrain_command("undo",0);else editor_action_undo();}
-  else if(!strcmp(command,"redo")){if(shell_tool==1)bsl_shell_terrain_command("redo",0);else editor_action_redo();}
+  else if(!strcmp(command,"undo")){if(shell_tool==1||(shell_tool==0&&shell_last_terrain_move))bsl_shell_terrain_command("undo",0);else editor_action_undo();}
+  else if(!strcmp(command,"redo")){if(shell_tool==1||(shell_tool==0&&shell_last_terrain_move))bsl_shell_terrain_command("redo",0);else editor_action_redo();}
   else if(!strcmp(command,"save")){shell_save_all();ps_lab_mark_saved();}
   else if(!strncmp(command,"lab.",4)){editor_disable();if(!ps_lab_spawn(command+4))bsl_shell_note("lab","Cannot switch to the requested laboratory.",2);return true;}
   else if(!strcmp(command,"resume")){editor_disable();}
@@ -185,9 +190,14 @@ bool bsl_shell_level_update(void){
  if(gesture)return true;
  if(shell_tool==0&&!getenv("BSL_SHELL_CHECK")){
   editor_cursor_update();
+  if(bsl_shell_vector_nodes_enabled()&&!readonly){
+   if(editorcmd_is_triggered(editor_cmd,"put-item")){if(bsl_shell_vector_node_begin(editor_cursor.world_position.x,editor_cursor.world_position.y,7.0/max(editor_zoom,.2f),editor_grid_is_enabled()?editor_grid_size:1)){bsl_inspect_drag_cancel();return true;}}
+   else if(bsl_shell_terrain_move_active()){if(bsl_shell_vector_node_update(editor_cursor.world_position.x,editor_cursor.world_position.y,editorcmd_is_triggered(editor_cmd,"paint-item"))>0)shell_last_terrain_move=true;return true;}
+  }
   if(editorcmd_is_triggered(editor_cmd,"put-item"))shell_brick=0;
   bsl_inspect_update();
-  if(editorcmd_is_triggered(editor_cmd,"put-item")){if(bsl_inspect_id){ps_hub_wall_detach();}else{if(ps_hub_wall_pick_world(editor_cursor.world_position.x,editor_cursor.world_position.y)){shell_brick=0;bsl_inspect_drag_cancel();bsl_shell_wall_focus();}else{ps_hub_wall_detach();shell_pick_brick();if(!shell_brick)bsl_shell_terrain_pick(editor_cursor.world_position.x,editor_cursor.world_position.y);}}}
+  if(editorcmd_is_triggered(editor_cmd,"put-item")){bsl_shell_terrain_move_cancel();if(bsl_inspect_id){bsl_shell_terrain_deselect();shell_last_terrain_move=false;shell_terrain_picked=false;ps_hub_wall_detach();}else{if(ps_hub_wall_pick_world(editor_cursor.world_position.x,editor_cursor.world_position.y)){bsl_shell_terrain_deselect();shell_last_terrain_move=false;shell_terrain_picked=false;shell_brick=0;bsl_inspect_drag_cancel();bsl_shell_wall_focus();}else{ps_hub_wall_detach();shell_pick_brick();shell_terrain_picked=!shell_brick&&bsl_shell_terrain_pick(editor_cursor.world_position.x,editor_cursor.world_position.y);if(shell_terrain_picked&&!readonly)bsl_shell_terrain_move_begin(editor_cursor.world_position.x,editor_cursor.world_position.y,editor_grid_is_enabled()?editor_grid_size:1);else if(shell_brick){bsl_shell_terrain_deselect();shell_last_terrain_move=false;}}}}
+  else if(bsl_shell_terrain_move_update(editor_cursor.world_position.x,editor_cursor.world_position.y,editorcmd_is_triggered(editor_cmd,"paint-item"))>0)shell_last_terrain_move=true;
   return true;
  }
  return false;
