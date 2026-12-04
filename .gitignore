@@ -54,3 +54,9 @@ CMakeUserPresets.json
 *.bak
 *.tmp
 *.progress
+
+# Generated build copies and root-level build archives
+/build_*/
+/test_build*.zip
+/build*.zip
+/PowerSurge*.zip
