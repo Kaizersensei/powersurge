@@ -1,28 +1,21 @@
 {
+  "format": "powersurge-vector-terrain",
   "version": 1,
-  "base_cell": 32,
-  "sample_step": 2,
   "shapes": [
     {
-      "id": 1,
-      "material": "material:stone",
-      "preset": "square",
-      "blend": false,
-      "blend_cells": 1,
-      "route": 0
-    }
-  ],
-  "strokes": [
-    {
-      "shape": 1,
-      "erase": false,
-      "x": -256,
-      "y": 96,
-      "u": 256,
-      "v": 96,
-      "size": 128,
-      "mode": 0,
-      "curve": 0.5
+      "id": "starter-floor", "name": "Starter floor", "material": "material:stone",
+      "position": [0, 52], "rotation": 0, "scale": [1, 1],
+      "collision": true, "route": 0, "z": 0, "blend": false, "blend_cells": 0,
+      "filled": true, "outline_width": 32,
+      "contours": [{
+        "id": "starter-floor-contour", "closed": true, "hole": false, "width": 32, "samples": [],
+        "nodes": [
+          { "id": "a", "position": [-256, 0], "curve": false, "in": [0, 0], "out": [0, 0] },
+          { "id": "b", "position": [256, 0], "curve": false, "in": [0, 0], "out": [0, 0] },
+          { "id": "c", "position": [256, 64], "curve": false, "in": [0, 0], "out": [0, 0] },
+          { "id": "d", "position": [-256, 64], "curve": false, "in": [0, 0], "out": [0, 0] }
+        ]
+      }]
     }
   ]
 }
