@@ -11,6 +11,8 @@ typedef struct PsVectorShapeInfo { const char *id, *material; double z; int rout
 typedef struct PsVectorTriangle { double xy[6]; } PsVectorTriangle;
 enum { PS_VECTOR_COLLISION_CELLS = 32, PS_VECTOR_COLLISION_BYTES = 1024, PS_VECTOR_CHUNK_PIXELS = 64 };
 PsVectorWorld* ps_vector_world_create(double tolerance, char* error, size_t capacity);
+/* Clone shares immutable prepared shapes until an edit publishes a replacement. */
+PsVectorWorld* ps_vector_world_clone(const PsVectorWorld* world, char* error, size_t capacity);
 void ps_vector_world_destroy(PsVectorWorld* world);
 /* Failure leaves the previous published world intact. JSON is explicitly sized. */
 int ps_vector_world_publish(PsVectorWorld* world, const char* json, size_t length, char* error, size_t capacity);
@@ -22,6 +24,8 @@ int ps_vector_world_shape(const PsVectorWorld* world, size_t index, PsVectorShap
 int ps_vector_world_triangle(const PsVectorWorld* world, size_t shape, size_t index, PsVectorTriangle* triangle);
 /* Writes 32x32 bytes, one per 2-pixel cell; chunk coordinates are signed. */
 int ps_vector_world_collision(const PsVectorWorld* world, size_t shape, int32_t x, int32_t y, uint8_t* cells, size_t capacity, char* error, size_t error_capacity);
+/* Non-solid shapes return hypothetical coverage for debug preview only. */
+int ps_vector_world_debug_collision(const PsVectorWorld* world,size_t shape,int32_t x,int32_t y,uint8_t* cells,size_t capacity,char* error,size_t error_capacity);
 #ifdef __cplusplus
 }
 #endif

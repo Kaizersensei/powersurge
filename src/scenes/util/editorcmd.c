@@ -134,6 +134,30 @@ bool editorcmd_is_triggered(const editorcmd_t* cmd, const char* command_name)
  * editorcmd_mousepos()
  * Mouse position
  */
+int editorcmd_vector_point_click(const editorcmd_t* cmd)
+{
+    if(editorcmd_is_triggered(cmd, "change-spawnpoint")) return 2;
+    if(editorcmd_is_triggered(cmd, "change-waterlevel")) return 1;
+    return 0;
+}
+
+/* Exercises the real modifier-aware command mapping without OS input. */
+bool editorcmd_vector_point_check(void)
+{
+    editorcmd_t* cmd=editorcmd_create();
+    input_simulate_button_press(cmd->mouse,IB_FIRE1);
+    bool okay=editorcmd_is_triggered(cmd,"put-item")&&editorcmd_vector_point_click(cmd)==0;
+    input_simulate_button_down(cmd->keyboard[0],IB_FIRE3);
+    okay=okay&&!editorcmd_is_triggered(cmd,"put-item")&&editorcmd_vector_point_click(cmd)==1;
+    input_simulate_button_up(cmd->keyboard[0],IB_FIRE3);
+    input_simulate_button_down(cmd->keyboard[0],IB_FIRE1);
+    okay=okay&&!editorcmd_is_triggered(cmd,"put-item")&&editorcmd_vector_point_click(cmd)==2;
+    input_simulate_button_down(cmd->keyboard[0],IB_FIRE3);
+    okay=okay&&editorcmd_vector_point_click(cmd)==2;
+    editorcmd_destroy(cmd);
+    return okay;
+}
+
 v2d_t editorcmd_mousepos(const editorcmd_t* cmd)
 {
     return input_get_xy((inputmouse_t*)cmd->mouse);

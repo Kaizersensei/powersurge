@@ -16,8 +16,11 @@ int ps_vector_scene_begin_textured(const char* json,size_t length,const char* ma
  * On success the current level map is cleared and marked for rebuilding. */
 int ps_vector_scene_replace_textured(const char* json,size_t length,const char* materials,size_t materials_length,size_t max_work,char* error,size_t capacity);
 /* Returns success without drawing when no textured scene is active. */
+int ps_vector_scene_refresh_textures(const char* materials,size_t materials_length,char* error,size_t capacity);
 int ps_vector_scene_render(double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
 const PsVectorWorld* ps_vector_scene_world(void);
+size_t ps_vector_scene_collision_bounds_count(void);
+int ps_vector_scene_collision_bounds(size_t index,int* x,int* y,int* w,int* h);
 /* Call after clearing the live map; the camera region covers the viewport and half a viewport of border on each side. */
 int ps_vector_scene_add_live(struct obstaclemap_t* cleared_map,double camera_x,double camera_y,double width,double height,size_t max_work,char* error,size_t capacity);
 /* Destroy/clear all maps containing live scene obstacles before ending the scene. */

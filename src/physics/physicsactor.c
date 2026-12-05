@@ -2398,6 +2398,28 @@ void handle_sticky_ground(physicsactor_t* pa, const obstaclemap_t* obstaclemap, 
     }
 }
 
+bool physicsactor_snap_near_floor(physicsactor_t* pa,const obstaclemap_t* map,int max_gap)
+{
+    if(!pa || !map || !pa->midair || pa->want_to_detach_from_ground || pa->movmode != MM_FLOOR || pa->state == PAS_JUMPING || max_gap < 1 || max_gap > 3) return false;
+    v2d_t position = physicsactor_get_position(pa);
+    const sensor_t* sensors[] = { sensor_A(pa), sensor_B(pa) };
+    int best = max_gap + 1;
+    for(int i = 0; i < 2; ++i) {
+        int ground = 0;
+        const obstacle_t* obstacle = find_ground_with_extended_sensor(pa,map,sensors[i],max_gap+2,&ground);
+        point2d_t tail = sensor_tail(sensors[i],position,pa->movmode);
+        int adjustment = ground - tail.y + AB_SENSOR_OFFSET;
+        if(obstacle && obstacle_is_solid(obstacle) && adjustment > 0 && adjustment <= max_gap && adjustment < best) best = adjustment;
+    }
+    if(best > max_gap) return false;
+    double before = pa->ypos;
+    pa->ypos += best;
+    const obstacle_t *a=NULL,*b=NULL,*c=NULL,*d=NULL,*m=NULL,*n=NULL;
+    update_sensors(pa,map,&a,&b,&c,&d,&m,&n);
+    if(pa->midair) { pa->ypos = before; return false; }
+    return true;
+}
+
 /* reacquisition of the ground */
 void handle_reacquisition_of_the_ground(physicsactor_t* pa)
 {

@@ -17,7 +17,10 @@ public:
  bool undo();
  bool redo();
  bool normalize_shape(const std::string& id);
+ bool outline_path(const std::string& id);
+ bool simplify_outline(const std::string& id,double tolerance);
  bool combine_shape(const std::string& id,const Shape& operand,ShapeOperation operation);
+ bool knife_shape(const std::string& id,const std::string& new_id,Point start,Point end);
  std::string saveable()const;
 private:
  std::vector<DraftIssue> inspect(const Document&)const;

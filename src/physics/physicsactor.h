@@ -120,6 +120,7 @@ bool physicsactor_resurrect(physicsactor_t *pa);
 void physicsactor_enable_winning_pose(physicsactor_t *pa);
 void physicsactor_disable_winning_pose(physicsactor_t *pa);
 void physicsactor_detach_from_ground(physicsactor_t *pa);
+bool physicsactor_snap_near_floor(physicsactor_t *pa,const struct obstaclemap_t *map,int max_gap);
 movmode_t physicsactor_get_movmode(const physicsactor_t *pa);
 enum obstaclelayer_t physicsactor_get_layer(const physicsactor_t *pa);
 void physicsactor_set_layer(physicsactor_t *pa, enum obstaclelayer_t layer);

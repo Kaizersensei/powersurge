@@ -96,6 +96,7 @@ static void load_sounds(void){if(sounds)return;sounds=calloc(bor_sound_count,siz
 static void release_sounds(void){if(!sounds)return;for(int i=0;i<bor_sound_count;i++)if(sounds[i])sound_unref(sounds[i]);free(sounds);sounds=NULL;}
 static void hit_segment(BorActor*,const BorFrame*,bool,void*);
 static const obstaclemap_t* test_terrain;
+static bool test_skip_slope_snap=false;
 static const obstaclemap_t* terrain_map(void){return test_terrain?test_terrain:level_obstaclemap();}
 static unsigned rng(void){random_state^=random_state<<13;random_state^=random_state>>17;random_state^=random_state<<5;return random_state;}
 static void commit_pose(HostActor* h){scripting_util_set_world_position(h->entity,v2d_new(h->a.x,h->a.y));}
@@ -554,6 +555,8 @@ static void move_actor(HostActor* h){
  if(steering&&h->steering)input_simulate_button_down(h->drive_input,h->steering>0?IB_RIGHT:IB_LEFT);
  physicsactor_capture_input(h->body,h->drive_input);h->steering=0;
  const struct obstaclemap_t* map=terrain_map();if(map)physicsactor_update(h->body,map);
+
+ if(map&&!test_skip_slope_snap&&h->was_ground&&a->state==BOR_FREE&&physicsactor_is_midair(h->body))physicsactor_snap_near_floor(h->body,map,3);
  v2d_t p=physicsactor_get_position(h->body);a->x=p.x;a->y=p.y+20;a->vy=physicsactor_get_ysp(h->body);a->grounded=!physicsactor_is_midair(h->body);
  if(a->vy>(h->physics.enabled?h->physics.max_fall:600))physicsactor_set_ysp(h->body,h->physics.enabled?h->physics.max_fall:600);
  v2d_t candidate=v2d_new(a->x,a->y),resolved=contact_resolve(h,from,candidate);

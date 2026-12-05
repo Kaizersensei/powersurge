@@ -34,6 +34,8 @@ void load(){
  struct Flags {int flags=al_get_new_bitmap_flags();Flags(){al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP);}~Flags(){al_set_new_bitmap_flags(flags);}} flags;
  // ImGui's Allegro backend uses straight-alpha blending; retain source RGB at translucent edges.
  atlas=al_load_bitmap_flags(asset_path(path.c_str()),ALLEGRO_NO_PREMULTIPLIED_ALPHA);require(atlas&&al_get_bitmap_width(atlas)==int(width)&&al_get_bitmap_height(atlas)==int(height),"Cannot decode icon atlas");
+ if(j.contains("reserved")){auto& reserved=j.at("reserved");require(reserved.is_object()&&reserved.size()<=1024,"Invalid reserved icon cells");auto* lock=al_lock_bitmap(atlas,ALLEGRO_PIXEL_FORMAT_ANY,ALLEGRO_LOCK_READONLY);require(lock,"Cannot inspect reserved icon cells");try{for(auto it=reserved.begin();it!=reserved.end();++it){Tile t{integer(it.value(),"column",0,columns-1),integer(it.value(),"row",0,rows-1),it.value().at("meaning").get<std::string>()};require(!it.key().empty()&&it.key().size()<=128&&!t.meaning.empty()&&t.meaning.size()<=128&&occupied.emplace(t.column,t.row).second&&!tiles.count(it.key()),"Invalid/duplicate reserved icon cell");bool visible=false;for(int y=0;y<cell&&!visible;y++)for(int x=0;x<cell&&!visible;x++){float r,g,b,a;al_unmap_rgba_f(al_get_pixel(atlas,t.column*cell+x,t.row*cell+y),&r,&g,&b,&a);visible=a>0;}if(visible)tiles.emplace(it.key(),std::move(t));}}catch(...){al_unlock_bitmap(atlas);throw;}al_unlock_bitmap(atlas);}
+
 }
 const Tile* find(const char* key){if(!atlas||!key)return nullptr;auto alias=bindings.find(key);auto it=tiles.find(alias==bindings.end()?key:alias->second);return it==tiles.end()?nullptr:&it->second;}
 std::string visible_label(const char* text){std::string s=text?text:"";return s.substr(0,s.find("##"));}

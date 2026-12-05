@@ -6,7 +6,7 @@
 namespace ps::vector_terrain {
 class Visuals {
 public:
- static std::unique_ptr<Visuals> prepare(const PsVectorWorld*,const std::string& materials);
+ static std::unique_ptr<Visuals> prepare(const PsVectorWorld*,const std::string& materials,const Visuals* previous=nullptr);
  ~Visuals();
  void draw(const PsVectorWorld*,double camera_x,double camera_y,double width,double height) const;
 private:

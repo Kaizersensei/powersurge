@@ -5,6 +5,14 @@
   "columns": 20,
   "max_display_px": 32,
   "gap_px": 6,
+  "reserved": {
+    "cursor.insert": { "column": 1, "row": 4, "meaning": "Insert vector point cursor" },
+    "cursor.remove": { "column": 2, "row": 4, "meaning": "Remove vector point cursor" },
+    "cursor.knife": { "column": 3, "row": 4, "meaning": "Vector knife cursor" },
+    "tree.boolean_union": { "column": 4, "row": 4, "meaning": "Boolean union group" },
+    "tree.boolean_subtraction": { "column": 5, "row": 4, "meaning": "Boolean subtraction group" },
+    "tree.boolean_intersection": { "column": 6, "row": 4, "meaning": "Boolean intersection group" }
+  },
   "icons": {
     "confirm": {
       "column": 0,

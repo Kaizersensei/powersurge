@@ -29,6 +29,9 @@ typedef struct editorcmd_t editorcmd_t;
 editorcmd_t* editorcmd_create();
 editorcmd_t* editorcmd_destroy(editorcmd_t* cmd);
 bool editorcmd_is_triggered(const editorcmd_t* cmd, const char* command_name);
+/* 0: none, 1: Shift-click insert, 2: Ctrl-click remove; Ctrl takes precedence. */
+int editorcmd_vector_point_click(const editorcmd_t* cmd);
+bool editorcmd_vector_point_check(void);
 v2d_t editorcmd_mousepos(const editorcmd_t* cmd);
 
 #endif
