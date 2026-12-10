@@ -156,6 +156,9 @@ const char* brick_util_behaviorname(brickbehavior_t behavior); /* behavior name 
 const char* brick_util_layername(bricklayer_t layer); /* layer name */
 const char* brick_util_flipstr(brickflip_t flip); /* flip string */
 int brick_image_flags(brickflip_t flip); /* convert flags: brick flip to image flip */
+int brick_refresh_decorations(void);
+bool brick_palette_available(int id);
+const char* brick_decoration_path(int id); /* project-relative image path for folder decorations */
 const struct image_t* brick_image_preview(int id); /* image of the brick having the given id (may be NULL) */
 bricktype_t brick_type_preview(int id); /* the type of the brick having the given id */
 brickbehavior_t brick_behavior_preview(int id); /* the behavior of the brick having the given id */

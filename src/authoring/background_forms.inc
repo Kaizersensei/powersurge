@@ -8,7 +8,7 @@ bool background_arrange=false,background_view_active=false;
 void background_view_controls(const PsBackgroundInfo&);
 bool background_properties(Json& value,const Json& defaults,bool sparse){
  auto before=value;auto allowed=ps::background::default_properties();
- for(auto it=allowed.begin();it!=allowed.end();++it){auto key=it.key();RenderFormId scope(key.c_str());bool override=!sparse||value.contains(key);
+ for(auto it=allowed.begin();it!=allowed.end();++it){auto key=it.key();if(key=="pass")continue;RenderFormId scope(key.c_str());bool override=!sparse||value.contains(key);
   if(sparse){if(ImGui::Checkbox(("Override "+key).c_str(),&override)){if(override)value[key]=defaults.at(key);else value.erase(key);}}
   else ImGui::TextUnformatted(key.c_str());
   Json current=override?value.at(key):defaults.at(key);RenderFormDisabled disabled(!override);ImGui::SetNextItemWidth(-1);
@@ -17,7 +17,6 @@ bool background_properties(Json& value,const Json& defaults,bool sparse){
   else if(key=="tint"){float a[3]={current[0].get<float>(),current[1].get<float>(),current[2].get<float>()};if(ImGui::ColorEdit3("##value",a))value[key]={a[0],a[1],a[2]};}
   else if(key=="opacity"){float n=current.get<float>();if(ImGui::SliderFloat("##value",&n,0,1))value[key]=n;}
   else if(key=="visible"){bool n=current.get<bool>();if(ImGui::Checkbox("Visible",&n))value[key]=n;}
-  else if(key=="pass"){const char* options[]={"Background","Foreground"};int n=current=="foreground";if(ps::ui::combo("##value",&n,options,2))value[key]=n?"foreground":"background";}
  }
  return value!=before;
 }
@@ -33,7 +32,7 @@ std::string background_new_id(const Json& layers){
 }
 void background_composition_form(Json& j){
  auto composition=ps::background::composition(j);text_field(j,"name","Name");ImGui::TextWrapped("Owner: %s",composition.owner.c_str());auto& layers=j["layers"];int& selected_layer=background_selection[composition.id];selected_layer=std::clamp(selected_layer,0,std::max(0,int(layers.size())-1));
- ImGui::TextUnformatted("Layer order (far to near within each pass)");
+ ImGui::TextUnformatted("Layer order (far to near)");
  ImGui::BeginChild("Background layer list",ImVec2(0,ImGui::GetTextLineHeightWithSpacing()*5),ImGuiChildFlags_Borders);
  for(int i=0;i<int(layers.size());++i){auto label=layers[i]["id"].get<std::string>()+" | "+layers[i]["template"].get<std::string>();if(ImGui::Selectable(label.c_str(),selected_layer==i))selected_layer=i;}ImGui::EndChild();
 

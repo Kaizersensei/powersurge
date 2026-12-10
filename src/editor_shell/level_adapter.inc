@@ -22,7 +22,7 @@ typedef struct {uint64_t id;int kind;char label[256];} ShellSceneItem;
 static ShellSceneItem* shell_scene_items=NULL;static size_t shell_scene_count=0,shell_scene_capacity=0;
 static void shell_scene_append(uint64_t id,int kind,const char* label){if(!id)return;if(shell_scene_count==shell_scene_capacity){size_t capacity=shell_scene_capacity?shell_scene_capacity*2:64;void* next=realloc(shell_scene_items,capacity*sizeof *shell_scene_items);if(!next)return;shell_scene_items=next;shell_scene_capacity=capacity;}ShellSceneItem* item=&shell_scene_items[shell_scene_count++];item->id=id;item->kind=kind;snprintf(item->label,sizeof item->label,"%s",label);}
 static bool shell_scene_visit(surgescript_object_t* object,void* unused){(void)unused;if(surgescript_object_has_tag(object,"entity")&&entity_info_exists(object)&&entity_info_is_persistent(object)&&!surgescript_object_has_tag(object,"detached")&&!surgescript_object_is_killed(object))shell_scene_append(entity_info_id(object),0,surgescript_object_name(object));return true;}
-void bsl_shell_scene_items_refresh(void){shell_scene_count=0;surgescript_object_traverse_tree_ex(level_ssobject(),NULL,shell_scene_visit);iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);while(iterator_has_next(it)){brick_t* brick=iterator_next(it);char label[128];snprintf(label,sizeof label,"Brick %d",brick_id(brick));shell_scene_append(brick_placement_id(brick),1,label);}iterator_destroy(it);}
+void bsl_shell_scene_items_refresh(void){shell_scene_count=0;surgescript_object_traverse_tree_ex(level_ssobject(),NULL,shell_scene_visit);iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);while(iterator_has_next(it)){brick_t* brick=iterator_next(it);char label[128];snprintf(label,sizeof label,brick_role_preview(brick_id(brick))==BRR_DECORATION?"Decoration %d":"Terrain element %d",brick_id(brick));shell_scene_append(brick_placement_id(brick),1,label);}iterator_destroy(it);}
 int bsl_shell_scene_items_count(void){return shell_scene_count>INT_MAX?INT_MAX:(int)shell_scene_count;}
 bool bsl_shell_scene_item_info(int index,int* kind,bool* selected,char* label,int capacity){if(index<0||(size_t)index>=shell_scene_count||!kind||!selected||!label||capacity<1)return false;ShellSceneItem* item=&shell_scene_items[index];*kind=item->kind;*selected=item->kind?item->id==shell_brick:item->id==bsl_inspect_id;snprintf(label,capacity,"%s",item->label);return true;}
 void bsl_shell_level_begin(void){shell_marquee_drag=false;shell_knife_drag=false;shell_level_message[0]=0;shell_level_dirty=false;shell_brick=0;shell_tool=0;shell_terrain_picked=true;shell_last_terrain_move=false;bsl_shell_file_capture(file);}
@@ -31,27 +31,29 @@ void bsl_shell_enter(void){shell_tool=0;editor_selected_entity_type=EDT_INSPECT;
 void bsl_shell_snapshot(BslShellState* s){
  memset(s,0,sizeof *s);s->editing=editor_is_enabled();s->presentation=level_is_setup_object("BSL Presentation Only");s->ready_kind=-1;s->ready_index=-1;s->tool=shell_tool;s->grid=editor_grid_size;
  s->placements_dirty=shell_level_dirty||bsl_inspect_unsaved;s->terrain_history=shell_tool==1||(shell_tool==0&&shell_last_terrain_move);s->readonly=readonly;s->zoom=editor_zoom;
- snprintf(s->level,sizeof s->level,"%s",file?file:"");
+ snprintf(s->level,sizeof s->level,"%.*s",(int)sizeof(s->level)-1,file);
  s->x=(editor_cursor.world_position.x-4096)/32;s->y=(editor_cursor.world_position.y-4096)/32;
  surgescript_object_t* o=bsl_inspect_object();
- if(o){s->selection=bsl_inspect_id;snprintf(s->name,sizeof s->name,"%s",surgescript_object_name(o));v2d_t p=entity_info_spawnpoint(o);s->selected_x=p.x;s->selected_y=p.y;if(bsl_event_is_anchor(o))str_cpy(s->definition,bsl_event_definition(entity_info_id(o)),sizeof s->definition);}
- else if(shell_selected_brick()){brick_t* b=shell_selected_brick();s->selection=shell_brick;snprintf(s->name,sizeof s->name,"Decoration / brick %d",brick_id(b));v2d_t p=brick_position(b);s->selected_x=p.x;s->selected_y=p.y;s->brightness=brick_brightness(b);}
+ if(o){s->status_z_available=true;s->status_z=scripting_util_object_zindex(o);s->selection=bsl_inspect_id;snprintf(s->name,sizeof s->name,"%s",surgescript_object_name(o));v2d_t p=entity_info_spawnpoint(o);s->selected_x=p.x;s->selected_y=p.y;if(bsl_event_is_anchor(o))str_cpy(s->definition,bsl_event_definition(entity_info_id(o)),sizeof s->definition);}
+ else if(shell_selected_brick()){brick_t* b=shell_selected_brick();s->selection=shell_brick;snprintf(s->name,sizeof s->name,brick_role_preview(brick_id(b))==BRR_DECORATION?"Decoration / %d":"Terrain element / %d",brick_id(b));v2d_t p=brick_position(b);s->selected_x=p.x;s->selected_y=p.y;s->brightness=brick_brightness(b);s->status_z_available=true;s->status_z=brick_zindex(b);s->status_brightness_available=true;s->status_brightness=s->brightness;}
  if((shell_tool==2||shell_tool==3)&&(editor_selected_entity_type==EDT_SSOBJ||editor_selected_entity_type==EDT_EVENTS)){s->ready_kind=0;s->ready_index=editor_selected_entity_id;}
  else if(shell_tool==4&&editor_selected_entity_type==EDT_BRICK){s->ready_kind=1;for(int i=0;i<editor_brick_count;i++)if(editor_brick_id(i)==editor_selected_entity_id){s->ready_index=i;break;}}
  bsl_shell_terrain_snapshot(s);
  if(s->vector_terrain){s->x=editor_cursor.world_position.x/32;s->y=editor_cursor.world_position.y/32;}
  if(shell_tool==0&&!shell_terrain_picked)s->selected_shape=0;
+ if(!s->selection&&s->vector_terrain&&(s->selected_shape>0||shell_tool==1)){s->status_z_available=true;s->status_z=s->selected_shape>0?s->vector_z:0;s->status_z_mixed=s->vector_mixed_z;s->status_brightness_available=true;s->status_brightness=s->selected_shape>0?s->vector_brightness:15;s->status_brightness_mixed=s->vector_mixed_brightness;}
+ if(!s->selection&&shell_tool==4&&editor_selected_entity_type==EDT_BRICK&&brick_exists(editor_selected_entity_id)){s->status_z_available=true;s->status_z=editor_stamp_z>=0?editor_stamp_z/100.0f:brick_zindex_preview(editor_selected_entity_id);s->status_brightness_available=true;s->status_brightness=editor_stamp_brightness;}
  if(shell_tool==1&&s->terrain&&!(s->vector_terrain&&s->vector_hole)){s->ready_kind=2;s->ready_index=s->material;}
  if(*shell_level_message)snprintf(s->message,sizeof s->message,"%s",shell_level_message);
 }
-int bsl_shell_palette_count(int kind){return kind==3?bsl_host_event_count():kind==0?editor_ssobj_count:kind==1?editor_brick_count:kind==2?({BslShellState s={0};bsl_shell_terrain_snapshot(&s);s.materials;}):0;}
+int bsl_shell_palette_count(int kind){if(kind==1&&editor_selected_entity_type!=EDT_BRICK)return 0;return kind==3?bsl_host_event_count():kind==0?editor_ssobj_count:kind==1?editor_brick_count:kind==2?({BslShellState s={0};bsl_shell_terrain_snapshot(&s);s.materials;}):0;}
 const char* bsl_shell_palette_name(int kind,int index){
  static char text[128];
  if(index<0||index>=bsl_shell_palette_count(kind))return "";
  if(kind==3)return bsl_host_event_id(index);
  if(kind==0)return editor_ssobj_name(index);
  if(kind==2)return bsl_shell_material_name(index);
- int id=editor_brick_id(index);snprintf(text,sizeof text,"Brick %d / %s",id,brick_role_preview(id)==BRR_DECORATION?"decoration":"collision");return text;
+ int id=editor_brick_id(index);const char* path=brick_decoration_path(id);if(*path)return path+strlen("images/decoration/");snprintf(text,sizeof text,brick_role_preview(id)==BRR_DECORATION?"Decoration %d":"Terrain element %d",id);return text;
 }
 void* bsl_shell_palette_image(int kind,int index){
  if(index<0||index>=bsl_shell_palette_count(kind))return NULL;
@@ -80,7 +82,8 @@ bool bsl_shell_level_preflight(void){
  return true;
 }
 static bool shell_save_all(void){
- if(bsl_inspect_drag.id)bsl_inspect_drag_update(false);editor_brush_reset();
+ if(bsl_inspect_drag.id)bsl_inspect_drag_update(false);
+ editor_brush_reset();
  if(!bsl_shell_terrain_preflight()||!bsl_shell_level_preflight())return false;
  if(!bsl_shell_terrain_save()){bsl_shell_note("save","Terrain save failed; placements were not saved.",2);return false;}
  bsl_shell_note("save","Terrain saved / unchanged.",0);
@@ -151,6 +154,15 @@ bool bsl_shell_level_update(void){
  while(bsl_shell_pop(command,sizeof command,&value)){
   if(!isfinite(value)){bsl_shell_note("commands","Non-finite editor input refused.",2);continue;}
   if(shell_view_command(command,value)){gesture=true;continue;}
+  if(!strcmp(command,"assets.refresh")){
+   int selected=editor_selected_entity_id;brickrole_t previous_role=editor_brick_filter_count?editor_brick_filter_roles[editor_brick_filter]:BRR_LEGACY;char previous_category[65]="";if(editor_brick_filter_count)str_cpy(previous_category,editor_brick_filter_categories[editor_brick_filter],sizeof previous_category);int count=brick_refresh_decorations();
+   editor_brick_release();editor_brick=mallocx(brickset_size()*sizeof(*editor_brick));editor_brick_filter_roles=mallocx(brickset_size()*sizeof(*editor_brick_filter_roles));editor_brick_filter_categories=mallocx(brickset_size()*sizeof(*editor_brick_filter_categories));
+   for(int i=0;i<brickset_size();i++)if(brick_palette_available(i)){brickrole_t role=brick_role_preview(i);const char* category=brick_category_preview(i);int f=0;for(;f<editor_brick_filter_count;f++)if(editor_brick_filter_roles[f]==role&&!strcmp(editor_brick_filter_categories[f],category))break;if(f==editor_brick_filter_count){editor_brick_filter_roles[f]=role;str_cpy(editor_brick_filter_categories[f],category,sizeof editor_brick_filter_categories[f]);++editor_brick_filter_count;}}
+   int filter=0;for(int i=0;i<editor_brick_filter_count;i++)if((shell_tool==4&&editor_brick_filter_roles[i]==BRR_DECORATION&&!strcmp(editor_brick_filter_categories[i],"Decorations"))||(shell_tool!=4&&editor_brick_filter_roles[i]==previous_role&&!strcmp(editor_brick_filter_categories[i],previous_category))){filter=i;break;}
+   editor_brick_refresh_filter(filter);
+   if(shell_tool==4){bool available=editor_brick_count&&editor_brick_filter_roles[editor_brick_filter]==BRR_DECORATION&&!strcmp(editor_brick_filter_categories[editor_brick_filter],"Decorations");editor_selected_entity_type=available?EDT_BRICK:EDT_INSPECT;if(available&&brick_palette_available(selected)&&editor_brick_index(selected)>=0)editor_selected_entity_id=selected;}else editor_selected_entity_id=selected;
+   char notice[1024];snprintf(notice,sizeof notice,"Decoration list: %d PNGs. Active content: %s",count,asset_gamedir()?asset_gamedir():"application assets");bsl_shell_note("assets",notice,count?0:1);ps_hub_refresh_asset_lists();continue;
+  }
   if(!strcmp(command,"cancel")){shell_marquee_drag=false;bsl_shell_knife_cancel();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();editor_brush_reset();bsl_shell_terrain_command("finish",0);continue;}
   if(!strcmp(command,"tool")){
    BslShellState availability={0};bsl_shell_terrain_snapshot(&availability);if((int)value==1&&!availability.terrain){bsl_shell_note("tools","Terrain is unavailable: this level has no cell attachment.",1);continue;}
@@ -158,7 +170,7 @@ bool bsl_shell_level_update(void){
    bsl_shell_terrain_tool(shell_tool==1);
    editor_selected_entity_type=shell_tool==0?EDT_INSPECT:shell_tool==3?EDT_EVENTS:shell_tool==4?EDT_BRICK:EDT_SSOBJ;
    if(shell_tool==3)editor_selected_entity_id=editor_ssobj_index("BSL Event Anchor");
-   if(shell_tool==4)editor_selected_entity_id=editor_brick_id(0);
+   if(shell_tool==4){bool found=false;for(int i=0;i<editor_brick_filter_count;i++)if(editor_brick_filter_roles[i]==BRR_DECORATION&&!strcmp(editor_brick_filter_categories[i],"Decorations")){editor_brick_refresh_filter(i);found=true;break;}if(found&&editor_brick_count)editor_selected_entity_id=editor_brick_id(0);else{editor_selected_entity_type=EDT_INSPECT;bsl_shell_note("assets","No decoration PNGs in the active project. Use File > Refresh Assets after adding them.",1);}}
   }else if(!strcmp(command,"deselect")){bsl_shell_terrain_deselect();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_terrain_picked=false;ps_hub_wall_detach();shell_tool=0;editor_selected_entity_type=EDT_INSPECT;bsl_shell_terrain_tool(false);bsl_shell_note("selection","Selection cleared.",0);
   }else if(!strcmp(command,"scene.item")||!strcmp(command,"scene.item.delete")||!strcmp(command,"scene.item.duplicate")){if(!isfinite(value)||value<0||floor(value)!=value||(size_t)value>=shell_scene_count){bsl_shell_note("selection","Scene entry is no longer available.",1);continue;}ShellSceneItem item=shell_scene_items[(size_t)value];bsl_shell_terrain_deselect();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();ps_hub_wall_detach();shell_tool=0;editor_selected_entity_type=EDT_INSPECT;shell_terrain_picked=false;bsl_shell_terrain_tool(false);bsl_inspect_id=item.kind?0:item.id;shell_brick=item.kind?item.id:0;if(!strcmp(command,"scene.item"))continue;if(readonly)continue;
    if(item.kind==0){surgescript_object_t* object=bsl_inspect_object();if(!object)continue;int index=editor_ssobj_index(surgescript_object_name(object));if(index<0)continue;v2d_t pos=entity_info_spawnpoint(object);if(!strcmp(command,"scene.item.delete")){editor_action_t a=editor_action_entity_new(false,EDT_SSOBJ,index,pos);a.ssobj_id=item.id;a=editor_action_commit(a);if(!a.rejected){editor_action_register(a);bsl_inspect_id=0;}}else{editor_ssobj_picked_entity.id=item.id;str_cpy(editor_ssobj_picked_entity.name,surgescript_object_name(object),sizeof editor_ssobj_picked_entity.name);editor_action_t a=editor_action_entity_new(true,EDT_SSOBJ,index,v2d_add(pos,v2d_new(editor_grid_size,editor_grid_size)));a=editor_action_commit(a);if(!a.rejected){editor_action_register(a);bsl_inspect_id=a.ssobj_id;}}}
@@ -180,7 +192,7 @@ bool bsl_shell_level_update(void){
    editor_action_t placed=editor_action_entity_new(true,editor_selected_entity_type,editor_selected_entity_id,at);placed=editor_action_commit(placed);
    if(!placed.rejected){editor_action_register(placed);if(drop.kind==0)bsl_inspect_id=placed.ssobj_id;bsl_shell_note("placement","Placed. Undo is available.",0);}
   }
-  else if(!strncmp(command,"terrain.",8)){bsl_shell_terrain_command(command+8,value);if(shell_tool==0&&(!strcmp(command,"terrain.vector.duplicate")||!strcmp(command,"terrain.vector.delete")||!strcmp(command,"terrain.vector.mark")||!strcmp(command,"terrain.vector.resimplify")||!strcmp(command,"terrain.vector.route")||!strcmp(command,"terrain.vector.z")||!strcmp(command,"terrain.vector.rotation")||!strcmp(command,"terrain.vector.scale_x")||!strcmp(command,"terrain.vector.scale_y")||!strcmp(command,"terrain.vector.node_curve")||!strcmp(command,"terrain.vector.node_insert")||!strcmp(command,"terrain.vector.node_delete")||!strcmp(command,"terrain.vector.fill")||!strcmp(command,"terrain.vector.width")||!strcmp(command,"terrain.vector.path_width")||!strcmp(command,"terrain.vector.collision")||!strcmp(command,"terrain.vector.material")||!strncmp(command,"terrain.vector.group.",21)))shell_last_terrain_move=true;}
+  else if(!strncmp(command,"terrain.",8)){bsl_shell_terrain_command(command+8,value);if(shell_tool==0&&(!strcmp(command,"terrain.vector.duplicate")||!strcmp(command,"terrain.vector.delete")||!strcmp(command,"terrain.vector.mark")||!strcmp(command,"terrain.vector.resimplify")||!strcmp(command,"terrain.vector.route")||!strcmp(command,"terrain.vector.z")||!strcmp(command,"terrain.vector.brightness")||!strcmp(command,"terrain.vector.rotation")||!strcmp(command,"terrain.vector.scale_x")||!strcmp(command,"terrain.vector.scale_y")||!strcmp(command,"terrain.vector.node_curve")||!strcmp(command,"terrain.vector.node_insert")||!strcmp(command,"terrain.vector.node_delete")||!strcmp(command,"terrain.vector.fill")||!strcmp(command,"terrain.vector.width")||!strcmp(command,"terrain.vector.path_width")||!strcmp(command,"terrain.vector.collision")||!strcmp(command,"terrain.vector.material")||!strncmp(command,"terrain.vector.group.",21)))shell_last_terrain_move=true;}
   else if(!strcmp(command,"grid")){editor_grid_size=clip((int)value,8,128);bsl_shell_terrain_command("brush",editor_grid_size);}
   else if(!strcmp(command,"undo")){if(shell_tool==1||(shell_tool==0&&shell_last_terrain_move))bsl_shell_terrain_command("undo",0);else editor_action_undo();}
   else if(!strcmp(command,"redo")){if(shell_tool==1||(shell_tool==0&&shell_last_terrain_move))bsl_shell_terrain_command("redo",0);else editor_action_redo();}
@@ -197,6 +209,7 @@ bool bsl_shell_level_update(void){
   else if(!strcmp(command,"definition")){surgescript_object_t* o=bsl_inspect_object();if(!o||bsl_inspect_id!=bsl_shell_command_target())bsl_shell_note("inspector","Selection changed; definition request cancelled.",1);else if(bsl_event_is_anchor(o)){const char* id=bsl_event_definition(entity_info_id(o));if(*id)bsl_editor_launch(o,id);else bsl_shell_note("inspector","Bind a common event before editing its definition.",1);}else bsl_shell_note("inspector","No supported definition binding for this selection.",1);}
   else if(!strncmp(command,"field.",6)){int index=atoi(command+6);if(index>=0&&index<BSL_INSTANCE_FIELDS&&bsl_inspect_id==bsl_shell_command_target()&&bsl_inspect_object()&&!strcmp(bsl_instance_fields[index].object_name,surgescript_object_name(bsl_inspect_object())))bsl_inspect_change(bsl_inspect_id,index,true,bsl_instance_fields[index].boolean?(value!=0):clip(value,bsl_instance_fields[index].minimum,bsl_instance_fields[index].maximum));}
   else if(!strncmp(command,"reset.",6)){int index=atoi(command+6);if(index>=0&&index<BSL_INSTANCE_FIELDS&&bsl_inspect_id==bsl_shell_command_target()&&bsl_inspect_object()&&!strcmp(bsl_instance_fields[index].object_name,surgescript_object_name(bsl_inspect_object())))bsl_inspect_change(bsl_inspect_id,index,false,0);}
+  else if(!strcmp(command,"zlayer")){brick_t* b=shell_selected_brick();if(b&&brick_role_preview(brick_id(b))==BRR_DECORATION&&value>=0&&value<=1){editor_action_t a=bsl_brick_style_action(b,brick_brightness(b),brick_texture(b));a.z_override=(int)lround(value*100.0);editor_action_register(editor_action_commit(a));}}
   else if(!strcmp(command,"brightness")){brick_t* b=shell_selected_brick();if(b&&brick_role_preview(brick_id(b))==BRR_DECORATION){editor_action_t a=bsl_brick_style_action(b,clip((int)value,0,15),brick_texture(b));editor_action_register(editor_action_commit(a));}}
   else if(!strcmp(command,"delete")){if(bsl_inspect_object()){int index=editor_ssobj_index(surgescript_object_name(bsl_inspect_object()));if(index>=0){editor_action_t a=editor_action_entity_new(false,EDT_SSOBJ,index,entity_info_spawnpoint(bsl_inspect_object()));a.ssobj_id=bsl_inspect_id;editor_action_register(editor_action_commit(a));bsl_inspect_id=0;}}}
  }

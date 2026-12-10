@@ -51,7 +51,7 @@ void brick_surface_test_tick(void){
  brick_set_brightness(decoration,0);SURFACE_CHECK(brick_brightness(decoration)==0,"darkest decoration level is zero");brick_set_brightness(decoration,15);SURFACE_CHECK(brick_brightness(decoration)==15,"neutral decoration level is fifteen");
  SURFACE_CHECK(!srf_image(decoration),"decorative stamps never enter the auto-terrain renderer");
  before=srf_count;surgescript_object_t* platform=level_create_object("BOR Moving Ledge",v2d_new(4320,640));SURFACE_CHECK(platform&&srf_count==before,"moving platform remains a separate entity and is not auto-textured");
- brick_t* remote=level_create_brick(full,v2d_new(12000,640),BRL_GREEN,BRF_HFLIP);srf_image(remote);SURFACE_CHECK(srf_occupied(BRL_GREEN,12016,656)&&!srf_occupied(BRL_DEFAULT,12016,656),"off-screen surface geometry participates on its own terrain route");
+ brick_t* remote=level_create_brick(full,v2d_new(12000,640),BRL_GREEN,BRF_HFLIP);srf_image(remote);SURFACE_CHECK(srf_occupied(BRL_GREEN,12016,656)&&srf_occupied(BRL_DEFAULT,12016,656),"off-screen surface geometry ignores legacy routes");
  // Find an asymmetric current preset and verify presentation mirrors native mask.
  brick_t* partial=level_create_brick(2,v2d_new(4400,640),BRL_DEFAULT,BRF_HFLIP);image=srf_image(partial);bool matches=image!=NULL;
  if(image){image_lock(image,"r");for(int y=0;y<32;y++)for(int x=0;x<32;x++){bool solid=srf_mask(partial,x,y);bool drawn=!color_is_transparent(image_getpixel(image,x,y));if(solid!=drawn){if(matches){unsigned char r,g,b,a;color_unmap(image_getpixel(image,x,y),&r,&g,&b,&a);logfile_message("SURFACE mismatch x%d y%d solid%d drawn%d rgba%d,%d,%d,%d size%d,%d",x,y,solid,drawn,r,g,b,a,image_width(image),image_height(image));}matches=false;}}image_unlock(image);}

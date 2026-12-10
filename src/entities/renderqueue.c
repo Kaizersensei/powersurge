@@ -1,4 +1,5 @@
 #include "../walls/runtime.h"
+#include "../vector_terrain/scene.h"
 /*
  * Open Surge Engine
  * renderqueue.c - render queue
@@ -57,6 +58,7 @@ enum {
     TYPE_SSOBJECT_DEBUG,
 
     TYPE_WALL,
+    TYPE_VECTOR_TERRAIN,
     TYPE_BACKGROUND,
     TYPE_FOREGROUND,
     TYPE_WATERBG,
@@ -76,6 +78,7 @@ union renderable_t {
     surgescript_object_t* ssobject;
     bgtheme_t* theme;
     void* dummy;
+    size_t index;
 };
 
 /* a vtable used for rendering different types of entities */
@@ -114,14 +117,17 @@ struct renderqueue_entry_t {
 };
 #endif
 
-/* Separate pre-actor wall pass; foreground walls follow cell terrain in level.c. */
-static float zindex_wall(renderable_t r){(void)r;return .49f;}
-static void render_wall(renderable_t r,v2d_t camera){(void)r;ps_walls_render(camera.x,camera.y,false);}
+/* Walls and vector terrain participate individually in shared Z-layer ordering. */
+static float zindex_wall(renderable_t r){return ps_walls_z((unsigned)r.index);}
+static void render_wall(renderable_t r,v2d_t camera){ps_walls_render_one((unsigned)r.index,camera.x,camera.y);}
 static int ypos_wall(renderable_t r){(void)r;return 0;}
-static texturehandle_t texture_wall(renderable_t r){(void)r;return 0;}
+static texturehandle_t texture_wall(renderable_t r){(void)r;return ~(texturehandle_t)0;}
 static const char* path_wall(renderable_t r,char* dest,size_t size){(void)r;str_cpy(dest,"walls",size);return dest;}
 static int type_wall(renderable_t r){(void)r;return TYPE_WALL;}
 static bool translucent_wall(renderable_t r){(void)r;return true;}
+static float zindex_vector(renderable_t r){PsVectorShapeInfo info={0};return ps_vector_world_shape(ps_vector_scene_world(),r.index,&info)?(float)info.z:0.0f;}
+static void render_vector(renderable_t r,v2d_t camera){v2d_t size=video_get_screen_size();char error[512]={0};if(!ps_vector_scene_render_shape(r.index,camera.x,camera.y,size.x,size.y,error,sizeof error))fatal_error("Vector terrain rendering unavailable: %s",error);}
+static int type_vector(renderable_t r){(void)r;return TYPE_VECTOR_TERRAIN;}
 /* vtables */
 static float zindex_player(renderable_t r);
 static float zindex_item(renderable_t r);
@@ -330,6 +336,7 @@ static const renderable_vtable_t VTABLE[] = {
     },
 
     [TYPE_WALL] = {.zindex=zindex_wall,.render=render_wall,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_wall,.is_translucent=translucent_wall},
+    [TYPE_VECTOR_TERRAIN] = {.zindex=zindex_vector,.render=render_vector,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_vector,.is_translucent=translucent_wall},
     [TYPE_BACKGROUND] = {
         .zindex = zindex_background,
         .render = render_background,
@@ -1109,6 +1116,17 @@ void enqueue(const renderqueue_entry_t* entry)
     e->cached.is_translucent = e->vtable->is_translucent(e->renderable);
 }
 
+/* Shared Z ties use decoration < terrain < actors; legacy overlays stay above. */
+static int layer_priority(const renderqueue_entry_t* e){
+ switch(e->cached.type){
+  case TYPE_BACKGROUND:case TYPE_WATERBG:return -1;
+  case TYPE_WALL:return 0;
+  case TYPE_BRICK:return brick_role_preview(brick_id(e->renderable.brick))==BRR_DECORATION?0:1;
+  case TYPE_VECTOR_TERRAIN:return 1;
+  case TYPE_PLAYER:case TYPE_SSOBJECT:case TYPE_ITEM:case TYPE_OBJECT:return 2;
+  default:return 3;
+ }
+}
 /* compares two entries of the render queue */
 int cmp_fun(const void* i, const void* j)
 {
@@ -1121,6 +1139,8 @@ int cmp_fun(const void* i, const void* j)
 
     /* approximately same z-index? */
     if(fabs(za - zb) * 10.0f < ZINDEX_OFFSET(1)) {
+        int pa=layer_priority(a),pb=layer_priority(b);
+        if(pa!=pb)return (pa>pb)-(pa<pb);
         /* sort by type */
         int ta = a->cached.type;
         int tb = b->cached.type;
@@ -1191,12 +1211,6 @@ float brick_zindex_offset(const brick_t *brick)
         case BRK_SOLID:     break;
     }
 
-    switch(brick_layer(brick)) {
-        case BRL_YELLOW:    s -= ZINDEX_OFFSET(50); break;
-        case BRL_GREEN:     s += ZINDEX_OFFSET(50); break; /* |layer offset| > max |type offset| */
-        case BRL_DEFAULT:   break;
-    }
-
     /* static bricks should appear behind moving bricks
        if they share the same zindex, type and layer */
     if(brick_behavior(brick) == BRB_DEFAULT)
@@ -1253,7 +1267,7 @@ int type_waterfg(renderable_t r) { return TYPE_WATERFG; }
 float zindex_player(renderable_t r) { return player_is_dying(r.player) ? (1.0f - ZINDEX_OFFSET(1)) : 0.5f; }
 float zindex_item(renderable_t r) { return 0.5f - (r.item->bring_to_back ? ZINDEX_OFFSET(1) : 0.0f); }
 float zindex_object(renderable_t r) { return r.object->zindex; }
-float zindex_brick(renderable_t r) { return brick_zindex(r.brick) + brick_zindex_offset(r.brick); }
+float zindex_brick(renderable_t r) { return brick_zindex(r.brick) + (brick_role_preview(brick_id(r.brick))==BRR_LEGACY?brick_zindex_offset(r.brick):0.0f); }
 float zindex_brick_mask(renderable_t r) { return ZINDEX_LARGE + brick_zindex_offset(r.brick); }
 float zindex_brick_debug(renderable_t r) { return zindex_brick(r); }
 float zindex_brick_path(renderable_t r) { return zindex_brick_mask(r) + 1.0f; }
@@ -1503,4 +1517,11 @@ void render_waterfg(renderable_t r, v2d_t camera_position)
     waterfx_render_fg(camera_position);
 }
 
-void renderqueue_enqueue_walls(void){if(!ps_walls_count())return;renderqueue_entry_t entry={.renderable.dummy=NULL,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}
+void renderqueue_enqueue_walls(void){for(unsigned i=0;i<ps_walls_count();++i){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}}
+void renderqueue_enqueue_vector_terrain(void){
+ const PsVectorWorld* world=ps_vector_scene_world();if(!world)return;v2d_t size=video_get_screen_size();double l=camera.x-size.x*.5,t=camera.y-size.y*.5;size_t count=0;char error[512]={0};
+ if(!ps_vector_world_query(world,l,t,l+size.x,t+size.y,NULL,0,&count,error,sizeof error))fatal_error("Vector terrain query failed: %s",error);
+ if(!count)return;size_t* indices=mallocx(count*sizeof(*indices));
+ if(!ps_vector_world_query(world,l,t,l+size.x,t+size.y,indices,count,&count,error,sizeof error)){free(indices);fatal_error("Vector terrain query failed: %s",error);return;}
+ for(size_t i=0;i<count;++i){renderqueue_entry_t entry={.renderable.index=indices[i],.vtable=&VTABLE[TYPE_VECTOR_TERRAIN]};enqueue(&entry);}free(indices);
+}

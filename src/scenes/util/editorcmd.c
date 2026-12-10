@@ -68,8 +68,6 @@ static const command_t command[] = {
     { "open-events", "Ctrl+1" },
     { "flip-next", "F" },
     { "flip-previous", "Shift+F" },
-    { "layer-next", "L" },
-    { "layer-previous", "Shift+L" },
     { "toggle-masks", "M" },
     { "toggle-collision-role", "Ctrl+M" },
     { "toggle-decoration-role", "Ctrl+G" }

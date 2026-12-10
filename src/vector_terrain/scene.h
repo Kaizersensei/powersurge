@@ -18,6 +18,7 @@ int ps_vector_scene_replace_textured(const char* json,size_t length,const char* 
 /* Returns success without drawing when no textured scene is active. */
 int ps_vector_scene_refresh_textures(const char* materials,size_t materials_length,char* error,size_t capacity);
 int ps_vector_scene_render(double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
+int ps_vector_scene_render_shape(size_t index,double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
 const PsVectorWorld* ps_vector_scene_world(void);
 size_t ps_vector_scene_collision_bounds_count(void);
 int ps_vector_scene_collision_bounds(size_t index,int* x,int* y,int* w,int* h);

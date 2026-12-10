@@ -19,6 +19,8 @@ void ps_hub_suspend_for_transition(void);
 void ps_hub_toggle(void);
 bool ps_hub_open(void);
 void ps_hub_frame(void);
+void ps_hub_refresh_asset_lists(void);
+bool ps_hub_wall_display_properties(float* z,int* brightness);
 void ps_hub_wall_toggle(void);
 void ps_hub_wall_frame(void);
 void ps_hub_wall_tick(void);

@@ -10,6 +10,8 @@ const char* ps_walls_error(void);
 void ps_walls_end(void);
 void ps_walls_obstacles(struct obstaclemap_t*);
 void ps_walls_render(float camera_x,float camera_y,bool foreground);
+void ps_walls_render_one(unsigned index,float camera_x,float camera_y);
+float ps_walls_z(unsigned index);
 unsigned ps_walls_count(void);
 unsigned long long ps_walls_revision(void);
 #ifdef __cplusplus

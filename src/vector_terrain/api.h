@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 typedef struct PsVectorWorld PsVectorWorld;
-typedef struct PsVectorShapeInfo { const char *id, *material; double z; int route, solid; size_t triangles; } PsVectorShapeInfo;
+typedef struct PsVectorShapeInfo { const char *id, *material; double z; int route, solid; size_t triangles; int brightness; } PsVectorShapeInfo;
 typedef struct PsVectorTriangle { double xy[6]; } PsVectorTriangle;
 enum { PS_VECTOR_COLLISION_CELLS = 32, PS_VECTOR_COLLISION_BYTES = 1024, PS_VECTOR_CHUNK_PIXELS = 64 };
 PsVectorWorld* ps_vector_world_create(double tolerance, char* error, size_t capacity);

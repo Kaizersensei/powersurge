@@ -551,6 +551,30 @@ const char* asset_read_path(const char* virtual_path)
     if(PHYSFS_exists(alternate)) return alternate;
     return case_insensitive_fix(alternate);
 }
+/* The built-in authoring project is a separate mount. Expose the installation's
+ * decoration folder as the authoritative read-only source for that project only. */
+void asset_refresh_bundled_decorations(void)
+{
+    if(!gamedir || !asset_is_init()) return;
+    ALLEGRO_PATH* shared = find_shared_datadir();
+    ALLEGRO_PATH* active = al_create_path_for_directory(gamedir);
+    if(!shared || !active) { if(shared) al_destroy_path(shared); if(active) al_destroy_path(active); return; }
+    al_append_path_component(shared, "labs");
+    al_append_path_component(shared, "content");
+    bool bundled = str_pathcmp(al_path_cstr(shared, '/'), al_path_cstr(active, '/')) == 0;
+    al_destroy_path(active);
+    al_destroy_path(shared);
+    if(!bundled) return;
+    shared = find_shared_datadir();
+    if(!shared) return;
+    al_append_path_component(shared, "images");
+    al_append_path_component(shared, "decoration");
+    const char* folder = al_path_cstr(shared, ALLEGRO_NATIVE_PATH_SEP);
+    if(!PHYSFS_getMountPoint(folder) && !PHYSFS_mount(folder, "images/decoration", 0))
+        LOG("Shared decoration folder not mounted: %s", PHYSFSx_getLastErrorMessage());
+    al_destroy_path(shared);
+}
+
 /*
  * asset_foreach_file()
  * Enumerate files.

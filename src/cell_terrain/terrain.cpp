@@ -154,7 +154,7 @@ std::map<Key,std::array<Mix,side*side>> Field::blend_region(const std::set<Key>*
  auto index=[](int x,int y){return (y-Field::floor_div(y,side)*side)*side+x-Field::floor_div(x,side)*side;};
  for(const auto& k:domain)for(int y=0;y<side;y++)for(int x=0;x<side;x++){
   int wx=k.first*side+x,wy=k.second*side+y,id=at(wx,wy);const auto* s=shape(id);if(!s||!s->blend||!s->blend_cells)continue;
-  for(int d=0;d<4;d++){int other=at(wx+ax[d],wy+ay[d]);const auto* n=shape(other);if(n&&n->material!=s->material&&n->route==s->route){int i=index(wx,wy);out[k][i].other=other;dist[k][i]=0;q.push_back({wx,wy});break;}}
+  for(int d=0;d<4;d++){int other=at(wx+ax[d],wy+ay[d]);const auto* n=shape(other);if(n&&n->material!=s->material){int i=index(wx,wy);out[k][i].other=other;dist[k][i]=0;q.push_back({wx,wy});break;}}
  }
  while(!q.empty()){Q p=q.front();q.pop_front();Key k{floor_div(p.x,side),floor_div(p.y,side)};int i=index(p.x,p.y),id=at(p.x,p.y),d=dist[k][i];const auto* s=shape(id);Mix& m=out[k][i];const auto* other=shape(m.other);
   double width=s->blend_cells*base;double maximum=other&&other->blend&&other->blend_cells?.5:1.;

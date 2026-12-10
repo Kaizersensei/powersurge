@@ -21,6 +21,7 @@ static int srf_rebuilds,srf_regenerated;
 static int srf_floor(int n){return n>=0?n/SRF_SIZE:(n-(SRF_SIZE-1))/SRF_SIZE;}
 static int srf_index(int x,int y){int lx=x-srf_floor(x)*SRF_SIZE,ly=y-srf_floor(y)*SRF_SIZE;return ly*SRF_SIZE+lx;}
 static int srf_find(int route,int x,int y,bool create){
+ route=BRL_DEFAULT; /* Legacy color layers no longer partition terrain. */
  for(int i=0;i<srf_chunk_count;i++)if(srf_chunks[i]->route==route&&srf_chunks[i]->x==x&&srf_chunks[i]->y==y)return i;
  if(!create||srf_chunk_count==SRF_MAX_CHUNKS)return -1;
  srf_chunks=reallocx(srf_chunks,(srf_chunk_count+1)*sizeof(*srf_chunks));

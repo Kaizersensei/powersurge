@@ -13,7 +13,9 @@ typedef struct BslShellState {
  int tool,grid,paint_action,brightness,selected_shape,preset,mode,blend_cells,material,materials;
  bool blend,bevel_override,bevel_enabled,vector_pending,vector_filled,vector_collision,vector_hole,vector_carve,vector_union,vector_open,vector_sampled,vector_nodes,vector_node_selected,vector_node_curve,vector_node_can_insert,vector_node_can_delete,vector_invalid;
  int vector_template,vector_point_count,vector_route,vector_selection_count;
- bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_affine;
+ bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_mixed_brightness,vector_affine;
+ bool status_z_available,status_brightness_available,status_z_mixed,status_brightness_mixed;
+ float status_z;int status_brightness,vector_brightness;
  int bevel_profile,bevel_contact;float bevel_width,bevel_depth,bevel_smoothness;
  float curve,x,y,selected_x,selected_y,zoom,vector_outline_width,vector_path_width,vector_rotation,vector_scale_x,vector_scale_y,vector_z,vector_sample_tolerance,vector_sample_smoothness;
  uint64_t selection;

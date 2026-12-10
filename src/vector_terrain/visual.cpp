@@ -35,9 +35,17 @@ std::unique_ptr<Visuals> Visuals::prepare(const PsVectorWorld* world,const std::
  require(pixels<=8*1024*1024,"Material texture budget exceeded (8M aggregate pixels)");
  return visuals;
 }
+void Visuals::draw_shape(const PsVectorWorld* world,size_t index,double x,double y,double width,double height)const{
+ require(world&&std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid vector viewport");
+ double left=x-width*.5,top=y-height*.5;PsVectorShapeInfo shape{};require(ps_vector_world_shape(world,index,&shape),"Vector shape metadata unavailable");
+ auto texture=data_->images.find(shape.material);require(texture!=data_->images.end(),"Vector texture missing");DrawHold hold;static std::vector<ALLEGRO_VERTEX> vertices;vertices.clear();vertices.reserve(std::min<size_t>(60000,shape.triangles*3));
+ float light=shape.brightness/15.0f;auto tint=al_map_rgba_f(light,light,light,1.0f);
+ for(size_t n=0;n<shape.triangles;++n){PsVectorTriangle triangle{};require(ps_vector_world_triangle(world,index,n,&triangle),"Vector triangle unavailable");for(int p=0;p<3;++p){double wx=triangle.xy[p*2],wy=triangle.xy[p*2+1];vertices.push_back({float(wx-left),float(wy-top),0,float(wx),float(wy),tint});}if(vertices.size()>=60000){al_draw_prim(vertices.data(),nullptr,texture->second->image.get(),0,int(vertices.size()),ALLEGRO_PRIM_TRIANGLE_LIST);vertices.clear();}}
+ if(!vertices.empty())al_draw_prim(vertices.data(),nullptr,texture->second->image.get(),0,int(vertices.size()),ALLEGRO_PRIM_TRIANGLE_LIST);
+}
 void Visuals::draw(const PsVectorWorld* world,double x,double y,double width,double height)const{
- require(world&&std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid vector viewport");double left=x-width*.5,top=y-height*.5;size_t count=0;char error[512]{};require(ps_vector_world_query(world,left,top,left+width,top+height,nullptr,0,&count,error,sizeof error),error);std::vector<size_t> indices(count);if(count)require(ps_vector_world_query(world,left,top,left+width,top+height,indices.data(),indices.size(),&count,error,sizeof error),error);
- std::stable_sort(indices.begin(),indices.end(),[&](size_t a,size_t b){PsVectorShapeInfo aa{},bb{};ps_vector_world_shape(world,a,&aa);ps_vector_world_shape(world,b,&bb);return aa.z<bb.z;});DrawHold hold;std::vector<ALLEGRO_VERTEX> vertices;vertices.reserve(60000);auto white=al_map_rgba(255,255,255,255);
- for(size_t i:indices){PsVectorShapeInfo shape{};require(ps_vector_world_shape(world,i,&shape),"Vector shape metadata unavailable");auto texture=data_->images.find(shape.material);require(texture!=data_->images.end(),"Vector texture missing");vertices.clear();for(size_t n=0;n<shape.triangles;++n){PsVectorTriangle triangle{};require(ps_vector_world_triangle(world,i,n,&triangle),"Vector triangle unavailable");for(int p=0;p<3;++p){double wx=triangle.xy[p*2],wy=triangle.xy[p*2+1];vertices.push_back({float(wx-left),float(wy-top),0,float(wx),float(wy),white});}if(vertices.size()>=60000){al_draw_prim(vertices.data(),nullptr,texture->second->image.get(),0,int(vertices.size()),ALLEGRO_PRIM_TRIANGLE_LIST);vertices.clear();}}if(!vertices.empty())al_draw_prim(vertices.data(),nullptr,texture->second->image.get(),0,int(vertices.size()),ALLEGRO_PRIM_TRIANGLE_LIST);}
+ require(world&&std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid vector viewport");
+ double left=x-width*.5,top=y-height*.5;size_t count=0;char error[512]{};require(ps_vector_world_query(world,left,top,left+width,top+height,nullptr,0,&count,error,sizeof error),error);std::vector<size_t> indices(count);if(count)require(ps_vector_world_query(world,left,top,left+width,top+height,indices.data(),indices.size(),&count,error,sizeof error),error);
+ std::stable_sort(indices.begin(),indices.end(),[&](size_t a,size_t b){PsVectorShapeInfo aa{},bb{};ps_vector_world_shape(world,a,&aa);ps_vector_world_shape(world,b,&bb);return aa.z<bb.z;});for(size_t i:indices)draw_shape(world,i,x,y,width,height);
 }
 }

@@ -30,6 +30,7 @@
 #include "../core/global.h"
 #include "../core/video.h"
 #include "../core/image.h"
+#include "../core/owned_png.h"
 #include "../core/logfile.h"
 #include "../core/asset.h"
 #include "../core/timer.h"
@@ -71,6 +72,9 @@ struct brickdata_t {
     char category[65], definition[129];
     spriteinfo_t *data; /* this is not stored in the main hash */
     const image_t *image; /* pointer to a brick image in the animation */
+    image_t *decoration_image; /* owned static image for folder decorations */
+    char *decoration_path;
+    bool decoration_available;
     int image_width, image_height; /* cached image size */
     char* maskfile; /* collision mask file (may be NULL) */
     collisionmask_t *mask;
@@ -154,6 +158,50 @@ static const float BRICK_FLOAT_TTL = 0.75f; /* time to live: seconds before a fl
 
 /* ========== brick theme interface ================ */
 
+/* The definition ID is derived from the relative path, so level saves resolve
+ * independently of enumeration order and numeric brick slots. Signed: President. */
+static int bsl_register_decoration(const char* path, void* unused)
+{
+    (void)unused;
+    const char* prefix = "images/decoration/";
+    if(strncmp(path,prefix,strlen(prefix)) || !path[strlen(prefix)]) return 0;
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for(const unsigned char* p=(const unsigned char*)path;*p;++p) {
+        unsigned char c=*p; if(c>='A'&&c<='Z')c=(unsigned char)(c-'A'+'a');
+        hash=(hash^c)*UINT64_C(1099511628211);
+    }
+    char definition[64];snprintf(definition,sizeof definition,"decoration-image:%016llx",(unsigned long long)hash);
+    for(int i=0;i<brickdata_count;i++)if(brickdata[i]&&!strcmp(brickdata[i]->definition,definition)) {
+        if(!brickdata[i]->decoration_path || str_icmp(brickdata[i]->decoration_path,path))
+            fatal_error("Decoration identity collision for %s; no level was changed",path);
+        brickdata[i]->decoration_available=true;
+        return 0;
+    }
+    int id=0;while(id<BRKDATA_MAX&&brickdata[id])++id;
+    if(id==BRKDATA_MAX){logfile_message("Decoration limit reached; cannot register %s",path);return 0;}
+    const char* resolved=asset_read_path(path);ALLEGRO_FILE* file=resolved?al_fopen(resolved,"rb"):NULL;
+    if(!file){logfile_message("Cannot open decoration %s",path);return 0;}
+    char error[512]="";image_t* image=image_try_load_owned_png_file(file,16*1024*1024,false,error,sizeof error);al_fclose(file);
+    if(!image){logfile_message("Skipping decoration %s: %s",path,error);return 0;}
+    brickdata_t* entry=brickdata_new(id);entry->role=BRR_DECORATION;
+    str_cpy(entry->category,"Decorations",sizeof entry->category);
+    str_cpy(entry->definition,definition,sizeof entry->definition);
+    entry->decoration_path=str_dup(path);entry->decoration_available=true;entry->decoration_image=image;entry->image=image;
+    entry->image_width=image_width(image);entry->image_height=image_height(image);
+    brickdata[id]=entry;brickdata_count=max(brickdata_count,id+1);
+    return 0;
+}
+
+/* Keep existing image objects alive: placed bricks and undo history borrow them. */
+int brick_refresh_decorations(void)
+{
+    for(int i=0;i<brickdata_count;i++)if(brickdata[i]&&brickdata[i]->decoration_path)brickdata[i]->decoration_available=false;
+    asset_refresh_bundled_decorations();
+    asset_foreach_file("images/decoration", ".png", bsl_register_decoration, NULL, true);
+    int count=0;for(int i=0;i<brickdata_count;i++)if(brickdata[i]&&brickdata[i]->decoration_path&&brickdata[i]->decoration_available)++count;
+    return count;
+}
+
 /*
  * brickset_load()
  * Loads a brickset from a file
@@ -195,6 +243,8 @@ void brickset_load(const char* filename)
         tree = nanoparser_deconstruct_tree(tree);
         bsl_palette_loading = false;
     }
+
+    brick_refresh_decorations();
 
     if(brickdata_count == 0)
         fatal_error("FATAL ERROR: no bricks have been defined in \"%s\"", filename);
@@ -1207,6 +1257,7 @@ brickdata_t* brickdata_new(int brick_id)
     obj->category[0] = obj->definition[0] = 0;
     obj->data = NULL;
     obj->image = NULL;
+    obj->decoration_image = NULL;obj->decoration_path = NULL;obj->decoration_available = false;
     obj->image_width = 0;
     obj->image_height = 0;
     obj->mask = NULL;obj->surface_mask=NULL;
@@ -1228,6 +1279,8 @@ brickdata_t* brickdata_delete(brickdata_t *obj)
     if(obj != NULL) {
         if(obj->data != NULL)
             spriteinfo_destroy(obj->data);
+        if(obj->decoration_image)image_destroy(obj->decoration_image);
+        free(obj->decoration_path);
         if(obj->surface_mask != NULL)collisionmask_destroy(obj->surface_mask);
         if(obj->mask != NULL)
             collisionmask_destroy(obj->mask);
@@ -1292,10 +1345,8 @@ int get_obstacle_flags(const brick_t* brick)
 
 obstaclelayer_t get_obstacle_layer(const brick_t* brick)
 {
-    return (
-        (brick->layer == BRL_GREEN) ? OL_GREEN :
-        ((brick->layer == BRL_YELLOW) ? OL_YELLOW : OL_DEFAULT)
-    );
+    (void)brick;
+    return OL_DEFAULT;
 }
 
 int get_image_flags(const brick_t* brick)
@@ -1581,6 +1632,8 @@ void create_collisionmasks()
 brickrole_t brick_role_preview(int id){return brick_exists(id)?brickdata[id]->role:BRR_LEGACY;}
 const char* brick_category_preview(int id){return brick_exists(id)?brickdata[id]->category:"";}
 const char* brick_definition_preview(int id){return brick_exists(id)?brickdata[id]->definition:"";}
+const char* brick_decoration_path(int id){return brick_exists(id)&&brickdata[id]->decoration_path?brickdata[id]->decoration_path:"";}
+bool brick_palette_available(int id){return brick_exists(id)&&(!brickdata[id]->decoration_path||brickdata[id]->decoration_available);}
 int brick_resolve_definition(const char* definition){
  if(!definition||!*definition)return -1;
  for(int i=0;i<brickdata_count;i++)if(brickdata[i]&&!strcmp(brickdata[i]->definition,definition))return i;
@@ -1597,7 +1650,8 @@ static size_t brick_uid_lower_bound(uint64_t id){
 }
 void brick_reset_placement_ids(void){free(brick_reserved_ids);brick_reserved_ids=NULL;brick_reserved_count=brick_reserved_capacity=0;brick_placement_sequence=0;}
 void brick_reserve_placement_id(uint64_t id){
- if(!id)return;size_t at=brick_uid_lower_bound(id);
+ if(!id)return;
+ size_t at=brick_uid_lower_bound(id);
  if(at<brick_reserved_count&&brick_reserved_ids[at]==id)return;
  if(brick_reserved_count==brick_reserved_capacity){brick_reserved_capacity=brick_reserved_capacity?brick_reserved_capacity*2:128;brick_reserved_ids=reallocx(brick_reserved_ids,brick_reserved_capacity*sizeof(*brick_reserved_ids));}
  memmove(brick_reserved_ids+at+1,brick_reserved_ids+at,(brick_reserved_count-at)*sizeof(*brick_reserved_ids));brick_reserved_ids[at]=id;brick_reserved_count++;

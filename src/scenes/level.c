@@ -2807,6 +2807,7 @@ void render_level(const item_list_t *major_items, const enemy_list_t *major_enem
         /* render the background */
         renderqueue_enqueue_background(backgroundtheme);
         renderqueue_enqueue_walls();
+        renderqueue_enqueue_vector_terrain();
 
         /* render the background of the water */
         if(!editor_is_enabled())
@@ -2843,13 +2844,6 @@ void render_level(const item_list_t *major_items, const enemy_list_t *major_enem
     renderqueue_end();
     v2d_t cell_camera=editor_is_enabled()?editor_camera:camera_get_position();
     bsl_cell_render(cell_camera.x,cell_camera.y,editor_is_enabled());
-    if(ps_vector_scene_world() != NULL) {
-        char vector_error[512] = "";
-        v2d_t vector_view = video_get_screen_size();
-        if(!ps_vector_scene_render(cell_camera.x, cell_camera.y, vector_view.x, vector_view.y, vector_error, sizeof vector_error))
-            fatal_error("Vector terrain rendering unavailable: %s", vector_error);
-    }
-    ps_walls_render(cell_camera.x,cell_camera.y,true);
     bsl_shape_collision_debug_render(cell_camera.x,cell_camera.y);
 }
 
@@ -3331,8 +3325,7 @@ obstacle_t* object2obstacle(const object_t* object)
 obstacle_t* bricklike2obstacle(const surgescript_object_t* object)
 {
     v2d_t position = v2d_subtract(scripting_util_world_position(object), scripting_brick_hotspot(object));
-    bricklayer_t brick_layer = scripting_brick_layer(object);
-    obstaclelayer_t layer = ((brick_layer == BRL_GREEN) ? OL_GREEN : ((brick_layer == BRL_YELLOW) ? OL_YELLOW : OL_DEFAULT));
+    obstaclelayer_t layer = OL_DEFAULT;
     int flags = OF_NONSTATIC;
 
     if(scripting_brick_type(object) == BRK_CLOUD)
@@ -3989,29 +3982,6 @@ void editor_update()
         editor_next_entity();
     else if(editorcmd_is_triggered(editor_cmd, "previous-item"))
         editor_previous_entity();
-
-    /* change brick layer */
-    static const char* layer_message[3] = {
-        [BRL_DEFAULT] = "$EDITOR_MESSAGE_DEFAULTLAYER",
-        [BRL_GREEN] = "$EDITOR_MESSAGE_GREENLAYER",
-        [BRL_YELLOW] = "$EDITOR_MESSAGE_YELLOWLAYER"
-    };
-    if(editorcmd_is_triggered(editor_cmd, "layer-next")) {
-        if(editor_selected_entity_type == EDT_BRICK) {
-            editor_layer = (editor_layer + 1) % 3;
-            editor_status_display(layer_message[editor_layer], 1, (const char*[]){ color_to_hex(brick_util_layercolor(editor_layer), NULL, 0) });
-        }
-        else
-            sound_play(SFX_DENY);
-    }
-    else if(editorcmd_is_triggered(editor_cmd, "layer-previous")) {
-        if(editor_selected_entity_type == EDT_BRICK) {
-            editor_layer = (editor_layer + 2) % 3;
-            editor_status_display(layer_message[editor_layer], 1, (const char*[]){ color_to_hex(brick_util_layercolor(editor_layer), NULL, 0) });
-        }
-        else
-            sound_play(SFX_DENY);
-    }
 
     /* change brick flip mode */
     if(editorcmd_is_triggered(editor_cmd, "flip-next")) {
@@ -5077,7 +5047,7 @@ void editor_brick_init()
     editor_brick=brickset_loaded()?mallocx(brickset_size()*sizeof(*editor_brick)):NULL;
     editor_brick_filter_roles=brickset_loaded()?mallocx(brickset_size()*sizeof(*editor_brick_filter_roles)):NULL;
     editor_brick_filter_categories=brickset_loaded()?mallocx(brickset_size()*sizeof(*editor_brick_filter_categories)):NULL;
-    for(int i=0;i<brickset_size();i++)if(brick_exists(i)){
+    for(int i=0;i<brickset_size();i++)if(brick_palette_available(i)){
         brickrole_t role=brick_role_preview(i);const char* category=brick_category_preview(i);int f=0;
         for(;f<editor_brick_filter_count;f++)if(editor_brick_filter_roles[f]==role&&!strcmp(editor_brick_filter_categories[f],category))break;
         if(f==editor_brick_filter_count){
@@ -5091,7 +5061,7 @@ static void editor_brick_refresh_filter(int filter)
 {
     editor_brick_count=0;if(!editor_brick_filter_count)return;
     editor_brick_filter=(filter+editor_brick_filter_count)%editor_brick_filter_count;
-    for(int i=0;i<brickset_size();i++)if(brick_exists(i)&&brick_role_preview(i)==editor_brick_filter_roles[editor_brick_filter]&&!strcmp(brick_category_preview(i),editor_brick_filter_categories[editor_brick_filter]))editor_brick[editor_brick_count++]=i;
+    for(int i=0;i<brickset_size();i++)if(brick_palette_available(i)&&brick_role_preview(i)==editor_brick_filter_roles[editor_brick_filter]&&!strcmp(brick_category_preview(i),editor_brick_filter_categories[editor_brick_filter]))editor_brick[editor_brick_count++]=i;
     qsort(editor_brick,editor_brick_count,sizeof(*editor_brick),bsl_brick_palette_compare);
     if(editor_brick_count)editor_selected_entity_id=editor_brick[0];
     editor_brush_reset();
@@ -5102,7 +5072,7 @@ static void editor_brick_cycle_filter(int delta){
 static bool editor_brick_matches_filter(const brick_t* brick){
     if(!editor_brick_filter_count||!brick_is_alive(brick))return false;
     int id=brick_id(brick);brickrole_t role=brick_role_preview(id);
-    return role==editor_brick_filter_roles[editor_brick_filter]&&!strcmp(brick_category_preview(id),editor_brick_filter_categories[editor_brick_filter])&&(brick_role_visible(role,true)||(role==BRR_COLLISION&&brick_has_surface(brick)&&brick_role_visible(BRR_DECORATION,true)))&&(role!=BRR_COLLISION||brick_layer(brick)==editor_layer);
+    return role==editor_brick_filter_roles[editor_brick_filter]&&!strcmp(brick_category_preview(id),editor_brick_filter_categories[editor_brick_filter])&&(brick_role_visible(role,true)||(role==BRR_COLLISION&&brick_has_surface(brick)&&brick_role_visible(BRR_DECORATION,true)));
 }
 
 void editor_brick_release()
@@ -6130,7 +6100,7 @@ static bool bsl_workflow_input(void){
  if(pressed[5]){if(editor_ssobj_count>0){editorpal_config_t config={.type=EDITORPAL_SSOBJ,.ssobj={.name=(const char**)editor_ssobj,.count=editor_ssobj_count}};scenestack_push(storyboard_get_scene(SCENE_EDITORPAL),&config);editor_selected_entity_type=EDT_SSOBJ;editor_next_entity();}else sound_play(SFX_DENY);return true;}
  for(int i=0;i<10;i++)if(pressed[6+i]){if(i<editor_brick_filter_count){editor_brick_refresh_filter(i);if(editor_brick_count>0){editorpal_config_t config={.type=EDITORPAL_BRICK,.brick={.id=(const int*)editor_brick,.count=editor_brick_count}};scenestack_push(storyboard_get_scene(SCENE_EDITORPAL),&config);editor_selected_entity_type=EDT_BRICK;editor_next_entity();}}else editor_status_display("No brick category assigned to this number",0,NULL);return true;}
  if(editor_selected_entity_type==EDT_BRICK&&brick_role_preview(editor_selected_entity_id)==BRR_DECORATION){
-  if(pressed[0]||pressed[1]){if(editor_stamp_z<0)editor_stamp_z=(int)(brick_zindex_preview(editor_selected_entity_id)*100.0f+0.5f);editor_stamp_z=clip(editor_stamp_z+(pressed[0]?1:-1),0,100);char msg[96];snprintf(msg,sizeof msg,"Stamp Z: %.2f",editor_stamp_z/100.0);editor_status_display(msg,0,NULL);return true;}
+  if(pressed[0]||pressed[1]){if(editor_stamp_z<0)editor_stamp_z=(int)(brick_zindex_preview(editor_selected_entity_id)*100.0f+0.5f);editor_stamp_z=clip(editor_stamp_z+(pressed[0]?1:-1),0,100);char msg[96];snprintf(msg,sizeof msg,"Stamp Z-layer: %.2f",editor_stamp_z/100.0);editor_status_display(msg,0,NULL);return true;}
   if(pressed[2]||pressed[3]){editor_stamp_brightness=clip(editor_stamp_brightness+(pressed[2]?1:-1),0,15);char msg[96];snprintf(msg,sizeof msg,"Stamp brightness: %d / 15",editor_stamp_brightness);editor_status_display(msg,0,NULL);return true;}
  }
  return false;

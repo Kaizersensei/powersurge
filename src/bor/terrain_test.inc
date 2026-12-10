@@ -47,7 +47,7 @@ static bool bsl_terrain_test_poll(void){
   TERRAIN_CHECK(bsl_brick_by_uid(decor_uid)&&bsl_brick_by_uid(collider_uid),"undo restores original decoration ID even after changing filter");
   editor_action_redo();TERRAIN_CHECK(!bsl_brick_by_uid(decor_uid)&&bsl_brick_by_uid(collider_uid),"redo remains scoped to the original placement ID");editor_action_undo();
   a=bsl_brick_by_uid(collider_uid);editor_layer=BRL_DEFAULT;
-  TERRAIN_CHECK(!editor_brick_matches_filter(a),"collider route filter protects a different terrain route");
+  TERRAIN_CHECK(editor_brick_matches_filter(a),"legacy route does not filter terrain selection");
   editor_layer=BRL_GREEN;editor_flip=BRF_VFLIP;
   editor_action_t copy=editor_action_entity_new(TRUE,EDT_BRICK,shape,site);copy=editor_action_commit(copy);editor_action_register(copy);
   TERRAIN_CHECK(copy.brick_uid!=collider_uid&&bsl_brick_by_uid(copy.brick_uid),"same-definition same-coordinate copies receive fresh IDs");
