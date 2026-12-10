@@ -406,6 +406,7 @@ static bool editor_texture_pending;
 static uint64_t editor_texture_target;
 static bool editor_texture_release;
 static bool editor_brick_matches_filter(const brick_t* brick);
+static void bsl_shell_selection_outline(void);
 
 
 /* editor: UI */
@@ -4277,6 +4278,7 @@ void editor_render()
     /* Unified shell owns if(editor_selected_entity_type == EDT_INSPECT) bsl_inspect_render(); */
     v2d_t cell_editor_camera=editor_camera;
     bsl_cell_overlay(cell_editor_camera.x,cell_editor_camera.y);
+    bsl_shell_selection_outline();
     double mx1,my1,mx2,my2;if(bsl_shell_marquee_preview(&mx1,&my1,&mx2,&my2)){v2d_t a=editor_world2screen(v2d_new(mx1,my1)),b=editor_world2screen(v2d_new(mx2,my2));image_line((int)a.x,(int)a.y,(int)b.x,(int)a.y,color_rgb(90,220,240));image_line((int)b.x,(int)a.y,(int)b.x,(int)b.y,color_rgb(90,220,240));image_line((int)b.x,(int)b.y,(int)a.x,(int)b.y,color_rgb(90,220,240));image_line((int)a.x,(int)b.y,(int)a.x,(int)a.y,color_rgb(90,220,240));}
     double knife_x1,knife_y1,knife_x2,knife_y2;if(bsl_shell_knife_preview(&knife_x1,&knife_y1,&knife_x2,&knife_y2)){v2d_t a=editor_world2screen(v2d_new(knife_x1,knife_y1)),b=editor_world2screen(v2d_new(knife_x2,knife_y2));image_line((int)a.x,(int)a.y,(int)b.x,(int)b.y,color_rgb(255,215,80));}
     editor_rendering=false;video_set_world_view_size(v2d_new(0,0));
