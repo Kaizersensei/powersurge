@@ -7,29 +7,26 @@ PowerSurge aims to bridge the gap between the immediacy of classic arcade games 
 
 Rather than pursuing complexity for its own sake, PowerSurge emphasizes **modularity, reusable systems, data-driven design and accessible authoring tools**. Its development is guided by the practical requirements of the Densetsu games, while keeping the underlying technology flexible enough to support other projects and genres.
 
+**Game features and mechanics remain deferred until the editor matures** and are currently only implemented in prototype form to allow the editor to offer more functions.
+
 ## 1. Redesigned Level Editor and Terrain Creation
 
-<img width="1920" height="1054" alt="physics-1-1920-editor" src="https://github.com/user-attachments/assets/589eba3a-9b4d-491a-bb4b-f3928fabf63b" />
-
+<img width="1920" height="1046" alt="image" src="https://github.com/user-attachments/assets/19cfc0fa-ce33-4cf6-93b0-9ab301630a31" />
 
 One of PowerSurge's most substantial improvements is the ongoing redesign of Open Surge's level editor. The goal is to transform it from a traditional object-placement tool into a comprehensive, in-world environment authoring system.
 
-The redesigned editor operates directly inside the loaded game world, allowing creators to switch between playing and editing without moving to a separate level-design application.
+The redesigned editor still operates directly inside the loaded game world as it does in Open Surge, but was expanded with a redesigned UI and more functions, allowing creators to switch between playing and editing without moving to a separate application to create/adjust level building blocks.
 
-Its expanded toolset includes:
+**Some new editor paradigms:**
 
-- **Direct in-world editing:** Place, move, duplicate, group and inspect objects while viewing the actual game environment.
-- **Advanced terrain painting:** Create continuous terrain using freehand strokes, straight or curved lines, square and round brushes, and adjustable construction presets.
-- **Material-driven surfaces:** Assign textures, colors and material properties to terrain regions, with adjustable blending between adjacent materials.
-- **Reusable compositions:** Create linked groups and independent placements, with inherited defaults and per-instance overrides.
-- **Separate collision and decoration:** Edit visual elements without unintentionally modifying the underlying terrain collision.
-- **Collision routes:** Organize overlapping collision geometry into independently selectable routes.
-- **Non-destructive editing:** Undo and redo changes, preserve stable object identities, and save authored data independently of temporary gameplay state.
-- **Integrated playtesting:** Experiment with edited levels in isolated test sessions without altering normal game progress.
-
-The underlying terrain system is also being redesigned around continuous cell coverage, allowing terrain geometry to be derived from authored shapes rather than relying exclusively on individually placed tiles and collision bricks.
-
-These capabilities have working implementations in focused development builds. Advanced geometry generation, shader integration, physics synchronization and broader material behavior remain under development.
+- **1:1 element manipulation:** Place, move, duplicate, group and inspect objects while viewing the actual game environment.
+- **Vector terrain:** Create terrain from fresh or edited shapes, add and remove points, edit their curves.
+- **Material-driven surfaces:** Assign textures, to terrain regions. Combine and stack shapes with Z-layer and brightness controls for convincing low-cost depth effects.
+- **Reusable compositions:** Duplicate and rename elements freely, with per-instance overrides.
+- **Separation of level elements:** No more packing graphics. Just put them in their respective folders, the editor knows how to handle them.
+- **Collision is optional:** Just flip the switch. Voilà! 
+- **Non-destructive editing:** If you did it, it can likely be undone (up to a certain point, no miracles).
+- **In-Engine Background edit & preview:** No more scripts, no more reloads. Drag the layers around or edit them in the inspector.
 
 **The long-term objective is to make level creation feel closer to drawing and sculpting a world than assembling it from disconnected building blocks.**
 
@@ -67,8 +64,7 @@ Experimental implementations already demonstrate terrain-derived physics contour
 
 ## 4. Integrated RPG Systems and Database-Driven Development
 
-<img width="1661" height="1058" alt="first-practice-awards" src="https://github.com/user-attachments/assets/f555b928-1bea-49d8-a620-11fe78a5f82f" />
-
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/d87bfd2d-e01b-4f3c-a048-82e260173f33" />
 
 PowerSurge extends traditional platforming with a configurable RPG foundation, drawing on EasyRPG's database-oriented approach to game development.
 
@@ -89,7 +85,6 @@ Several RPG subsystems have been demonstrated in connected native tests, althoug
 ## 5. Spatial Audio, Acoustic Propagation and Stealth
 
 <img width="958" height="602" alt="panel-small" src="https://github.com/user-attachments/assets/573db409-f125-4e53-aaa7-103b32e4c8ba" />
-
 
 PowerSurge's audio architecture aims to make sound a meaningful part of the simulated game world, not merely a presentation effect.
 
@@ -118,6 +113,8 @@ This establishes the groundwork for more elaborate stealth mechanics, including 
 **PowerSurge treats sound as information traveling through the world, allowing hearing to become a gameplay mechanic alongside vision, collision and combat.**
 
 ## 6. Dynamic Worlds, Time and Environmental Systems
+
+<img width="1067" height="579" alt="image" src="https://github.com/user-attachments/assets/2d8458f6-941f-4e0f-aa08-417fe296f033" />
 
 PowerSurge is also developing an environment framework capable of supporting worlds that respond to changing conditions.
 
@@ -157,14 +154,3 @@ PowerSurge is being developed incrementally through isolated prototypes, integra
 Its central ambition, however, is consistent: **to create a unified, extensible 2D game engine that gives developers the tools to build mechanically rich, interconnected worlds without sacrificing the responsiveness and accessibility of classic arcade games.**
 
 For Densetsu, PowerSurge serves as both a development platform and an opportunity to consolidate years of gameplay experimentation into reusable technology. For other creators, the long-term goal is to provide an open-source foundation that encourages experimentation, customization and the creation of games that combine genres rather than remaining confined by them.
-
-
-### Authoring and resource sources
-
-Main Menu > Editor opens the maintained starter workspace directly. On first use it creates `projects/Starter` beside the application; subsequent visits preserve its saved source and entry. File > New project uses the latest starter template, and File > Open project can use another permanent location. See [starter maintenance](docs/STARTER_TEMPLATE.md).
-
-Curate resource files under `assets/game/` between builds. The asset-set manifest declares the resource directories. Portable/installed assembly combines them with the level/database/script definitions; runtime asset paths remain unchanged. Builds copy from source and never write back into it. Historical resource copies in `labs/content/` are excluded from active assembly. See [asset source notes](assets/README.md).
-
-Helper icons use the original32px atlas, never enlarged. Help > UI icon legend / Reload UI icons exposes the meanings and a safe refresh. The artist [request CSV](docs/UI_ICON_REQUESTS.csv) lists missing artwork; [placements CSV](docs/UI_ICON_PLACEMENTS.csv) includes current and proposed uses.
-
-Signed: President.
