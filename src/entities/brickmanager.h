@@ -22,6 +22,7 @@
 #define _BRICKMANAGER_H
 
 #include "../util/rect.h"
+#include <stdbool.h>
 
 /* forward declarations */
 typedef struct brickmanager_t brickmanager_t;
@@ -37,6 +38,9 @@ void brickmanager_update(brickmanager_t* manager);
 
 /* storage */
 void brickmanager_add_brick(brickmanager_t* manager, struct brick_t* brick);
+/* Read-only check that a static decoration belongs to its current spatial bucket. */
+bool brickmanager_can_move_decoration(brickmanager_t* manager,const struct brick_t* brick);
+bool brickmanager_move_decoration(brickmanager_t* manager, struct brick_t* brick,int x,int y);
 void brickmanager_remove_all_bricks(brickmanager_t* manager);
 int brickmanager_number_of_bricks(const brickmanager_t* manager);
 

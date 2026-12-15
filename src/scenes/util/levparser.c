@@ -162,6 +162,9 @@ bool parse_line(const char* filepath, int fileline, char* line, void* data, levp
 /* map a command string to a command enum */
 levparser_command_t find_command(const char* command_name)
 {
+    if(strcmp(command_name, "placement_name") == 0)
+        return LEVCOMMAND_PLACEMENTNAME;
+
     if(strcmp(command_name, "instance_parameter") == 0)
         return LEVCOMMAND_INSTANCEPARAM;
 

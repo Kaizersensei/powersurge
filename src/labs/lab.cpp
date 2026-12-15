@@ -400,7 +400,7 @@ extern "C" void ps_lab_tick(){
   if(run.completed){if(!run.embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Vector editor journey passed",run.code?2:0);}return;
  }
  if(run.id=="vector-geometry-check"){
-  if(run.frames==30){char error[512]="";int checks=ps_vector_geometry_check(error,sizeof error);int obstacles=checks<0?-1:ps_vector_obstacle_check(error,sizeof error);run.code=(checks<0||obstacles<0)?1:0;run.error=error;run.result=ps::authoring::Json{{"passed",run.code==0},{"checks",checks},{"obstacle_checks",obstacles},{"scope","vector geometry and isolated native obstacle; level integration pending"}}.dump();std::printf("Vector geometry checks: %d; %s\n",checks,error);run.completed=true;}
+  if(run.frames==30){char error[512]="";int checks=ps_vector_geometry_check(error,sizeof error);int obstacles=checks<0?-1:ps_vector_obstacle_check(error,sizeof error);run.code=(checks<0||obstacles<0)?1:0;run.error=error;run.result=ps::authoring::Json{{"passed",run.code==0},{"checks",checks},{"obstacle_checks",obstacles},{"scope","vector geometry, prefab scene replacement and isolated obstacle maps; character integration pending"}}.dump();std::printf("Vector geometry checks: %d; %s\n",checks,error);run.completed=true;}
   if(run.completed){if(!run.embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Vector geometry foundation checks passed",run.code?2:0);}return;
  }
  if(run.id=="material-catalog-check"){

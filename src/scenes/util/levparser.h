@@ -48,6 +48,7 @@ enum levparser_command_t
     LEVCOMMAND_BRICK,
     LEVCOMMAND_ENTITY,
     LEVCOMMAND_INSTANCEPARAM,
+    LEVCOMMAND_PLACEMENTNAME,
     LEVCOMMAND_EVENTBIND,
 
     /* deprecated: */

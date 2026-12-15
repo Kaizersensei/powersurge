@@ -2,6 +2,7 @@
 #ifndef PS_AUTHORING_HUB_H
 #define PS_AUTHORING_HUB_H
 #include <stdbool.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -11,7 +12,38 @@ enum PsHubStatus { PS_HUB_OPENED=0, PS_HUB_INVALID=1, PS_HUB_PROJECT_MISMATCH=2,
 typedef struct PsHubReply { int status; char message[512]; } PsHubReply;
 int ps_hub_request(const PsHubRequest*, PsHubReply*);
 bool ps_hub_has_drafts(void);
+/* Draw saved/draft prefab placements for the current level in the scene tree. */
+void ps_hub_prefab_tree(bool readonly);
+/* Prefab placement tool palette and cancellation. */
+void ps_hub_prefab_palette(bool readonly);
+void ps_hub_prefab_place_cancel(void);
+bool ps_hub_prefab_palette_drag_active(void);
+void ps_hub_scene_hierarchy(bool readonly);
+/* Draw selected prefab placement properties; false means no prefab is selected. */
+bool ps_hub_prefab_inspector(bool readonly);
+void ps_hub_prefab_capture_prompt(void);
+void ps_hub_prefab_capture_decoration_prompt(void);
+void ps_hub_prefab_capture_frame(void);
+void ps_hub_prefab_deselect(void);
+bool ps_hub_prefab_mixed_group_active(void);
+bool ps_hub_prefab_selection_bounds(double* left,double* top,double* right,double* bottom);
+/* Consume contextual history commands while a prefab placement is selected. */
+bool ps_hub_prefab_history(bool redo,bool readonly);
+/* Current level document only: 1 available, 0 absent, -1 unresolved. */
+int ps_hub_level_history_info(bool redo,uint64_t* step,uint64_t* applied);
+bool ps_hub_level_history_apply(bool redo,bool readonly);
+void ps_hub_prefab_outline(void);
+void ps_hub_prefab_draft_preview(void);
+/* Start a whole-prefab pick/drag at a world point; false leaves normal selection untouched. */
+bool ps_hub_prefab_pick_world(double x,double y,int grid,bool competing,double competing_z,int competing_priority,bool competing_later);
+/* Captures the level view while a prefab origin is being chosen. */
+bool ps_hub_prefab_place_view(bool enabled,bool canvas,bool focus,bool navigation,bool* handled);
 bool ps_hub_release_project(void);
+/* Save only the open level's authoring record, including prefab placements. */
+bool ps_hub_save_level_record(void);
+bool ps_hub_level_record_dirty(void);
+/* Disposable native editor diagnostic only. */
+int ps_hub_native_level_save_fixture(int phase);
 bool ps_hub_save_all(void);
 void ps_hub_test_prompt(int action);
 void ps_hub_resume_authoring(bool editor);

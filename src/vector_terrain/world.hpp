@@ -12,11 +12,14 @@ class World {
 public:
  explicit World(double tolerance=.25);
  void publish(const Document&);
+ // Additions are already prepared runtime shapes; they do not enter the editable document.
+ void publish(const Document&,const std::vector<std::shared_ptr<const PreparedShape>>& additions);
  const Document& document()const{return document_;}
  const std::vector<std::shared_ptr<const PreparedShape>>& shapes()const{return shapes_;}
  // Results are indices in document order. Bounds use exclusive right/bottom overlap.
  std::vector<size_t> query(double left,double top,double right,double bottom)const;
  std::vector<CollisionChunk> collision_at(int32_t chunk_x,int32_t chunk_y)const;
+ double tolerance()const{return tolerance_;}
  uint64_t revision()const{return revision_;}
  size_t built()const{return built_;}
  size_t reused()const{return reused_;}

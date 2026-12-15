@@ -44,6 +44,13 @@ static bool bsl_instance_test_poll(void)
     finished = true;
     int checks = 0, failures = 0;
 #define BSL_CHECK(c,m) do { checks++; bool passed = (c); if(!passed) failures++; logfile_message("INSTANCE %s: %s", passed ? "PASS" : "FAIL", m); } while(0)
+    if(bsl_loaded_count < 16384) {
+        uint64_t temporary = bsl_instance_fresh_id();
+        int slot = bsl_loaded_count;
+        bsl_loaded_ids[bsl_loaded_count++] = temporary;
+        BSL_CHECK(!bsl_release_failed_placement_id(slot, temporary + 1) && bsl_level_instance_id_reserved(temporary), "failed placement cleanup refuses a mismatched reservation");
+        BSL_CHECK(bsl_release_failed_placement_id(slot, temporary) && !bsl_level_instance_id_reserved(temporary) && bsl_loaded_count == slot, "failed placement releases its unused reservation");
+    }
     surgescript_object_t* pole = level_get_entity_by_id("11aa");
     surgescript_object_t* other = level_get_entity_by_id("22bb");
     BSL_CHECK(pole && other, "stable placements available after initial native ticks");
@@ -51,6 +58,15 @@ static bool bsl_instance_test_poll(void)
         int field = bsl_instance_field("BOR Pole", "width");
         editor_enable();
         editor_selected_entity_type = EDT_INSPECT;
+        int pole_index = editor_ssobj_index("BOR Pole");
+        BSL_CHECK(pole_index >= 0, "pole class is available for identity collision check");
+        if(pole_index >= 0) {
+            int reserved_before = bsl_loaded_count;
+            editor_action_t collision = editor_action_entity_new(true, EDT_SSOBJ, pole_index, entity_info_spawnpoint(pole));
+            collision.ssobj_id = entity_info_id(pole);
+            collision = editor_action_commit(collision);
+            BSL_CHECK(collision.rejected && level_get_entity_by_id("11aa") == pole && bsl_loaded_count == reserved_before, "explicit occupied placement ID is refused without replacing or allocating");
+        }
         bsl_inspect_id = 0x11aa;
         if(!strcmp(mode, "write")) {
             BSL_CHECK(bsl_instance_test_get(pole, "get_width") == 24, "template default uses runtime adapter");

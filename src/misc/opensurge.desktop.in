@@ -1,17 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Surge Engine
-GenericName=Game Engine
-GenericName[de]=Spiel-Engine
-GenericName[ru]=Игровой движок
-GenericName[uk]=Ігровий рушій
-Comment=Retro game engine
-Comment[ru]=Игровой ретро 2д движок с открытым исходным кодом
-Comment[uk]=Ігровий ретро 2д рушій з відкритим джерельним кодом
+Name=PowerSurge
+GenericName=Game Engine and Editor
+Comment=Create and play 2D games
 Exec=@DESKTOP_EXEC_FULLPATH@
 Icon=@DESKTOP_ICON_FULLPATH@
 Terminal=false
-Keywords=game;open;source;engine;bunny;rabbit;cool;retro;pixel;art;2d;
-Keywords[ru]=game;open;source;engine;bunny;rabbit;cool;retro;pixel;art;2d;игра;открытый;исходный;движок;заец;кролик;крутой;ретро;пиксель;арт;2д;
-Keywords[uk]=game;open;source;engine;bunny;rabbit;cool;retro;pixel;art;2d;гра;відкритий;джерельний;рушій;заєць;кролик;крутий;ретро;піксель;арт;2д;
-Categories=Game;Development;Utility;Education;Building;ActionGame;ArcadeGame;ComputerScience;
+Keywords=game;engine;editor;2d;development;
+Categories=Game;Development;Utility;

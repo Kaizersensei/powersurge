@@ -20,10 +20,11 @@
 
 #ifndef _GLOBAL_H
 #define _GLOBAL_H
+#include "powersurge_version.h"
 
 /* Game data */
 #define GAME_UNIXNAME           "opensurge"
-#define GAME_TITLE              "Open Surge Engine"
+#define GAME_TITLE              "PowerSurge"
 #define GAME_VERSION_SUP        0
 #define GAME_VERSION_SUB        6
 #define GAME_VERSION_WIP        1
@@ -75,8 +76,9 @@
 
 /* Copyright text */
 #define GAME_COPYRIGHT "" \
-    "Open Surge Engine\n" \
-    "Copyright (C) " GAME_YEAR " Alexandre Martins " \
+    "PowerSurge\n" \
+    "Based on Open Surge Engine\n" \
+    "Open Surge Engine copyright (C) " GAME_YEAR " Alexandre Martins " \
     "< " GAME_URL " >"
 
 /* Minimum version of SurgeScript */

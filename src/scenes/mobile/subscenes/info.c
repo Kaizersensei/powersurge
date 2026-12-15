@@ -230,7 +230,7 @@ void set_info_text(font_t* font)
         GAME_COPYRIGHT,
         LICENSE_TEXT,
 
-        GAME_VERSION_STRING,
+        POWERSURGE_VERSION_STRING,
         surgescript_version_string(),
         allegro_version_string(),
 

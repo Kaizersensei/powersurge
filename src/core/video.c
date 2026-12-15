@@ -65,7 +65,7 @@
 #endif
 
 /* Display (window) */
-#define DEFAULT_WINDOW_TITLE (GAME_TITLE " " GAME_VERSION_STRING)
+#define DEFAULT_WINDOW_TITLE (GAME_TITLE " " POWERSURGE_VERSION_STRING)
 static char window_title[256] = DEFAULT_WINDOW_TITLE;
 static ALLEGRO_DISPLAY* display = NULL; /* game window */
 static bool create_display(int width, int height);

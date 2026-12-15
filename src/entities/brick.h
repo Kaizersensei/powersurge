@@ -33,6 +33,8 @@ int brick_palette_order(int id);
 const char* brick_shape_group(int id);
 int brick_z_override(const struct brick_t*);
 void brick_set_z_override(struct brick_t*,int);
+/* Relocation is restricted to non-moving decorations. */
+bool brick_set_decoration_position(struct brick_t*,int,int);
 int brick_brightness(const struct brick_t*);
 void brick_set_brightness(struct brick_t*,int);
 const char* brick_texture(const struct brick_t*);

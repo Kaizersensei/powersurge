@@ -54,6 +54,30 @@ static font_t* bsl_inspect_font;
 static bool bsl_inspect_unsaved;
 static bool bsl_instance_test_poll(void);
 
+/* Placement labels are authored metadata, distinct from definitions and paths.
+   Empty entries remain as tombstones so deletion and rename undo are lossless. */
+static uint64_t bsl_instance_id(const char* text);
+#define BSL_LABEL_LIMIT 16384
+static struct { uint64_t id; int kind; char text[128]; } bsl_labels[BSL_LABEL_LIMIT];
+static int bsl_label_count;
+static int bsl_label_index(uint64_t id,int kind){for(int i=0;i<bsl_label_count;i++)if(bsl_labels[i].id==id&&bsl_labels[i].kind==kind)return i;return -1;}
+static const char* bsl_label_get(uint64_t id,int kind){int i=bsl_label_index(id,kind);return i<0?"":bsl_labels[i].text;}
+static bool bsl_label_valid(const char* text){if(!text||strlen(text)>=128)return false;for(const unsigned char* p=(const unsigned char*)text;*p;p++)if(*p<32||*p==127)return false;return true;}
+static bool bsl_label_put(uint64_t id,int kind,const char* text){if(!id||(kind!=1&&kind!=2)||!bsl_label_valid(text))return false;int i=bsl_label_index(id,kind);if(i<0){if(!*text)return true;if(bsl_label_count==BSL_LABEL_LIMIT)return false;i=bsl_label_count++;bsl_labels[i].id=id;bsl_labels[i].kind=kind;}str_cpy(bsl_labels[i].text,text,sizeof bsl_labels[i].text);return true;}
+static int bsl_label_hex(char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;}
+static void bsl_label_load(int count,const char** p){
+ if(count!=4||strcmp(p[0],"1"))fatal_error("Unsupported placement_name version or arity");
+ int kind=!strcmp(p[1],"object")?1:!strcmp(p[1],"decoration")?2:0;size_t len=strlen(p[3]);
+ if(!kind||!len||len%2||len>=256)fatal_error("Invalid placement_name record");
+ uint64_t id=bsl_instance_id(p[2]);if(!id||bsl_label_index(id,kind)>=0)fatal_error("Invalid or duplicate placement_name identity");
+ char text[128];for(size_t i=0;i<len/2;i++){int a=bsl_label_hex(p[3][i*2]),b=bsl_label_hex(p[3][i*2+1]);if(a<0||b<0)fatal_error("Invalid placement_name encoding");text[i]=(char)((a<<4)|b);if(!text[i])fatal_error("Invalid placement_name byte");}text[len/2]=0;
+ if(!bsl_label_put(id,kind,text))fatal_error("Invalid placement_name or too many labels");
+}
+static void bsl_label_save(ALLEGRO_FILE* fp,uint64_t id,int kind){const char* text=bsl_label_get(id,kind);if(!*text)return;al_fprintf(fp,"placement_name 1 %s %016llx ",kind==1?"object":"decoration",(unsigned long long)id);for(const unsigned char* p=(const unsigned char*)text;*p;p++)al_fprintf(fp,"%02x",(unsigned)*p);al_fprintf(fp,"\n");}
+static bool bsl_label_copy_has_capacity(uint64_t source,int kind){return !*bsl_label_get(source,kind)||bsl_label_count<BSL_LABEL_LIMIT;}
+static void bsl_label_copy(uint64_t source,uint64_t target,int kind){const char* text=bsl_label_get(source,kind);if(*text&&!bsl_label_put(target,kind,text))fatal_error("Placement label capacity exhausted");}
+
+
 static uint64_t bsl_instance_id(const char* text)
 {
     size_t size = strlen(text);
@@ -193,6 +217,7 @@ static void bsl_instance_save(surgescript_object_t* object, ALLEGRO_FILE* fp)
                 bsl_instance_values[i].key, bsl_instance_values[i].boolean ? "bool" : "number", bsl_instance_values[i].value);
     }
     bsl_event_save(object, fp);
+    bsl_label_save(fp,id,1);
 }
 
 /* Reserve IDs for the entire edit lifetime, including deleted placements. */
@@ -213,7 +238,7 @@ static bool bsl_instance_copy_has_capacity(uint64_t source)
     int needed = 0;
     for(int i = 0; i < bsl_instance_count; i++)
         if(bsl_instance_values[i].id == source && bsl_instance_values[i].present) needed++;
-    return needed <= BSL_INSTANCE_LIMIT - bsl_instance_count && bsl_event_copy_has_capacity(source);
+    return needed <= BSL_INSTANCE_LIMIT - bsl_instance_count && bsl_event_copy_has_capacity(source) && bsl_label_copy_has_capacity(source,1);
 }
 
 /* ID-keyed tombstones remain for undo. Only live placements are serialized. */
@@ -226,6 +251,7 @@ static void bsl_instance_copy(uint64_t source, uint64_t target)
             bsl_instance_put(target, bsl_instance_values[i].name, bsl_instance_values[i].key, bsl_instance_values[i].boolean, true, bsl_instance_values[i].value);
     }
     bsl_event_copy(source, target);
+    bsl_label_copy(source,target,1);
 }
 
 /* PhysFS virtual paths must publish inside its configured physical write directory. */

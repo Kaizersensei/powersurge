@@ -123,7 +123,7 @@ commandline_t commandline_parse(int argc, char **argv)
         }
 
         else if(strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0) {
-            console_print("%s", GAME_VERSION_STRING);
+            console_print("%s", POWERSURGE_VERSION_STRING);
             exit(0);
         }
 

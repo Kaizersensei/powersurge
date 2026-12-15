@@ -1,13 +1,19 @@
 #include "../walls/runtime.hpp"
 #include "documents.hpp"
+#include "../editor_shell/scene_hierarchy.hpp"
+#include "../editor_shell/history_order.h"
 #include "field_definition.hpp"
 #include "render_records.hpp"
 #include "world_records.hpp"
+#include "prefab_records.hpp"
+#include "object_records.hpp"
 #include "level_creation.hpp"
 #include "background_creation.hpp"
+#include "prefab_creation.hpp"
 #include "../core/owned_png.h"
 #include "../cell_terrain/materials.hpp"
 #include "../cell_terrain/material_images.hpp"
+#include "../vector_terrain/storage.hpp"
 #include "scoped_state.hpp"
 #include "event_catalog.hpp"
 #include "../foundation/gameplay_records.hpp"
@@ -17,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -33,6 +40,16 @@
 namespace ps::authoring {
 namespace {
 void require(bool b,const std::string& s){if(!b)throw std::runtime_error(s);}
+bool link(const fs::path& p);
+// Match the runtime's attached-library-first palette merge and validate the
+// effective color textures using the same decoder as vector terrain playback.
+void require_prefab_level_materials(const fs::path& root,const RenderRegistry& registry,const Json& level,const Json& prefab){
+ const auto& terrain=level.at("properties").at("terrain");auto level_id=level.at("id").get<std::string>();require(!terrain.is_null(),"Level "+level_id+" needs a vector terrain attachment before linked prefabs can load");auto path=terrain.at("materials").get<std::string>();
+ const TerrainMaterialLibrary* attached=nullptr;for(const auto& item:registry.libraries)if(render_fold(item.second.path)==render_fold(path)){attached=&item.second;break;}if(!attached)return;
+ std::map<std::string,cell::Material> available;auto add=[&](const TerrainMaterialLibrary& library){for(auto& material:cell::decode_materials(library.legacy)){auto id=material.id;available.emplace(std::move(id),std::move(material));}};add(*attached);for(const auto& item:registry.libraries)if(item.second.palette)add(item.second);
+ std::vector<cell::Material> used;for(const auto& id:validate_prefab(prefab).materials){auto found=available.find(id);require(found!=available.end(),"Prefab material "+id+" is unavailable in level "+level_id+"; add it to the level library or a shared palette");used.push_back(found->second);}
+ try{cell::load_material_images(used,[&](const std::string& name){auto relative=fs::u8path(name);require(!name.empty()&&!relative.is_absolute()&&name.find('\\')==name.npos&&name.find(':')==name.npos,"Unsafe material texture path");auto image=root;require(!link(image),"Linked project root refused");for(const auto& part:relative){require(part!="."&&part!=".."&&!part.empty(),"Unsafe material texture path");image/=part;require(!link(image),"Linked material texture refused");}auto filename=image.u8string();auto* previous=al_get_new_file_interface();al_set_standard_file_interface();auto* file=al_fopen(filename.c_str(),"rb");al_set_new_file_interface(previous);return file;});}catch(const std::exception& e){throw std::runtime_error("Level "+level_id+": prefab terrain texture unavailable: "+e.what());}
+}
 bool link(const fs::path& p){
 #ifdef _WIN32
  auto a=GetFileAttributesW(p.c_str());return a!=INVALID_FILE_ATTRIBUTES&&(a&FILE_ATTRIBUTE_REPARSE_POINT);
@@ -59,6 +76,13 @@ Json parse(const std::string& bytes){
  return Json::parse(bytes,callback);
 }
 std::string read_file(const fs::path& p){require(!link(p),"Linked document refused: "+p.filename().u8string());std::error_code ec;auto n=fs::file_size(p,ec);require(!ec&&n<=8*1024*1024,"Missing or oversized document: "+p.filename().u8string());std::ifstream f(p,std::ios::binary);require(bool(f),"Cannot open document");std::string s{std::istreambuf_iterator<char>(f),{}};require(s.size()==n,"Document changed while reading");return s;}
+// Prefabs are published only by the vector scene; reject attachments that would
+// silently bypass it or fail on reload. Never modify the terrain document here.
+void require_prefab_vector_attachment(const fs::path& root,const Json& level){
+ const auto& terrain=level.at("properties").at("terrain");auto id=level.at("id").get<std::string>();require(!terrain.is_null(),"Level "+id+" needs a vector terrain attachment before linked prefabs can load");
+ auto name=terrain.at("document").get<std::string>();auto relative=fs::u8path(name);require(!name.empty()&&!relative.is_absolute()&&name.find('\\')==name.npos&&name.find(':')==name.npos,"Level "+id+": unsafe terrain document path");auto path=root;require(!link(path),"Level "+id+": linked project root refused");for(const auto& part:relative){require(part!="."&&part!=".."&&!part.empty(),"Level "+id+": unsafe terrain document path");path/=part;require(!link(path),"Level "+id+": linked terrain document refused");}
+ try{ps::vector_terrain::decode(ps::vector_terrain::read_document(path));}catch(const std::exception& e){throw std::runtime_error("Level "+id+": vector terrain attachment cannot load: "+e.what());}
+}
 void atomic_file(const fs::path& target,const std::string& bytes){
  require(!link(target)&&!link(target.parent_path()),"Linked save target refused");require(bytes.size()<=8*1024*1024,"Save exceeds document limit");static std::atomic<unsigned> serial{0};auto temp=target;temp+="."+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(++serial)+".pending";
  bool created=false;try{
@@ -92,7 +116,8 @@ bsl::Catalog compile(const std::vector<Json>& records){
   else if(kind=="field")fields.push_back(field_definition(j));
   else if(kind=="switch"||kind=="variable"){auto scope=text(j,"scope");require(scope=="session"||scope=="player","Unknown scope");auto s=scope=="session"?bsl::Scope::session:bsl::Scope::player;if(kind=="switch"){require(j.contains("initial")&&j["initial"].is_boolean(),"Boolean initial value required");flags.push_back({id,s,j["initial"].get<bool>()});}else vars.push_back({id,s,integer(j,"initial"),integer(j,"minimum"),integer(j,"maximum")});}
   else if(kind=="event"){require(j.contains("commands")&&j["commands"].is_array(),"Event commands required");bsl::EventDef event{id,{}};for(auto& c:j["commands"]){command_shape(c);event_external_references(c);auto op=text(c,"op");auto* operation=command_spec(op);require(operation,"Unrecognized event command: "+op);auto target=text(c,"target","",true);if(op=="grant_skill"||op=="revoke_skill")require(abilities.count(target),"Missing registered ability: "+target);int value=0;if(op=="set_switch"||op=="if_switch"){const char* field=op=="if_switch"?"equals":"value";require(c.contains(field)&&c[field].is_boolean(),"Boolean event value required");value=c[field].get<bool>()?1:0;}else if(op=="wait_ticks")value=integer(c,"ticks");else if(op=="grant_item"||op=="remove_item"||op=="buy_shop_item"||op=="sell_shop_item")value=integer(c,"quantity");else value=integer(c,"value",0,true);event.commands.push_back({operation->native,target,value,integer(c,"skip",0,true),text(c,"receipt","",true),text(c,"offer","",true),integer(c,"x",0,true),integer(c,"y",0,true)});}events.push_back(std::move(event));}
-  else if(kind=="level"||kind=="sequence"||render_kind(kind)){}
+  else if(kind=="prefab"){validate_prefab(j);}
+  else if(kind=="level"||kind=="sequence"||kind=="object_template"||render_kind(kind)){}
   else throw std::runtime_error("Unsupported record kind: "+kind);
  }catch(const std::exception& e){throw std::runtime_error(id+": "+e.what());}}
  bsl::Catalog catalog(std::move(items),std::move(effects),std::move(dialogues),std::move(fields),std::move(flags),std::move(vars),std::move(events));
@@ -110,10 +135,45 @@ Workspace::Workspace(fs::path root,fs::path cache):root_(fs::canonical(root)),ca
  size_t i=0;for(auto& e:project["records"]){auto& j=records.at(i++);entries_.push_back({text(e,"id"),text(e,"file"),text(j,"kind"),text(j,"name"),text(j,"kind")=="item"?text(j,"storage"):std::string{}});}
 }
 std::shared_ptr<Document> Workspace::open(const std::string& id){auto old=documents_.find(id);if(old!=documents_.end())return old->second;auto e=std::find_if(entries_.begin(),entries_.end(),[&](const Entry& e){return e.id==id;});require(e!=entries_.end(),"Unknown record");auto d=std::make_shared<Document>(id,e->file);d->baseline=d->source=read_file(source_path(e->file));d->recovery=fs::exists(draft_path(id));documents_[id]=d;return d;}
-void Workspace::edit(Document& d,const std::string& source,const std::string& group){owns(d);require(source.size()<=1024*1024,"Draft exceeds limit");if(source==d.source)return;if(group.empty()||group!=d.merge){d.undo.push_back(d.source);if(d.undo.size()>128)d.undo.erase(d.undo.begin());}d.merge=group;d.redo.clear();d.source=source;d.error.clear();}
+void Workspace::edit(Document& d,const std::string& source,const std::string& group){
+ owns(d);require(source.size()<=1024*1024,"Draft exceeds limit");if(source==d.source)return;
+ std::string next=source,next_group=group;bool new_step=group.empty()||group!=d.merge||d.history_applied_order!=bsl_editor_history_current();
+ if(new_step){uint64_t order=bsl_editor_history_next();d.undo.push_back({d.source,d.history_applied_order,order});if(d.undo.size()>128)d.undo.erase(d.undo.begin());d.history_applied_order=order;}
+ d.merge.swap(next_group);d.redo.clear();d.source.swap(next);d.error.clear();
+}
 void Workspace::finish_edits(){for(auto& p:documents_)p.second->merge.clear();}
-bool Workspace::undo(Document& d){owns(d);if(d.undo.empty())return false;d.redo.push_back(d.source);d.source=d.undo.back();d.undo.pop_back();d.merge.clear();d.error.clear();return true;}
-bool Workspace::redo(Document& d){owns(d);if(d.redo.empty())return false;d.undo.push_back(d.source);d.source=d.redo.back();d.redo.pop_back();d.merge.clear();d.error.clear();return true;}
+bool Workspace::undo(Document& d){owns(d);if(d.undo.empty()||d.undo.back().coordinated)return false;bsl_editor_history_next();auto& state=d.undo.back();d.redo.push_back({d.source,d.history_applied_order,state.step_order});d.history_applied_order=state.applied_order;d.source.swap(state.source);d.undo.pop_back();d.merge.clear();d.error.clear();return true;}
+bool Workspace::redo(Document& d){owns(d);if(d.redo.empty()||d.redo.back().coordinated)return false;bsl_editor_history_next();auto& state=d.redo.back();d.undo.push_back({d.source,d.history_applied_order,state.step_order});d.history_applied_order=state.applied_order;d.source.swap(state.source);d.redo.pop_back();d.merge.clear();d.error.clear();return true;}
+bool Workspace::edit_coordinated(Document& d,const std::string& expected,const std::string& source,uint64_t order){
+ owns(d);require(d.source==expected,"Document changed during coordinated edit");require(source.size()<=1024*1024,"Draft exceeds limit");require(order&&order==bsl_editor_history_current()&&order>d.history_applied_order,"Invalid coordinated history order");if(source==d.source)return false;
+ std::string next=source;d.undo.push_back({d.source,d.history_applied_order,order,true,0});if(d.undo.size()>128)d.undo.erase(d.undo.begin());d.history_applied_order=order;d.redo.clear();d.source.swap(next);d.merge.clear();d.error.clear();return true;
+}
+bool Workspace::undo_coordinated(Document& d,uint64_t order,const std::string& expected){
+ owns(d);if(d.source!=expected||d.undo.empty()||!d.undo.back().coordinated||d.undo.back().step_order!=order||d.history_applied_order!=order)return false;
+ auto& state=d.undo.back();d.redo.push_back({d.source,d.history_applied_order,order,true,state.applied_order});bsl_editor_history_next();d.history_applied_order=state.applied_order;d.source.swap(state.source);d.undo.pop_back();d.merge.clear();d.error.clear();return true;
+}
+bool Workspace::redo_coordinated(Document& d,uint64_t order,const std::string& expected){
+ owns(d);if(d.source!=expected||d.redo.empty()||!d.redo.back().coordinated||d.redo.back().step_order!=order||d.redo.back().applied_order!=order||d.history_applied_order!=d.redo.back().expected_parent)return false;
+ auto& state=d.redo.back();d.undo.push_back({d.source,d.history_applied_order,order,true,0});bsl_editor_history_next();d.history_applied_order=state.applied_order;d.source.swap(state.source);d.redo.pop_back();d.merge.clear();d.error.clear();return true;
+}
+bool Workspace::discard_coordinated_redo(Document& d,uint64_t order,const std::string& expected){
+ owns(d);if(d.source!=expected||d.redo.empty()||!d.redo.back().coordinated||d.redo.back().step_order!=order||d.redo.back().applied_order!=order||d.history_applied_order!=d.redo.back().expected_parent)return false;d.redo.pop_back();return true;
+}
+bool Workspace::can_discard_coordinated_branch(const Document& d,uint64_t order)const{
+ owns(d);if(!order||d.history_applied_order==order)return false;
+ return std::none_of(d.undo.begin(),d.undo.end(),[order](const Document::HistoryState& state){return state.coordinated&&state.step_order==order;});
+}
+bool Workspace::discard_coordinated_branch(Document& d,uint64_t order){
+ if(!can_discard_coordinated_branch(d,order))return false;
+ auto matches=[order](const Document::HistoryState& state){return state.coordinated&&state.step_order==order;};
+ auto found=std::find_if(d.redo.begin(),d.redo.end(),matches);
+ if(found==d.redo.end())return true; // An intervening document edit may already have pruned the branch.
+ d.redo.erase(d.redo.begin(),std::next(found));d.merge.clear();return true;
+}
+bool Workspace::can_clear_coordinated_history(const Document& d)const{owns(d);return true;}
+bool Workspace::clear_coordinated_history(Document& d){
+ owns(d);auto coordinated=[](const Document::HistoryState& state){return state.coordinated;};if(std::none_of(d.undo.begin(),d.undo.end(),coordinated)&&std::none_of(d.redo.begin(),d.redo.end(),coordinated))return false;d.undo.clear();d.redo.clear();d.history_applied_order=0;d.merge.clear();return true;
+}
 std::vector<Json> Workspace::candidate(const Document* replacement,std::map<std::string,std::string>* inputs)const{return read_records([&](const std::string& name){auto raw=read_file(name=="project.json"?root_/"database/project.json":source_path(name));if(name=="project.json")require(raw==project_baseline_,"Database index changed externally; reopen project before saving");if(inputs)(*inputs)[name]=raw;if(replacement&&name==replacement->file)return replacement->source;return raw;});}
 std::vector<Json> Workspace::background_preview_records()const{
  require(!creation_pending(),"Resolve interrupted creation before background preview");
@@ -127,14 +187,52 @@ std::vector<Json> Workspace::background_preview_records()const{
  return read_records([&](const std::string& name){if(name=="project.json"){auto raw=read_file(root_/"database/project.json");require(raw==project_baseline_,"Database index changed; reopen project before preview");return raw;}auto found=drafts.find(name);return found==drafts.end()?read_file(source_path(name)):found->second;});
 }
 void Workspace::verify_source(const Document& d)const{owns(d);require(read_file(source_path(d.file))==d.baseline&&!link(root_/"database/project.json")&&read_file(root_/"database/project.json")==project_baseline_,"Source/index changed externally; preview refused, draft preserved");}
+std::vector<std::string> Workspace::prefab_material_ids()const{
+ auto registry=compile_render(candidate(nullptr));std::set<std::string> ids;for(const auto& library:registry.libraries)for(const auto& material:library.second.materials)ids.insert(material.at("id").get<std::string>());return {ids.begin(),ids.end()};
+}
+std::vector<PrefabDependencyDiagnostic> Workspace::prefab_report(const Document& d,const Json* definition_override,std::map<std::string,std::pair<int,int>>* image_dimensions)const{
+ owns(d);auto definition=definition_override?*definition_override:parse(d.source);auto dependencies=validate_prefab(definition);
+ auto registry=compile_render(candidate(&d));std::set<std::string> materials;
+ for(const auto& library:registry.libraries)for(const auto& material:library.second.materials)materials.insert(material.at("id").get<std::string>());
+ std::map<std::string,std::pair<int,int>> dimensions;
+ auto image_status=[&](const std::string& path){
+  try{
+   auto at=root_;if(link(at))return std::string("unsafe link");for(const auto& part:fs::u8path(path)){at/=part;if(link(at))return std::string("unsafe link");}
+   std::error_code ec;bool found=fs::is_regular_file(at,ec);if(ec&&ec!=std::errc::no_such_file_or_directory)return std::string("not checked");if(!found)return std::string("missing in project");
+   auto size=fs::file_size(at);auto modified=fs::last_write_time(at);auto* previous=al_get_new_file_interface();al_set_standard_file_interface();auto* raw=al_fopen(at.u8string().c_str(),"rb");al_set_new_file_interface(previous);if(!raw)return std::string("unreadable PNG");
+   std::unique_ptr<ALLEGRO_FILE,decltype(&al_fclose)> file(raw,al_fclose);char error[512]{};std::unique_ptr<image_t,decltype(&image_destroy)> image(image_try_load_owned_png_file(raw,16*1024*1024,true,error,sizeof error),image_destroy);if(!image)return std::string("invalid PNG: ")+error;
+   auto verify=root_;for(const auto& part:fs::u8path(path)){verify/=part;if(link(verify))return std::string("unsafe link");}if(fs::file_size(at)!=size||fs::last_write_time(at)!=modified)return std::string("not checked: image changed");
+   dimensions.emplace(path,std::make_pair(image_width(image.get()),image_height(image.get())));return std::string("available");
+  }catch(const std::exception&){return std::string("not checked: image access failed");}
+ };
+ auto report=prefab_dependency_report(dependencies,materials,!registry.libraries.empty(),image_status);
+ try{for(const auto& member:prefab_prepare_decoration_members(definition,"dependency-check",PrefabMatrix{})){auto size=dimensions.find(member.source);if(size==dimensions.end())continue;try{prefab_decoration_quad(member,size->second.first,size->second.second);report.push_back({"decoration geometry",member.member_id,"available"});}catch(const std::exception& e){report.push_back({"decoration geometry",member.member_id,e.what()});}}}
+ catch(const std::exception& e){report.push_back({"decoration geometry","prefab",e.what()});}
+ if(image_dimensions)*image_dimensions=std::move(dimensions);return report;
+}
+void Workspace::preflight_prefab_placement(const Document& document,const Json& level,const Json& definition)const{
+ verify_source(document);require(text(level,"kind")=="level"&&text(level,"id")==document.id,"Placement belongs to a different level");auto reference=prefab_text(definition,"id");bool found=false;const auto& rows=level.at("properties").at("prefab_placements");require(rows.is_array(),"Invalid prefab placement list");for(const auto& item:rows)if(prefab_text(item,"prefab")==reference)found=true;require(found,"Prefab placement is no longer present");
+ require_prefab_vector_attachment(root_,level);auto registry=compile_render(candidate(&document));require_prefab_level_materials(root_,registry,level,definition);std::map<std::string,std::pair<int,int>> dimensions;for(const auto& dependency:prefab_report(document,&definition,&dimensions)){if(dependency.kind=="image")require(dependency.status=="available","Prefab image "+dependency.id+": "+dependency.status);else if(dependency.kind=="material")require(dependency.status!="missing","Prefab material "+dependency.id+" is not registered");}prefab_preflight_level_geometry(level,definition,&dimensions);
+}
+void Workspace::preflight_prefab_change(const Document& document,const Json& proposed)const{
+ owns(document);auto reference=prefab_text(proposed,"id");std::vector<Json> levels;auto references=[&](const Json& level){const auto& properties=level.at("properties");if(!properties.contains("prefab_placements"))return false;const auto& rows=properties.at("prefab_placements");require(rows.is_array(),"Invalid prefab placement list");for(const auto& item:rows)if(prefab_text(item,"prefab")==reference)return true;return false;};
+ auto records=candidate(nullptr);for(const auto& record:records)if(record.value("kind",std::string{})=="level"){if(references(record))levels.push_back(record);auto id=prefab_text(record,"id");auto found=documents_.find(id);if(found!=documents_.end()&&found->second->dirty()){verify_source(*found->second);auto draft=parse(found->second->source);if(draft!=record&&references(draft))levels.push_back(std::move(draft));}}
+ if(levels.empty())return;std::map<std::string,std::pair<int,int>> dimensions;auto dependencies=prefab_report(document,&proposed,&dimensions);for(const auto& dependency:dependencies){if(dependency.kind=="image")require(dependency.status=="available","Prefab image "+dependency.id+": "+dependency.status);else if(dependency.kind=="material")require(dependency.status!="missing","Prefab material "+dependency.id+" is not registered");}auto registry=compile_render(records);for(const auto& level:levels){require_prefab_vector_attachment(root_,level);require_prefab_level_materials(root_,registry,level,proposed);prefab_preflight_level_geometry(level,proposed,&dimensions);}
+}
 void Workspace::validate(Document& d)const{owns(d);
  auto j=parse(d.source),baseline=parse(d.baseline);require(text(j,"id")==d.id&&text(j,"kind")==text(baseline,"kind")&&integer(j,"version")==1,"Stable identity/kind/version cannot change in this surface");
  if(text(j,"kind")=="background_layer_template")require(j.at("source")==baseline.at("source")||background::authoring_source_path(j.at("source").get<std::string>()),"Changed background source must be below images/background");
  if(text(j,"kind")=="switch"||text(j,"kind")=="variable")scoped_edit(baseline,j);
  if(text(j,"kind")=="level")require(j.at("scene")==baseline.at("scene")&&j.at("properties").at("terrain")==baseline.at("properties").at("terrain"),"Scene/terrain changes require a coordinated level migration; draft preserved");
+ if(text(j,"kind")=="level"&&j.at("properties").contains("scene_hierarchy"))ps::editor::hierarchy_from_level(j);
  if(text(j,"kind")=="terrain_material_library"){require(j.value("palette",false)==baseline.value("palette",false),"Shared palette membership requires coordinated migration");require(j.at("legacy_path")==baseline.at("legacy_path"),"Changing a material-library attachment requires coordinated migration");auto a=baseline.at("materials"),b=j.at("materials");require(b.size()>=a.size(),"Material removal needs a reference migration");for(size_t i=0;i<a.size();++i)require(a[i].at("id")==b[i].at("id"),"Stable material identity/order cannot change in this surface");}
  if(text(j,"kind")=="sequence")require(j.at("file")==baseline.at("file"),"Sequence route changes require a coordinated migration; draft preserved");
  if(text(j,"kind")=="item")require(j.at("storage")==baseline.at("storage")&&j.at("slot")==baseline.at("slot"),"Structural storage/slot changes require a template migration; draft preserved");auto records=candidate(&d);compile(records);
+ auto changed_kind=text(j,"kind");bool linked_change=changed_kind=="prefab"&&j!=baseline;
+ if(changed_kind=="level")linked_change=j.at("properties").value("prefab_placements",Json::array())!=baseline.at("properties").value("prefab_placements",Json::array());
+ if(linked_change){auto world=compile_world(records);require_loadable_linked_prefabs(world,changed_kind,d.id);if(changed_kind=="prefab")preflight_prefab_change(d,j);else if(changed_kind=="level"){
+  auto registry=compile_render(records);auto placed=world.prefab_placements.find(d.id);std::set<std::string> checked;if(placed!=world.prefab_placements.end()&&!placed->second.empty())require_prefab_vector_attachment(root_,j);if(placed!=world.prefab_placements.end())for(const auto& item:placed->second)if(checked.insert(item.prefab).second){auto definition=world.prefab_definitions.find(item.prefab);require(definition!=world.prefab_definitions.end(),"Linked prefab definition missing");std::map<std::string,std::pair<int,int>> dimensions;auto dependencies=prefab_report(d,&definition->second,&dimensions);for(const auto& dependency:dependencies){if(dependency.kind=="image")require(dependency.status=="available","Prefab image "+dependency.id+": "+dependency.status);else if(dependency.kind=="material")require(dependency.status!="missing","Prefab material "+dependency.id+" is not registered");}require_prefab_level_materials(root_,registry,j,definition->second);prefab_preflight_level_geometry(j,definition->second,&dimensions);}
+ }}
  if(render_kind(text(j,"kind"))){auto registry=compile_render(records);std::set<std::string> assets;for(auto& entry:registry.libraries)for(auto& m:entry.second.materials){assets.insert(m["texture"].get<std::string>());if(m.contains("maps"))for(auto& map:m["maps"])if(map.is_string())assets.insert(map.get<std::string>());}for(auto& layer:registry.background_templates)assets.insert(layer.second.source);for(auto& shader:registry.shaders)if(!shader.second.source.empty())assets.insert(shader.second.source);
   for(auto& asset:assets){auto at=root_;for(auto& part:fs::u8path(asset)){at/=part;require(!link(at),"Linked rendering asset refused");}require(fs::is_regular_file(at),"Missing rendering asset: "+asset);}
   background::validate_sources(root_,registry.background_templates,registry.backgrounds);
@@ -149,20 +247,102 @@ void Workspace::validate(Document& d)const{owns(d);
 }
 void Workspace::save(Document& d){
  try{owns(d);source_path(d.file);Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted level creation before saving records");require(read_file(source_path(d.file))==d.baseline,"External file conflict; save refused, draft preserved");validate(d);if(!d.dirty())return;std::map<std::string,std::string> inputs;compile(candidate(&d,&inputs));
-  auto recovery=draft_path(d.id);if(fs::exists(recovery)){auto v=parse(read_file(recovery));require(v.value("format",0)==1&&v.value("root","")==root_.u8string()&&v.value("id","")==d.id,"Unknown recovery data preserved; save refused");}
+  auto recovery=draft_path(d.id);std::string owned_recovery;if(fs::exists(recovery)){require(!d.checkpoint.empty(),"Unowned recovery exists; recover or explicitly discard it before saving");owned_recovery=read_file(recovery);auto v=parse(owned_recovery);require(v.value("format",0)==1&&v.value("root","")==root_.u8string()&&v.value("id","")==d.id&&v.value("baseline","")==d.baseline&&v.value("source","")==d.checkpoint,"Recovery changed externally; save refused and recovery preserved");}else require(d.checkpoint.empty(),"Recovery disappeared; save refused and draft preserved");
   auto previous=cache_/(key(d.id)+".previous.json");atomic_file(previous,d.baseline);require(read_file(previous)==d.baseline,"Previous-good backup verification failed");
   for(auto& input:inputs)require(read_file(input.first=="project.json"?root_/"database/project.json":source_path(input.first))==input.second,"Validation input changed during save; draft preserved: "+input.first);require(read_file(source_path(d.file))==d.baseline,"File changed during validation; draft preserved");atomic_file(source_path(d.file),d.source);d.baseline=d.source;d.external=false;d.checkpoint.clear();
   for(auto& e:entries_)if(e.id==d.id)e.name=text(parse(d.source),"name");
-  std::error_code cleanup;if(fs::exists(recovery))fs::remove(recovery,cleanup);d.recovery=bool(cleanup);d.error=cleanup?"Saved; old draft recovery could not be removed":"";
+  std::error_code cleanup;bool recovery_preserved=false;if(!owned_recovery.empty()&&fs::exists(recovery)){try{if(read_file(recovery)==owned_recovery)fs::remove(recovery,cleanup);else recovery_preserved=true;}catch(const std::exception&){recovery_preserved=true;}}d.recovery=bool(cleanup)||recovery_preserved;d.error=d.recovery?"Saved; recovery changed or could not be removed and was preserved":"";
  }catch(const std::exception& e){d.error=e.what();throw;}
 }
 #include "level_creation.inc"
 #include "background_creation.inc"
+#include "prefab_creation.inc"
 void Workspace::save_all(){unsigned saved=0;for(auto& p:documents_)if(p.second->dirty()){try{save(*p.second);saved++;}catch(const std::exception& e){throw std::runtime_error("Saved "+std::to_string(saved)+" documents; "+p.first+": "+e.what());}}}
 void Workspace::poll(){bool index_changed=read_file(root_/"database/project.json")!=project_baseline_;for(auto& p:documents_)p.second->external=index_changed||read_file(source_path(p.second->file))!=p.second->baseline;}
-void Workspace::reload(Document& d,bool discard){owns(d);require(discard||!d.dirty(),"Reload would discard edits; choose Discard explicitly");auto bytes=read_file(source_path(d.file));require(text(parse(bytes),"id")==d.id,"Reloaded identity changed; existing draft preserved");d.baseline=d.source=bytes;d.external=false;d.error.clear();d.undo.clear();d.redo.clear();d.merge.clear();d.checkpoint.clear();if(discard){auto file=draft_path(d.id);if(fs::exists(file)){auto j=parse(read_file(file));if(j.value("format",0)==1&&j.value("root","")==root_.u8string()&&j.value("id","")==d.id)fs::remove(file);}d.recovery=fs::exists(file);}}
-void Workspace::checkpoint(){for(auto& p:documents_){auto& d=*p.second;if(!d.dirty()||d.source==d.checkpoint)continue;auto file=draft_path(d.id);if(fs::exists(file)){auto old=parse(read_file(file));require(old.value("format",0)==1&&old.value("root","")==root_.u8string()&&old.value("id","")==d.id,"Unknown recovery data preserved; checkpoint refused");}Json saved={{"format",1},{"root",root_.u8string()},{"id",d.id},{"baseline",d.baseline},{"source",d.source}};atomic_file(file,saved.dump());d.checkpoint=d.source;d.recovery=true;}}
-void Workspace::recover(Document& d){owns(d);auto j=parse(read_file(draft_path(d.id)));require(integer(j,"format")==1&&text(j,"root")==root_.u8string()&&text(j,"id")==d.id,"Recovery identity/version mismatch");require(j.contains("source")&&j["source"].is_string()&&j.contains("baseline")&&j["baseline"].is_string(),"Invalid recovery payload");auto source=j["source"].get<std::string>(),baseline=j["baseline"].get<std::string>();require(source.size()<=1024*1024&&baseline.size()<=1024*1024,"Recovery record exceeds limit");require(text(parse(baseline),"id")==d.id,"Invalid recovery baseline");edit(d,source);d.external=read_file(source_path(d.file))!=baseline;d.baseline=baseline;d.error=d.external?"Recovered draft conflicts with disk; source was not overwritten":"";}
+void Workspace::reload(Document& d,bool discard){owns(d);require(discard||!d.dirty(),"Reload would discard edits; choose Discard explicitly");auto bytes=read_file(source_path(d.file));require(text(parse(bytes),"id")==d.id,"Reloaded identity changed; existing draft preserved");d.baseline=d.source=bytes;d.external=false;d.error.clear();d.undo.clear();d.redo.clear();d.history_applied_order=0;d.merge.clear();d.checkpoint.clear();if(discard){auto file=draft_path(d.id);if(fs::exists(file)){auto j=parse(read_file(file));if(j.value("format",0)==1&&j.value("root","")==root_.u8string()&&j.value("id","")==d.id)fs::remove(file);}d.recovery=fs::exists(file);}}
+void Workspace::checkpoint(){for(auto& p:documents_){auto& d=*p.second;if(!d.dirty()){
+ if(!d.checkpoint.empty()){auto file=draft_path(d.id);if(fs::exists(file)){auto old=parse(read_file(file));require(old.value("format",0)==1&&old.value("root","")==root_.u8string()&&old.value("id","")==d.id&&old.value("baseline","")==d.baseline&&old.value("source","")==d.checkpoint,"Recovery changed externally; preserved");std::error_code error;fs::remove(file,error);require(!error,"Could not remove obsolete recovery checkpoint");}d.recovery=false;d.checkpoint.clear();}continue;
+ }auto file=draft_path(d.id);if(fs::exists(file)){require(!d.checkpoint.empty(),"Unowned recovery exists; recover or explicitly discard it before checkpointing");auto old=parse(read_file(file));require(old.value("format",0)==1&&old.value("root","")==root_.u8string()&&old.value("id","")==d.id&&old.value("baseline","")==d.baseline&&old.value("source","")==d.checkpoint,"Recovery changed externally; checkpoint refused and recovery preserved");}else require(d.checkpoint.empty(),"Recovery disappeared; checkpoint refused and draft preserved");if(d.source==d.checkpoint)continue;Json saved={{"format",1},{"root",root_.u8string()},{"id",d.id},{"baseline",d.baseline},{"source",d.source}};atomic_file(file,saved.dump());d.checkpoint=d.source;d.recovery=true;}}
+void Workspace::recover(Document& d){owns(d);auto j=parse(read_file(draft_path(d.id)));require(integer(j,"format")==1&&text(j,"root")==root_.u8string()&&text(j,"id")==d.id,"Recovery identity/version mismatch");require(j.contains("source")&&j["source"].is_string()&&j.contains("baseline")&&j["baseline"].is_string(),"Invalid recovery payload");auto source=j["source"].get<std::string>(),baseline=j["baseline"].get<std::string>();require(source.size()<=1024*1024&&baseline.size()<=1024*1024,"Recovery record exceeds limit");require(text(parse(baseline),"id")==d.id,"Invalid recovery baseline");edit(d,source);d.external=read_file(source_path(d.file))!=baseline;d.baseline=baseline;d.checkpoint=source;d.recovery=true;d.error=d.external?"Recovered draft conflicts with disk; source was not overwritten":"";}
+namespace {
+fs::path prefab_edit_recovery_path(const fs::path& cache,const std::string& level,const std::string& placement){
+ prefab_text(Json{{"id",level}},"id");prefab_text(Json{{"id",placement}},"id");return cache/("prefab-instance-"+key(Json::array({level,placement}).dump())+".draft.json");
+}
+void prefab_edit_recovery_owner(const fs::path& cache,const fs::path& root){require(!link(cache)&&fs::is_directory(cache),"Prefab recovery folder unavailable");auto owner=parse(read_file(cache/"owner.json"));require(owner==Json({{"format",1},{"root",root.u8string()}}),"Prefab recovery folder belongs to another project");}
+PrefabInstanceEdit prefab_edit_recovery_decode(const Json& value,const fs::path& root,const std::string& level,const std::string& placement){
+ require(value.is_object()&&integer(value,"format")==1&&text(value,"root")==root.u8string()&&text(value,"level")==level&&text(value,"placement_id")==placement,"Prefab recovery identity/version mismatch");require(value.contains("placement")&&value.contains("base")&&value.contains("draft"),"Prefab recovery content missing");Json fake={{"id",level},{"properties",{{"prefab_placements",Json::array({value.at("placement")})}}}};auto session=prefab_instance_edit_begin(fake,placement,value.at("base"));session.draft=value.at("draft");require(session.draft.dump().size()<=1024*1024,"Prefab recovery draft exceeds limit");for(auto field:{"undo","redo"})if(value.contains(field)){require(value.at(field).is_array(),"Invalid prefab recovery history");auto& history=std::string(field)=="undo"?session.undo:session.redo;for(const auto& item:value.at(field)){require(item.dump().size()<=1024*1024,"Prefab recovery history entry exceeds limit");history.push_back(item);}}return session;
+}
+}
+std::vector<PrefabRecoveryInfo> Workspace::list_prefab_edits()const{
+ prefab_edit_recovery_owner(cache_,root_);std::vector<PrefabRecoveryInfo> result;for(const auto& item:fs::directory_iterator(cache_)){auto filename=item.path().filename().u8string();const std::string prefix="prefab-instance-",suffix=".draft.json";if(filename.rfind(prefix,0)!=0||filename.size()<=prefix.size()+suffix.size()||filename.compare(filename.size()-suffix.size(),suffix.size(),suffix)!=0)continue;PrefabRecoveryInfo row;row.file=filename;
+  try{require(!link(item.path())&&item.is_regular_file(),"Recovery file is not a regular file");auto value=parse(read_file(item.path()));row.level=text(value,"level");row.placement=text(value,"placement_id");require(prefab_edit_recovery_path(cache_,row.level,row.placement).filename()==item.path().filename(),"Recovery filename does not match its identity");prefab_edit_recovery_decode(value,root_,row.level,row.placement);}catch(const std::exception& e){row.level.clear();row.placement.clear();row.error=e.what();}result.push_back(std::move(row));
+ }std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.file<b.file;});return result;
+}
+bool Workspace::has_prefab_edit(const std::string& level,const std::string& placement)const{prefab_edit_recovery_owner(cache_,root_);auto path=prefab_edit_recovery_path(cache_,level,placement);return link(path)||fs::exists(path);}
+void Workspace::checkpoint_prefab_edit(const PrefabInstanceEdit& session,std::string& revision){
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory was replaced");Lock lock(root_/"database");prefab_edit_recovery_owner(cache_,root_);auto path=prefab_edit_recovery_path(cache_,session.level_id,session.placement_id);require(!link(path),"Linked prefab recovery file refused");Json value={{"format",1},{"root",root_.u8string()},{"level",session.level_id},{"placement_id",session.placement_id},{"placement",session.placement},{"base",session.base},{"draft",session.draft},{"undo",session.undo},{"redo",session.redo}};prefab_edit_recovery_decode(value,root_,session.level_id,session.placement_id);auto bytes=value.dump();require(bytes.size()<=8*1024*1024,"Prefab recovery exceeds limit");if(revision.empty())require(!fs::exists(path),"A prefab edit recovery already exists; recover or resolve it first");else require(fs::exists(path)&&read_file(path)==revision,"Prefab edit recovery changed externally; preserved");atomic_file(path,bytes);require(read_file(path)==bytes,"Prefab recovery verification failed");revision=std::move(bytes);
+}
+PrefabInstanceEdit Workspace::recover_prefab_edit(const std::string& level,const std::string& placement,std::string& revision)const{
+ prefab_edit_recovery_owner(cache_,root_);auto raw=read_file(prefab_edit_recovery_path(cache_,level,placement));auto session=prefab_edit_recovery_decode(parse(raw),root_,level,placement);revision=std::move(raw);return session;
+}
+void Workspace::discard_prefab_edit(const std::string& level,const std::string& placement,const std::string& revision){
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory was replaced");Lock lock(root_/"database");prefab_edit_recovery_owner(cache_,root_);auto path=prefab_edit_recovery_path(cache_,level,placement);require(!revision.empty()&&fs::exists(path)&&read_file(path)==revision,"Prefab edit recovery changed or is missing; preserved");prefab_edit_recovery_decode(parse(revision),root_,level,placement);std::error_code error;fs::remove(path,error);require(!error,"Could not remove prefab edit recovery");
+}
+void Workspace::stage_prefab_instance_update(const std::string& level,const std::string& placement,const std::string& revision){
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory was replaced");Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted creation before staging prefab edits");std::string current_revision;auto session=recover_prefab_edit(level,placement,current_revision);require(!revision.empty()&&current_revision==revision,"Prefab edit recovery changed; working copy preserved");
+ auto level_doc=open(level);auto base_doc=open(prefab_text(session.base,"id"));verify_source(*level_doc);verify_source(*base_doc);require(!(level_doc->recovery&&!level_doc->dirty())&&!(base_doc->recovery&&!base_doc->dirty()),"Resolve existing document recovery before staging prefab edits");auto proposed=prefab_instance_edit_prepare(session,parse(level_doc->source),parse(base_doc->baseline));auto current=parse(base_doc->source);require(current==session.base||current==proposed,"Shared prefab draft changed during member edit; both drafts preserved");preflight_prefab_change(*base_doc,proposed);
+ for(const auto& item:documents_){const auto& d=*item.second;if(!d.dirty())continue;auto path=draft_path(d.id);if(fs::exists(path)){require(!d.checkpoint.empty(),"An unowned document recovery exists; preserve or resolve it before staging");auto previous=parse(read_file(path));require(previous.value("format",0)==1&&previous.value("root",std::string{})==root_.u8string()&&previous.value("id",std::string{})==d.id&&previous.value("baseline",std::string{})==d.baseline&&previous.value("source",std::string{})==d.checkpoint,"Document recovery changed externally; preserved");}else require(d.checkpoint.empty(),"Document recovery disappeared; staging refused");}
+ if(current!=proposed){finish_edits();edit(*base_doc,proposed.dump(2)+'\n');finish_edits();}checkpoint();
+ // The instance checkpoint is intentionally retained until the caller explicitly discards it.
+}
+void Workspace::stage_prefab_instance_copy(const std::string& level,const std::string& placement,const std::string& revision,const std::string& target){
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory was replaced");Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted creation before relinking prefab edits");std::string stored;auto session=recover_prefab_edit(level,placement,stored);require(!revision.empty()&&stored==revision,"Prefab instance recovery changed; working copy preserved");auto level_doc=open(level),base_doc=open(prefab_text(session.base,"id")),target_doc=open(target);verify_source(*level_doc);verify_source(*base_doc);verify_source(*target_doc);require(!(level_doc->recovery&&!level_doc->dirty())&&!(base_doc->recovery&&!base_doc->dirty())&&!target_doc->recovery&&!target_doc->dirty(),"Resolve document recovery and save the target prefab before relinking");require(parse(base_doc->source)==session.base,"Shared prefab draft changed; instance recovery preserved");
+ auto saved=parse(target_doc->baseline);prefab_validate_visual_scene(saved);require(prefab_text(saved,"id")!=prefab_text(session.base,"id"),"Choose a separate prefab definition");auto expected_definition=session.draft;expected_definition["id"]=prefab_text(saved,"id");expected_definition["name"]=prefab_text(saved,"name");require(saved==expected_definition,"Copied prefab differs from the instance working copy; recovery preserved");auto next=parse(level_doc->source);auto current=prefab_instance_edit_placement(next,placement);auto expected_placement=session.placement;expected_placement["prefab"]=target;bool already=current==expected_placement;
+ if(already){auto shadow=next;for(auto& row:shadow["properties"]["prefab_placements"])if(prefab_text(row,"id")==placement){row=session.placement;break;}prefab_instance_edit_prepare(session,shadow,parse(base_doc->baseline));}else prefab_instance_edit_prepare(session,next,parse(base_doc->baseline));
+ auto shapes=prefab_prepare_world_shapes(saved,placement,prefab_local_matrix(current),.25);bool has_decoration=false;for(const auto& node:saved.at("nodes"))has_decoration|=prefab_text(node,"kind")=="decoration";require(!shapes.empty()||has_decoration,"Copied prefab has no terrain or decoration to place");
+ if(!already)level_relink_prefab(next,placement,saved);require_prefab_vector_attachment(root_,next);auto registry=compile_render(candidate(nullptr));require_prefab_level_materials(root_,registry,next,saved);std::map<std::string,std::pair<int,int>> dimensions;auto dependencies=prefab_report(*level_doc,&saved,&dimensions);for(const auto& dependency:dependencies){if(dependency.kind=="image")require(dependency.status=="available","Prefab image "+dependency.id+": "+dependency.status);else if(dependency.kind=="material")require(dependency.status!="missing","Prefab material "+dependency.id+" is not registered");}prefab_preflight_level_geometry(next,saved,&dimensions);
+ for(const auto& item:documents_){const auto& d=*item.second;if(!d.dirty())continue;auto path=draft_path(d.id);if(fs::exists(path)){require(!d.checkpoint.empty(),"An unowned document recovery exists; preserve or resolve it before staging");auto previous=parse(read_file(path));require(previous.value("format",0)==1&&previous.value("root",std::string{})==root_.u8string()&&previous.value("id",std::string{})==d.id&&previous.value("baseline",std::string{})==d.baseline&&previous.value("source",std::string{})==d.checkpoint,"Document recovery changed externally; preserved");}else require(d.checkpoint.empty(),"Document recovery disappeared; staging refused");}
+ if(!already){finish_edits();edit(*level_doc,next.dump(2)+'\n');finish_edits();}checkpoint();
+ // The instance checkpoint remains until explicitly discarded by its owner.
+}
+std::vector<RetainedPrefab> Workspace::retained_prefabs()const{
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory changed");
+ require(read_file(root_/"database/project.json")==project_baseline_,"Project index changed; reopen before listing retained prefabs");
+ auto directory=root_/"database/records";require(!link(directory)&&fs::is_directory(directory),"Record directory is unavailable");
+ std::set<std::string> registered;for(const auto& entry:entries_)registered.insert(render_fold(entry.file));std::vector<RetainedPrefab> result;
+ for(fs::recursive_directory_iterator it(directory),end;it!=end;++it){const auto path=it->path();if(link(path)){if(it->is_directory())it.disable_recursion_pending();continue;}if(!it->is_regular_file()||path.extension()!=".json")continue;
+  auto file=path.lexically_relative(root_/"database").generic_u8string();if(registered.count(render_fold(file)))continue;
+  try{auto source=read_file(source_path(file));auto value=parse(source);if(value.value("kind",std::string{})!="prefab")continue;validate_prefab(value);result.push_back({text(value,"id"),file,text(value,"name"),std::move(source)});}catch(const std::exception&){/* Other and malformed unregistered files are left untouched. */}
+ }
+ std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.file<b.file;});return result;
+}
+void Workspace::restore_prefab_to_library(const RetainedPrefab& retained){
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory changed");Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted creation before restoring a prefab");require(!pending(),"Save or resolve open document drafts before restoring a prefab");
+ for(const auto& entry:entries_)require(!fs::exists(draft_path(entry.id))&&!link(draft_path(entry.id)),"Resolve document recoveries before restoring a prefab");require(list_prefab_edits().empty(),"Resolve prefab instance recoveries before restoring a prefab");
+ auto value=parse(retained.source);validate_prefab(value);require(text(value,"id")==retained.id&&text(value,"name")==retained.name,"Retained prefab identity changed");require(!fs::exists(draft_path(retained.id))&&!link(draft_path(retained.id)),"Resolve this prefab's recovery before restoring it");auto path=source_path(retained.file);require(read_file(path)==retained.source,"Retained prefab changed; refresh the list");
+ for(const auto& entry:entries_)require(render_fold(entry.id)!=render_fold(retained.id)&&render_fold(entry.file)!=render_fold(retained.file),"Prefab identity or path is already registered");
+ std::map<std::string,std::string> inputs;auto records=candidate(nullptr,&inputs);records.push_back(value);compile(records);auto index=parse(project_baseline_);require(index.at("records").is_array()&&index.at("records").size()<4096,"Project index is full or invalid");index["records"].push_back({{"id",retained.id},{"file",retained.file}});
+ for(const auto& input:inputs)require(read_file(input.first=="project.json"?root_/"database/project.json":source_path(input.first))==input.second,"Project changed during restoration; no index was written");require(read_file(path)==retained.source&&read_file(root_/"database/project.json")==project_baseline_,"Prefab or index changed during restoration");atomic_file(root_/"database/project.json",index.dump(2)+'\n');
+ try{refresh_index();}catch(const std::exception& e){throw std::runtime_error(std::string("Prefab restored to index; reopen project to refresh. ")+e.what());}
+}
+void Workspace::remove_prefab_from_library(const std::string& id,const std::string& expected_source){
+ require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory changed");
+ auto target=open(id);require(text(parse(target->source),"kind")=="prefab","Only prefab definitions can be removed here");
+ Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted creation before removing a prefab");
+ require(!pending(),"Save or resolve open document drafts before removing a prefab");
+ for(const auto& entry:entries_)require(!fs::exists(draft_path(entry.id))&&!link(draft_path(entry.id)),"Resolve document recoveries before removing a prefab");
+ require(list_prefab_edits().empty(),"Resolve prefab instance recoveries before removing a prefab");
+ require(target->source==expected_source&&target->baseline==expected_source,"Prefab definition changed; reopen removal confirmation");verify_source(*target);
+ auto references=usages(id);require(references.empty(),references.empty()?"":("Prefab is referenced by "+references.front()+"; remove references first"));
+ std::map<std::string,std::string> inputs;auto records=candidate(nullptr,&inputs);auto index=parse(project_baseline_);auto& entries=index.at("records");require(entries.is_array(),"Invalid project record index");size_t before=entries.size();
+ entries.erase(std::remove_if(entries.begin(),entries.end(),[&](const Json& item){return text(item,"id")==id;}),entries.end());require(entries.size()+1==before,"Prefab index entry changed");
+ records.erase(std::remove_if(records.begin(),records.end(),[&](const Json& item){return text(item,"id")==id;}),records.end());compile(records);
+ for(const auto& input:inputs)require(read_file(input.first=="project.json"?root_/"database/project.json":source_path(input.first))==input.second,"Project changed during removal; no index was written");
+ require(read_file(root_/"database/project.json")==project_baseline_,"Project index changed during removal");
+ atomic_file(root_/"database/project.json",index.dump(2)+'\n');
+ try{refresh_index();documents_.erase(id);}catch(const std::exception& e){throw std::runtime_error(std::string("Prefab removed from index; reopen project to refresh. The source file remains. ")+e.what());}
+}
 bool Workspace::dirty()const{for(auto& p:documents_)if(p.second->dirty())return true;return false;}
+bool Workspace::pending()const{for(const auto& p:documents_)if(p.second->dirty()||p.second->recovery)return true;return false;}
 std::vector<std::string> Workspace::usages(const std::string& id)const{std::vector<std::string> result;auto records=candidate(nullptr);std::string attachment;for(auto& j:records)if(j.value("id","")==id&&j.value("kind","")=="terrain_material_library")attachment=j["legacy_path"].get<std::string>();for(auto& j:records){bool found=false;std::function<void(const Json&)> visit=[&](const Json& v){if(v.is_string())found|=v.get<std::string>()==id||(!attachment.empty()&&render_fold(v.get<std::string>())==render_fold(attachment));else if(v.is_array()||v.is_object())for(auto& x:v)visit(x);};for(auto it=j.begin();it!=j.end();++it)if(it.key()!="id")visit(it.value());if(found)result.push_back(text(j,"id"));}return result;}
 }

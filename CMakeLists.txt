@@ -41,7 +41,7 @@ endif()
 
 set(CMAKE_C_STANDARD 99)
 set(GAME_UNIXNAME "opensurge")
-set(GAME_NAME "Open Surge Engine")
+set(GAME_NAME "PowerSurge")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src/misc/cmake")
 set(HELP "Tweak the options or get help at opensurge2d.org")
@@ -54,9 +54,11 @@ endif()
 
 include(utils)
 read_game_version(GAME_VERSION_STRING GAME_VERSION_MAJOR GAME_VERSION_MINOR GAME_VERSION_PATCH GAME_VERSION_BUILD)
+read_powersurge_version("${CMAKE_CURRENT_SOURCE_DIR}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/powersurge_version.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/misc/powersurge.ico")
 read_game_years(GAME_YEARS)
 
-message("${GAME_NAME} version ${GAME_VERSION_STRING}")
+message("${GAME_NAME} version ${POWERSURGE_VERSION_STRING} (engine compatibility ${GAME_VERSION_STRING})")
 
 
 
@@ -169,7 +171,7 @@ generate_from_template("credits.c")
 if(DEFINED DESKTOP_ENTRY_PATH)
 
   # Find absolute paths
-  cmake_path(APPEND DESKTOP_ICON_FULLPATH "${DESKTOP_ICON_PATH}" "opensurge.png")
+  cmake_path(APPEND DESKTOP_ICON_FULLPATH "${DESKTOP_ICON_PATH}" "powersurge.png")
   if(IS_ABSOLUTE "${GAME_BINDIR}")
     cmake_path(APPEND DESKTOP_EXEC_FULLPATH "${GAME_BINDIR}" "${GAME_UNIXNAME}")
   else()
@@ -277,7 +279,10 @@ if(WIN32)
       if(NOT CMAKE_RC_COMPILER)
         set(CMAKE_RC_COMPILER windres)
       endif()
-      execute_process(COMMAND ${CMAKE_RC_COMPILER} -O coff -o "${CMAKE_CURRENT_BINARY_DIR}/opensurge.res" -i "${CMAKE_CURRENT_BINARY_DIR}/src/misc/opensurge.rc" -I "${CMAKE_CURRENT_SOURCE_DIR}/src/misc")
+      execute_process(COMMAND ${CMAKE_RC_COMPILER} -O coff -o "${CMAKE_CURRENT_BINARY_DIR}/opensurge.res" -i "${CMAKE_CURRENT_BINARY_DIR}/src/misc/opensurge.rc" -I "${CMAKE_CURRENT_SOURCE_DIR}/src/misc" RESULT_VARIABLE PS_RESOURCE_RESULT)
+      if(NOT PS_RESOURCE_RESULT STREQUAL "0")
+        message(FATAL_ERROR "PowerSurge Windows resource compilation failed: ${PS_RESOURCE_RESULT}")
+      endif()
       set_target_properties(${GAME_UNIXNAME} PROPERTIES LINK_FLAGS "-static-libgcc -static-libstdc++ \"${CMAKE_CURRENT_BINARY_DIR}/opensurge.res\"")
     endif()
 
@@ -360,6 +365,11 @@ else()
  install(TARGETS "${GAME_UNIXNAME}" RUNTIME DESTINATION "${GAME_BINDIR}")
  install(FILES LICENSE README.md CHANGELOG.md CONTRIBUTING.md DESTINATION "${GAME_DATADIR}")
  ps_install_content("${GAME_DATADIR}")
+ if(UNIX AND NOT ANDROID AND DEFINED DESKTOP_ENTRY_PATH)
+  install(FILES "${CMAKE_BINARY_DIR}/src/misc/opensurge.desktop" DESTINATION "${DESKTOP_ENTRY_PATH}" RENAME "powersurge.desktop")
+  install(FILES "${CMAKE_BINARY_DIR}/src/misc/opensurge.appdata.xml" DESTINATION "${DESKTOP_METAINFO_PATH}" RENAME "io.github.Kaizersensei.PowerSurge.metainfo.xml")
+  install(FILES "${CMAKE_SOURCE_DIR}/src/misc/powersurge-icon.png" DESTINATION "${DESKTOP_ICON_PATH}" RENAME "powersurge.png")
+ endif()
 endif()
 
 include(bsl/foundation/audio/surge.cmake)
@@ -387,7 +397,7 @@ target_sources(${GAME_UNIXNAME} PRIVATE src/physics_lab/world.cpp src/physics_la
 
 # Native laboratories; ordinary source ownership, no staging scripts. Signed: President.
 target_include_directories(${GAME_UNIXNAME} PRIVATE bsl/third_party/json/include)
-target_sources(${GAME_UNIXNAME} PRIVATE src/walls/patch_presets.cpp src/authoring/documents.cpp src/authoring/hub.cpp src/authoring/document_check.cpp src/authoring/project_ui.cpp src/authoring/render_check.cpp)
+target_sources(${GAME_UNIXNAME} PRIVATE src/walls/patch_presets.cpp src/authoring/documents.cpp src/authoring/hub.cpp src/authoring/document_check.cpp src/authoring/project_ui.cpp src/authoring/render_check.cpp src/authoring/prefab_decoration_visuals.cpp)
 
 target_sources(${GAME_UNIXNAME} PRIVATE src/environment/projection.cpp src/environment/check.cpp src/environment/sky_frame.cpp src/environment/sky.cpp src/environment/sky_check.cpp src/environment/background_runtime.cpp src/environment/background_check.cpp src/environment/background_preflight.cpp)
 

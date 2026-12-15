@@ -31,6 +31,8 @@ static bool bsl_terrain_test_poll(void){
   brick_t* a=bsl_brick_by_uid(collider_uid);brick_t* b=bsl_brick_by_uid(decor_uid);
   TERRAIN_CHECK(a&&b&&collider_uid!=decor_uid&&terrain_test_alive()==initial+2,"collider and decoration coexist at identical coordinates with distinct placement IDs");
   TERRAIN_CHECK(a&&b&&brick_obstacle(a)&&!brick_obstacle(b),"decoration creates no physical obstacle");
+  if(b){editor_action_t move={0};move.type=EDA_MOVEDECORATION;move.obj_type=EDT_BRICK;move.brick_uid=decor_uid;move.obj_old_position=brick_spawnpoint(b);move.obj_position=v2d_add(move.obj_old_position,v2d_new(768,0));move=editor_action_commit(move);editor_action_register(move);TERRAIN_CHECK(!move.rejected&&bsl_brick_by_uid(decor_uid)==b&&brick_spawnpoint(b).x==site.x+768,"decoration move retains identity across spatial buckets");editor_action_undo();TERRAIN_CHECK(bsl_brick_by_uid(decor_uid)==b&&brick_spawnpoint(b).x==site.x,"decoration movement undo restores position");editor_action_redo();TERRAIN_CHECK(bsl_brick_by_uid(decor_uid)==b&&brick_spawnpoint(b).x==site.x+768,"decoration movement redo restores position");editor_action_undo();}
+
   brick_set_role_visible(BRR_COLLISION,false,false);brick_set_role_visible(BRR_DECORATION,false,false);
   struct terrain_acoustic_probe probe={brick_obstacle(a),0};bsl_level_acoustic_visit(terrain_acoustic_find,&probe);
   TERRAIN_CHECK(!brick_role_visible(BRR_COLLISION,false)&&brick_obstacle(a)&&probe.found==1,"hidden off-screen collider stays physically and acoustically active");

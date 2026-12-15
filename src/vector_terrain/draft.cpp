@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 namespace ps::vector_terrain {
 namespace {
@@ -17,9 +18,23 @@ std::vector<Contour> contours_from(const Region& result,const Transform& transfo
 Draft::Draft(Document initial,double tolerance):current_(std::move(initial)),tolerance_(tolerance){require(std::isfinite(tolerance_)&&tolerance_>0,"Invalid geometry tolerance");issues_=inspect(current_);require(issues_.empty(),"Initial terrain must have valid contours");published_=current_;}
 std::vector<DraftIssue> Draft::inspect(const Document& d)const{validate(d);std::vector<DraftIssue> result;for(const auto& shape:d.shapes)for(const auto& issue:inspect_topology(shape,tolerance_))result.push_back({shape.id,issue.contour,issue.other,issue.code});return result;}
 void Draft::apply(Document next,std::vector<DraftIssue> issues){if(issues.empty()){Document valid=next;published_=std::move(valid);}current_=std::move(next);issues_=std::move(issues);}
-bool Draft::edit(Document next){auto diagnostics=inspect(next);if(encode(current_)==encode(next))return false;Document previous=current_;undo_.push_back(std::move(previous));try{apply(std::move(next),std::move(diagnostics));}catch(...){undo_.pop_back();throw;}redo_.clear();return true;}
-bool Draft::undo(){if(undo_.empty())return false;Document next=undo_.back();auto diagnostics=inspect(next);Document previous=current_;redo_.push_back(std::move(previous));try{apply(std::move(next),std::move(diagnostics));}catch(...){redo_.pop_back();throw;}undo_.pop_back();return true;}
-bool Draft::redo(){if(redo_.empty())return false;Document next=redo_.back();auto diagnostics=inspect(next);Document previous=current_;undo_.push_back(std::move(previous));try{apply(std::move(next),std::move(diagnostics));}catch(...){undo_.pop_back();throw;}redo_.pop_back();return true;}
+bool Draft::edit(Document next,bool coordinated){auto diagnostics=inspect(next);if(encode(current_)==encode(next))return false;require(next_history_id_!=std::numeric_limits<uint64_t>::max(),"Terrain history identity exhausted");HistoryState previous{current_,history_id_,coordinated};undo_.push_back(std::move(previous));try{apply(std::move(next),std::move(diagnostics));}catch(...){undo_.pop_back();throw;}history_id_=next_history_id_++;redo_.clear();return true;}
+bool Draft::undo(bool coordinated){if(undo_.empty()||undo_.back().coordinated!=coordinated)return false;Document next=undo_.back().document;uint64_t next_id=undo_.back().id;auto diagnostics=inspect(next);HistoryState previous{current_,history_id_,coordinated};redo_.push_back(std::move(previous));try{apply(std::move(next),std::move(diagnostics));}catch(...){redo_.pop_back();throw;}history_id_=next_id;undo_.pop_back();return true;}
+bool Draft::redo(bool coordinated){if(redo_.empty()||redo_.back().coordinated!=coordinated)return false;Document next=redo_.back().document;uint64_t next_id=redo_.back().id;auto diagnostics=inspect(next);HistoryState previous{current_,history_id_,coordinated};undo_.push_back(std::move(previous));try{apply(std::move(next),std::move(diagnostics));}catch(...){undo_.pop_back();throw;}history_id_=next_id;redo_.pop_back();return true;}
+bool Draft::has_coordinated_history()const{return std::any_of(undo_.begin(),undo_.end(),[](const HistoryState& state){return state.coordinated;})||std::any_of(redo_.begin(),redo_.end(),[](const HistoryState& state){return state.coordinated;});}
+bool Draft::can_discard_coordinated_redo(uint64_t target)const{
+ if(!target||history_id_==target)return false;
+ if(std::any_of(undo_.begin(),undo_.end(),[target](const HistoryState& state){return state.id==target;}))return false;
+ auto found=std::find_if(redo_.begin(),redo_.end(),[target](const HistoryState& state){return state.id==target;});
+ return found==redo_.end()||found->coordinated;
+}
+bool Draft::discard_coordinated_redo(uint64_t target){
+ if(!can_discard_coordinated_redo(target))return false;
+ auto found=std::find_if(redo_.begin(),redo_.end(),[target](const HistoryState& state){return state.id==target&&state.coordinated;});
+ if(found==redo_.end())return true;
+ redo_.erase(redo_.begin(),std::next(found));return true;
+}
+void Draft::clear_history(){undo_.clear();redo_.clear();}
 bool Draft::normalize_shape(const std::string& id){Document next=current_;auto found=std::find_if(next.shapes.begin(),next.shapes.end(),[&](const Shape& s){return s.id==id;});require(found!=next.shapes.end(),"Unknown terrain shape");editable_area(*found);auto result=normalize(*found,tolerance_);require(!result.rings.empty(),"Normalization produced no terrain");found->contours=contours_from(result,found->transform);require(inspect_topology(*found,tolerance_).empty(),"Normalized shape still has invalid topology; draft preserved");return edit(std::move(next));}
 bool Draft::outline_path(const std::string& id){require(valid(),"Fix invalid contours before converting a path");Document next=current_;auto found=std::find_if(next.shapes.begin(),next.shapes.end(),[&](const Shape& s){return s.id==id;});require(found!=next.shapes.end(),"Choose a shape first");require(!found->contours.empty()&&std::all_of(found->contours.begin(),found->contours.end(),[](const Contour& c){return !c.closed;}),"Only open paths can be converted");auto result=coverage(*found,tolerance_);require(!result.rings.empty(),"Path has no visible area");found->filled=true;found->contours=contours_from(result,found->transform);require(inspect_topology(*found,tolerance_).empty(),"Outline is invalid; original path preserved");return edit(std::move(next));}
 bool Draft::simplify_outline(const std::string& id,double tolerance){

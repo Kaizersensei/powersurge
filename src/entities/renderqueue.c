@@ -59,6 +59,7 @@ enum {
 
     TYPE_WALL,
     TYPE_VECTOR_TERRAIN,
+    TYPE_PREFAB_DECORATION,
     TYPE_BACKGROUND,
     TYPE_FOREGROUND,
     TYPE_WATERBG,
@@ -128,6 +129,9 @@ static bool translucent_wall(renderable_t r){(void)r;return true;}
 static float zindex_vector(renderable_t r){PsVectorShapeInfo info={0};return ps_vector_world_shape(ps_vector_scene_world(),r.index,&info)?(float)info.z:0.0f;}
 static void render_vector(renderable_t r,v2d_t camera){v2d_t size=video_get_screen_size();char error[512]={0};if(!ps_vector_scene_render_shape(r.index,camera.x,camera.y,size.x,size.y,error,sizeof error))fatal_error("Vector terrain rendering unavailable: %s",error);}
 static int type_vector(renderable_t r){(void)r;return TYPE_VECTOR_TERRAIN;}
+static float zindex_prefab_decoration(renderable_t r){return (float)ps_vector_scene_decoration_z(r.index);}
+static void render_prefab_decoration(renderable_t r,v2d_t camera){v2d_t size=video_get_screen_size();char error[512]={0};if(!ps_vector_scene_render_decoration(r.index,camera.x,camera.y,size.x,size.y,error,sizeof error))fatal_error("Prefab decoration rendering unavailable: %s",error);}
+static int type_prefab_decoration(renderable_t r){(void)r;return TYPE_PREFAB_DECORATION;}
 /* vtables */
 static float zindex_player(renderable_t r);
 static float zindex_item(renderable_t r);
@@ -337,6 +341,7 @@ static const renderable_vtable_t VTABLE[] = {
 
     [TYPE_WALL] = {.zindex=zindex_wall,.render=render_wall,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_wall,.is_translucent=translucent_wall},
     [TYPE_VECTOR_TERRAIN] = {.zindex=zindex_vector,.render=render_vector,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_vector,.is_translucent=translucent_wall},
+    [TYPE_PREFAB_DECORATION] = {.zindex=zindex_prefab_decoration,.render=render_prefab_decoration,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_prefab_decoration,.is_translucent=translucent_wall},
     [TYPE_BACKGROUND] = {
         .zindex = zindex_background,
         .render = render_background,
@@ -1120,7 +1125,7 @@ void enqueue(const renderqueue_entry_t* entry)
 static int layer_priority(const renderqueue_entry_t* e){
  switch(e->cached.type){
   case TYPE_BACKGROUND:case TYPE_WATERBG:return -1;
-  case TYPE_WALL:return 0;
+  case TYPE_WALL:case TYPE_PREFAB_DECORATION:return 0;
   case TYPE_BRICK:return brick_role_preview(brick_id(e->renderable.brick))==BRR_DECORATION?0:1;
   case TYPE_VECTOR_TERRAIN:return 1;
   case TYPE_PLAYER:case TYPE_SSOBJECT:case TYPE_ITEM:case TYPE_OBJECT:return 2;
@@ -1519,7 +1524,7 @@ void render_waterfg(renderable_t r, v2d_t camera_position)
 
 void renderqueue_enqueue_walls(void){for(unsigned i=0;i<ps_walls_count();++i){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}}
 void renderqueue_enqueue_vector_terrain(void){
- const PsVectorWorld* world=ps_vector_scene_world();if(!world)return;v2d_t size=video_get_screen_size();double l=camera.x-size.x*.5,t=camera.y-size.y*.5;size_t count=0;char error[512]={0};
+ const PsVectorWorld* world=ps_vector_scene_world();if(!world)return;v2d_t size=video_get_screen_size();double l=camera.x-size.x*.5,t=camera.y-size.y*.5;for(size_t i=0;i<ps_vector_scene_decoration_count();++i)if(ps_vector_scene_decoration_visible(i,l,t,l+size.x,t+size.y)){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_PREFAB_DECORATION]};enqueue(&entry);}size_t count=0;char error[512]={0};
  if(!ps_vector_world_query(world,l,t,l+size.x,t+size.y,NULL,0,&count,error,sizeof error))fatal_error("Vector terrain query failed: %s",error);
  if(!count)return;size_t* indices=mallocx(count*sizeof(*indices));
  if(!ps_vector_world_query(world,l,t,l+size.x,t+size.y,indices,count,&count,error,sizeof error)){free(indices);fatal_error("Vector terrain query failed: %s",error);return;}

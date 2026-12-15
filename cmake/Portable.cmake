@@ -80,9 +80,12 @@ endforeach()
 file(COPY "${PS_SOURCE}/labs/content/licenses/" DESTINATION "${PS_OUTPUT}/licenses")
 file(COPY_FILE "${PS_SOURCE}/licenses/runtime-dependency-packages.json" "${PS_OUTPUT}/dependency-packages.json" ONLY_IF_DIFFERENT)
 file(COPY "${PS_SOURCE}/docs/LAB_RUNS.md" "${PS_SOURCE}/docs/SHARED_UI.md" "${PS_SOURCE}/docs/DATABASE_WORKSPACE.md" "${PS_SOURCE}/docs/NORMAL_MAP_STUDY.md" "${PS_SOURCE}/docs/TERRAIN_LIGHTING.md" "${PS_SOURCE}/docs/MATERIAL_LIBRARY.md" DESTINATION "${PS_OUTPUT}")
+include("${PS_SOURCE}/src/misc/cmake/utils.cmake")
+read_powersurge_version("${PS_SOURCE}")
 file(SHA256 "${PS_OUTPUT}/powersurge.exe" digest)
 set(info [=[{
   "engine":"PowerSurge",
+  "version":"@POWERSURGE_VERSION_STRING@",
   "status":"development-test-build",
   "binary_sha256":"@digest@",
   "signed":"President"

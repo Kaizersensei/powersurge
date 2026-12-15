@@ -108,7 +108,7 @@ void logfile_init(int flags)
 #endif
 
     /* initial messages */
-    logfile_message("%s version %s", GAME_TITLE, GAME_VERSION_STRING);
+    logfile_message("%s version %s (engine compatibility %s)", GAME_TITLE, POWERSURGE_VERSION_STRING, GAME_VERSION_STRING);
     logfile_message("Using Allegro version %s", allegro_version_string());
     logfile_message("Using SurgeScript version %s", surgescript_version_string());
     logfile_message("Using PhysicsFS version %s", physfs_version_string());

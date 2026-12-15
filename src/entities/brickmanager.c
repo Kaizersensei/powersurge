@@ -246,6 +246,33 @@ void brickmanager_add_brick(brickmanager_t* manager, struct brick_t* brick)
     sampler_add_brick(manager->sampler, brick);
 }
 
+/* Check ownership without changing the spatial hash. */
+bool brickmanager_can_move_decoration(brickmanager_t* manager,const brick_t* brick)
+{
+    if(!manager||!brick||!brick_is_alive(brick)||brick_role_preview(brick_id(brick))!=BRR_DECORATION||brick_has_movement_path(brick))
+        return false;
+    brickbucket_t* bucket=fasthash_get(manager->hashtable,brick2hash(brick));
+    if(!bucket)
+        return false;
+    for(int i=0;i<darray_length(bucket->brick);i++) {
+        if(bucket->brick[i]==brick)
+            return true;
+    }
+    return false;
+}
+/* Relocate without replacing the decoration identity. */
+bool brickmanager_move_decoration(brickmanager_t* manager,brick_t* brick,int x,int y)
+{
+    if(!manager||!brick||!brick_is_alive(brick)||brick_role_preview(brick_id(brick))!=BRR_DECORATION||brick_has_movement_path(brick))return false;
+    uint64_t oldkey=brick2hash(brick);brickbucket_t* old=fasthash_get(manager->hashtable,oldkey);if(!old)return false;
+    int index=-1;for(int i=0;i<darray_length(old->brick);i++)if(old->brick[i]==brick){index=i;break;}if(index<0)return false;
+    v2d_t size=brick_size(brick);uint64_t newkey=position_to_hash(x+(int)(size.x*.5f),y+(int)(size.y*.5f));brickbucket_t* next=old;
+    if(oldkey!=newkey){next=fasthash_get(manager->hashtable,newkey);if(!next){next=bucket_ctor(brick_destroy);fasthash_put(manager->hashtable,newkey,next);darray_push(manager->bucket_ref,next);}}
+    if(!brick_set_decoration_position(brick,x,y))return false;
+    if(oldkey!=newkey){darray_remove(old->brick,index);bucket_add(next,brick);}
+    return true;
+}
+
 /*
  * brickmanager_remove_all_bricks()
  * Removes all bricks

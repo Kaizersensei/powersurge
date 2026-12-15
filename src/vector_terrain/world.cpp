@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <stdexcept>
 namespace ps::vector_terrain {
 namespace {
@@ -15,9 +16,22 @@ size_t build_index(std::vector<SpatialNode>& nodes,std::vector<size_t>& order,co
 }
 }
 World::World(double tolerance):tolerance_(tolerance){if(!std::isfinite(tolerance)||tolerance<=0)throw std::runtime_error("Invalid vector world tolerance");}
-void World::publish(const Document& document){
+void World::publish(const Document& document){publish(document,{});}
+void World::publish(const Document& document,const std::vector<std::shared_ptr<const PreparedShape>>& additions){
  validate(document);std::map<std::string,std::shared_ptr<const PreparedShape>> previous;for(auto& shape:shapes_)previous.emplace(shape->definition.id,shape);std::vector<std::shared_ptr<const PreparedShape>> staged;staged.reserve(document.shapes.size());size_t built=0,reused=0;
  for(const auto& definition:document.shapes){auto signature=encode(Document{{definition}});auto old=previous.find(definition.id);if(old!=previous.end()&&old->second->signature==signature){staged.push_back(old->second);++reused;continue;}auto next=std::make_shared<PreparedShape>();next->definition=definition;next->signature=std::move(signature);next->region=coverage(definition,tolerance_);next->triangles=triangulate(next->region);next->collision=prepare_collision(definition,next->region);for(const auto& ring:next->region.rings)for(auto p:ring){auto& b=next->bounds;if(b.empty){b={p.x,p.y,p.x,p.y,false};}else{b.left=std::min(b.left,p.x);b.top=std::min(b.top,p.y);b.right=std::max(b.right,p.x);b.bottom=std::max(b.bottom,p.y);}}staged.push_back(std::move(next));++built;}
+ std::set<std::string> identities;for(const auto& shape:staged)identities.insert(shape->definition.id);
+ for(const auto& extra:additions){
+  if(!extra)throw std::runtime_error("Missing prepared terrain addition");validate(Document{{extra->definition}});
+  if(!identities.insert(extra->definition.id).second)throw std::runtime_error("Duplicate vector terrain identity");
+  if(extra->collision.shape_id!=extra->definition.id||extra->collision.route!=extra->definition.route||extra->collision.solid!=extra->definition.collision)throw std::runtime_error("Prepared terrain collision identity or properties do not match");
+  auto old=previous.find(extra->definition.id);if(old!=previous.end()&&old->second==extra){staged.push_back(extra);++reused;continue;}
+  auto copy=std::make_shared<PreparedShape>(*extra);copy->bounds={};
+  for(const auto& ring:copy->region.rings){if(ring.size()<3)throw std::runtime_error("Invalid prepared terrain contour");for(auto p:ring){if(!std::isfinite(p.x)||!std::isfinite(p.y)||std::abs(p.x)>1e9||std::abs(p.y)>1e9)throw std::runtime_error("Invalid prepared terrain coordinate");auto& b=copy->bounds;if(b.empty)b={p.x,p.y,p.x,p.y,false};else{b.left=std::min(b.left,p.x);b.top=std::min(b.top,p.y);b.right=std::max(b.right,p.x);b.bottom=std::max(b.bottom,p.y);}}}
+  if(copy->bounds.empty||copy->triangles.empty())throw std::runtime_error("Prepared terrain has no coverage");
+  for(const auto& triangle:copy->triangles)for(auto point:triangle)if(!std::isfinite(point.x)||!std::isfinite(point.y)||std::abs(point.x)>1e9||std::abs(point.y)>1e9)throw std::runtime_error("Invalid prepared terrain triangle");
+  staged.push_back(std::move(copy));++built;
+ }
  std::vector<size_t> order;order.reserve(staged.size());for(size_t i=0;i<staged.size();++i)if(!staged[i]->bounds.empty)order.push_back(i);std::vector<SpatialNode> index;if(!order.empty())build_index(index,order,staged,0,order.size());
  Document snapshot=document;document_=std::move(snapshot);shapes_.swap(staged);index_.swap(index);order_.swap(order);built_=built;reused_=reused;++revision_;
 }

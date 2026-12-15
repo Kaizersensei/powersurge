@@ -1,6 +1,7 @@
 #include "../walls/runtime.h"
 #include "../labs/lab.h"
 #include "../editor_shell/shell.h"
+#include "../editor_shell/history_order.h"
 /*
  * Open Surge Engine
  * level.c - code for the game levels
@@ -406,6 +407,7 @@ static bool editor_texture_pending;
 static uint64_t editor_texture_target;
 static bool editor_texture_release;
 static bool editor_brick_matches_filter(const brick_t* brick);
+static void shell_decoration_drag_cancel(void);
 static void bsl_shell_selection_outline(void);
 
 
@@ -493,14 +495,20 @@ enum editor_action_type {
     EDA_RESTORESPAWN,
     EDA_CHANGEWATER,
     EDA_RESTOREWATER,
+    EDA_PLACEMENTNAME,
+    EDA_RESTOREPLACEMENTNAME,
     EDA_INSTANCEPARAM,
     EDA_RESTOREINSTANCEPARAM,
     EDA_EVENTBIND,
     EDA_RESTOREEVENTBIND,
     EDA_BRICKSTYLE,
     EDA_RESTOREBRICKSTYLE,
+    EDA_MOVEDECORATION,
+    EDA_RESTOREMOVEDECORATION,
     EDA_MOVEINSTANCE,
-    EDA_RESTOREMOVEINSTANCE
+    EDA_RESTOREMOVEINSTANCE,
+    EDA_GROUPMOVE,
+    EDA_RESTOREGROUPMOVE
 };
 
 /* action = action type + action properties */
@@ -522,7 +530,12 @@ typedef struct editor_action_t {
     double parameter_before, parameter_after;
     bool parameter_had_before, parameter_has_after;
     bool rejected;
+    uint64_t history_order;
+    BslGroupMove* group_move; /* owned by its history node */
+    bool group_has_terrain;
     char event_before[257], event_after[257];
+    int label_kind;
+    char label_before[128], label_after[128];
 } editor_action_t;
 
 /* action: constructors */
@@ -535,6 +548,7 @@ static editor_action_t editor_action_waterlevel_new(int is_changing, int new_wat
 typedef struct editor_action_list_t {
     editor_action_t action; /* node data */
     int in_group; /* is this element part of a group? */
+    bool abandoned; /* retained, but unsafe to replay after failed retirement */
     uint32_t group_key; /* internal use (used only if in_group is true) */
     struct editor_action_list_t *prev, *next; /* linked list: pointers */
 } editor_action_list_t;
@@ -547,6 +561,7 @@ editor_action_list_t *editor_action_buffer_cursor;
 /* methods */
 static void editor_action_init();
 static void editor_action_release();
+static bool editor_action_release_coordinated(void);
 static void editor_action_undo();
 static void shell_mark_dirty(void);
 static void editor_action_redo();
@@ -554,6 +569,8 @@ static editor_action_t bsl_brick_style_action(brick_t*,int,const char*);
 static editor_action_t editor_action_commit(editor_action_t action);
 static void editor_action_register(editor_action_t action); /* internal */
 static editor_action_list_t* editor_action_delete_list(editor_action_list_t *list); /* internal */
+static bool editor_action_redo_preflight(void);
+static bool editor_action_prune_redo(editor_action_list_t* cursor);
 
 
 
@@ -606,6 +623,7 @@ void level_load(const char *filepath)
 
     brick_reset_placement_ids();
     bsl_instance_count = bsl_loaded_count = 0;
+    bsl_label_count = 0;
     bsl_event_count = 0;
     bsl_event_nearest = 0;
     bsl_inspect_id = 0;
@@ -683,6 +701,11 @@ void level_load(const char *filepath)
        load bricks & entities */
     levparser_parse(filepath, NULL, level_interpret_body_line);
     bsl_instance_finish_load();
+    for(int i=0;i<bsl_label_count;i++){
+        uint64_t id=bsl_labels[i].id;
+        if(bsl_labels[i].kind==1 ? !level_get_entity_by_id(x64_to_str(id,NULL,0)) : !bsl_brick_by_uid(id))
+            fatal_error("Placement name references missing placement %016llx",(unsigned long long)id);
+    }
 
     /* recompute the level size */
     update_level_size();
@@ -898,6 +921,7 @@ int level_save(const char *filepath)
             brick_brightness(brick),*brick_texture(brick)?brick_texture(brick):"default",brick_z_override(brick),
             (unsigned long long)brick_placement_id(brick)
         );
+        bsl_label_save(fp,brick_placement_id(brick),2);
     }
     iterator_destroy(brick_iterator);
 
@@ -1184,6 +1208,7 @@ bool level_interpret_header_line(const char* filepath, int fileline, levparser_c
         brick_reserve_placement_id(bsl_brick_parse_uid(param_count,param));
         break;
     case LEVCOMMAND_INSTANCEPARAM:
+    case LEVCOMMAND_PLACEMENTNAME:
     case LEVCOMMAND_EVENTBIND:
     case LEVCOMMAND_LEGACYOBJECT:
     case LEVCOMMAND_LEGACYITEM:
@@ -1286,6 +1311,10 @@ bool level_interpret_body_line(const char* filepath, int fileline, levparser_com
 
         break;
     }
+
+    case LEVCOMMAND_PLACEMENTNAME:
+        bsl_label_load(param_count,param);
+        break;
 
     case LEVCOMMAND_INSTANCEPARAM:
         bsl_instance_load(param_count, param);
@@ -3954,7 +3983,7 @@ void editor_update()
     else if(editorcmd_is_triggered(editor_cmd, "previous-class")) editor_previous_class();
     if(editor_selected_entity_type != EDT_INSPECT) bsl_inspect_drag_cancel();
     if(editor_selected_entity_type == EDT_INSPECT) {
-        bsl_inspect_update();
+        if(!bsl_shell_mode_is_prefab()) bsl_inspect_update();
         editor_brush_reset();
         return;
     }
@@ -4333,9 +4362,17 @@ void editor_enable()
 void editor_disable()
 {
     if(!bsl_cell_leave())return;
+    bsl_shell_group_drag_cancel();
+    shell_decoration_drag_cancel();
     bsl_inspect_drag_cancel();
     logfile_message("Exiting the level editor");
     bsl_host_interaction_reset();
+
+    if(!editor_action_release_coordinated()) return;
+
+    /* Coordinated moves cannot survive without their owning editor history. */
+    if(bsl_shell_terrain_clear_coordinated_history())
+        bsl_shell_note("terrain", "Terrain undo history was cleared when the editor closed; level changes remain intact.", 1);
 
     /* disabling the level editor */
     editor_action_release();
@@ -4457,7 +4494,7 @@ bool level_background_editor_view(BgEditorView* out)
 static void editor_view_zoom(float zoom,v2d_t anchor)
 {
     v2d_t before=editor_screen2world(anchor);
-    editor_zoom=clip(zoom,.2f,10.0f);
+    editor_zoom=clip(zoom,.0625f,8.0f);
     editor_camera=v2d_add(editor_camera,v2d_subtract(before,editor_screen2world(anchor)));
 }
 
@@ -5701,16 +5738,48 @@ editor_action_t editor_action_waterlevel_new(int is_changing, int new_waterlevel
     return o;
 }
 
+/* Level editing and terrain authoring run on the main thread. */
+static uint64_t editor_history_order=0;
+uint64_t bsl_editor_history_current(void){return editor_history_order;}
+uint64_t bsl_editor_history_next(void){if(editor_history_order==UINT64_MAX)fatal_error("Editor history order exhausted");return ++editor_history_order;}
+
 /* initializes the editor_action module */
 void editor_action_init()
 {
     /* linked list */
     editor_action_buffer_head = mallocx(sizeof *editor_action_buffer_head);
+    editor_action_buffer_head->action = (editor_action_t){0};
     editor_action_buffer_head->in_group = FALSE;
+    editor_action_buffer_head->abandoned = false;
     editor_action_buffer_head->prev = NULL;
     editor_action_buffer_head->next = NULL;
     editor_action_buffer = editor_action_buffer_head;
     editor_action_buffer_cursor = editor_action_buffer_head;
+}
+
+/* Preflight all owners before clearing document history; leave drafts untouched. */
+static bool editor_action_release_coordinated(void)
+{
+    editor_action_list_t* node;
+    for(node = editor_action_buffer_head; node; node = node->next) {
+        if(node->action.type == EDA_GROUPMOVE || node->action.type == EDA_RESTOREGROUPMOVE) {
+            char error[512] = "";
+            if(!bsl_shell_group_move_can_release(node->action.group_move, error, sizeof error)) {
+                bsl_shell_note("history", *error ? error : "Coordinated history could not be released.", 2);
+                return false;
+            }
+        }
+    }
+    for(node = editor_action_buffer_head; node; node = node->next) {
+        if(node->action.type == EDA_GROUPMOVE || node->action.type == EDA_RESTOREGROUPMOVE) {
+            char error[512] = "";
+            if(!bsl_shell_group_move_release(node->action.group_move, error, sizeof error)) {
+                bsl_shell_note("history", *error ? error : "Coordinated history release was incomplete.", 2);
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /* releases the editor_action module */
@@ -5726,6 +5795,7 @@ void editor_action_release()
 void editor_action_register(editor_action_t action)
 {
     if(action.rejected) return;
+    action.history_order = bsl_editor_history_next();
     shell_mark_dirty();
     /* ugly, but these fancy group stuff
      * shouldn't be availiable on the interface */
@@ -5733,27 +5803,23 @@ void editor_action_register(editor_action_t action)
     static uint32_t group_key;
 
     if(action.obj_type != EDT_GROUP) {
-        editor_action_list_t *c, *it, *node;
+        editor_action_list_t *c, *node;
 
         /* creating new node */
         node = mallocx(sizeof *node);
         node->action = action;
         node->in_group = registering_group;
+        node->abandoned = false;
         if(node->in_group)
             node->group_key = group_key;
 
-        /* cursor */
-        c = editor_action_buffer_cursor;
-        if(c != NULL)
-            c->next = editor_action_delete_list(c->next);
-
-        /* inserting the node into the linked list */
-        it = editor_action_buffer;
-        while(it->next != NULL)
-            it = it->next;
-        it->next = node;
-        node->prev = it;
-        node->next = NULL;
+        /* Keep an unretirable branch in place but never replay it. */
+        c = editor_action_buffer_cursor ? editor_action_buffer_cursor : editor_action_buffer;
+        editor_action_prune_redo(c);
+        node->next = c->next;
+        if(node->next) node->next->prev = node;
+        c->next = node;
+        node->prev = c;
 
         /* updating the cursor */
         editor_action_buffer_cursor = node;
@@ -5788,11 +5854,57 @@ editor_action_list_t* editor_action_delete_list(editor_action_list_t *list)
     p = list;
     while(p != NULL) {
         next = p->next;
+        if(p->action.type == EDA_GROUPMOVE || p->action.type == EDA_RESTOREGROUPMOVE)
+            bsl_shell_group_move_destroy(p->action.group_move);
         free(p);
         p = next;
     }
 
     return NULL;
+}
+
+/* Retire all coordinated owners before dropping the corresponding native redo nodes. */
+static bool editor_action_prune_redo(editor_action_list_t* cursor)
+{
+    editor_action_list_t* node = cursor ? cursor->next : NULL;
+    if(!node) return true;
+    for(editor_action_list_t* p = node; p; p = p->next) if(p->abandoned) return false;
+    for(editor_action_list_t* p = node; p; p = p->next) {
+        if(p->action.type == EDA_GROUPMOVE || p->action.type == EDA_RESTOREGROUPMOVE) {
+            char error[512] = "";
+            if(!bsl_shell_group_move_can_retire(p->action.group_move, error, sizeof error)) goto failed;
+        }
+    }
+    for(editor_action_list_t* p = node; p; p = p->next) {
+        if(p->action.type == EDA_GROUPMOVE || p->action.type == EDA_RESTOREGROUPMOVE) {
+            char error[512] = "";
+            if(!bsl_shell_group_move_retire(p->action.group_move, error, sizeof error)) goto failed;
+        }
+    }
+    cursor->next = editor_action_delete_list(node);
+    return true;
+failed:
+    for(editor_action_list_t* p = node; p; p = p->next) p->abandoned = true;
+    bsl_shell_note("history", "An old redo branch could not be retired. It was retained and disabled; the new edit remains undoable.", 2);
+    return false;
+}
+
+/* Check future coordinated actions before an unrelated edit can prune their owners. */
+static bool editor_action_replaying = false;
+static bool editor_action_redo_preflight(void)
+{
+    editor_action_list_t* node = editor_action_buffer_cursor ? editor_action_buffer_cursor->next : NULL;
+    for(; node != NULL; node = node->next) {
+        if(node->abandoned) continue;
+        if(node->action.type == EDA_GROUPMOVE || node->action.type == EDA_RESTOREGROUPMOVE) {
+            char error[512] = "";
+            if(!bsl_shell_group_move_can_retire(node->action.group_move, error, sizeof error)) {
+                bsl_shell_note("history", *error ? error : "Redo history cannot be safely retired.", 2);
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /* undo */
@@ -5802,6 +5914,7 @@ void editor_action_undo()
     editor_action_t a;
 
     if(editor_action_buffer_cursor != editor_action_buffer_head) {
+        bsl_editor_history_next();
         /* moving the cursor */
         p = editor_action_buffer_cursor;
         editor_action_buffer_cursor = editor_action_buffer_cursor->prev;
@@ -5819,8 +5932,14 @@ void editor_action_undo()
         (a.type == EDA_RESTORESPAWN) ? EDA_CHANGESPAWN :
         (a.type == EDA_CHANGEWATER) ? EDA_RESTOREWATER :
         (a.type == EDA_RESTOREWATER) ? EDA_CHANGEWATER :
+        (a.type == EDA_MOVEDECORATION) ? EDA_RESTOREMOVEDECORATION :
+        (a.type == EDA_RESTOREMOVEDECORATION) ? EDA_MOVEDECORATION :
         (a.type == EDA_MOVEINSTANCE) ? EDA_RESTOREMOVEINSTANCE :
         (a.type == EDA_RESTOREMOVEINSTANCE) ? EDA_MOVEINSTANCE :
+        (a.type == EDA_GROUPMOVE) ? EDA_RESTOREGROUPMOVE :
+        (a.type == EDA_RESTOREGROUPMOVE) ? EDA_GROUPMOVE :
+        (a.type == EDA_PLACEMENTNAME) ? EDA_RESTOREPLACEMENTNAME :
+        (a.type == EDA_RESTOREPLACEMENTNAME) ? EDA_PLACEMENTNAME :
         (a.type == EDA_INSTANCEPARAM) ? EDA_RESTOREINSTANCEPARAM :
         (a.type == EDA_RESTOREINSTANCEPARAM) ? EDA_INSTANCEPARAM :
         (a.type == EDA_EVENTBIND) ? EDA_RESTOREEVENTBIND :
@@ -5828,7 +5947,12 @@ void editor_action_undo()
         (a.type == EDA_BRICKSTYLE) ? EDA_RESTOREBRICKSTYLE :
         (a.type == EDA_RESTOREBRICKSTYLE) ? EDA_BRICKSTYLE :
         a.type;
-        editor_action_commit(a);
+        bool was_replaying = editor_action_replaying;
+        editor_action_replaying = true;
+        a=editor_action_commit(a);
+        editor_action_replaying = was_replaying;
+        if(a.rejected){if(!p->in_group)editor_action_buffer_cursor=p;editor_status_display("Undo failed; edit was retained",0,NULL);}
+        else shell_mark_dirty();
     }
     else
         editor_status_display("$EDITOR_MESSAGE_UNDOERROR", 0, NULL);
@@ -5841,7 +5965,12 @@ void editor_action_redo()
     editor_action_list_t *p;
     editor_action_t a;
 
+    if(editor_action_buffer_cursor->next != NULL && editor_action_buffer_cursor->next->abandoned) {
+        editor_status_display("Redo branch is unavailable after a history cleanup failure", 0, NULL);
+        return;
+    }
     if(editor_action_buffer_cursor->next != NULL) {
+        bsl_editor_history_next();
         /* moving the cursor */
         editor_action_buffer_cursor = editor_action_buffer_cursor->next;
         p = editor_action_buffer_cursor;
@@ -5852,20 +5981,56 @@ void editor_action_redo()
         
         /* redo */
         a = p->action;
-        editor_action_commit(a);
+        bool was_replaying = editor_action_replaying;
+        editor_action_replaying = true;
+        a=editor_action_commit(a);
+        editor_action_replaying = was_replaying;
+        if(a.rejected){if(!p->in_group)editor_action_buffer_cursor=p->prev;editor_status_display("Redo failed; edit was retained",0,NULL);}
+        else shell_mark_dirty();
     }
     else
         editor_status_display("$EDITOR_MESSAGE_REDOERROR", 0, NULL);
 }
 
 /* commit action */
+/* Only release the exact reservation created for a failed placement. */
+static bool bsl_release_failed_placement_id(int slot,uint64_t id)
+{
+    if(slot < 0 || slot >= bsl_loaded_count || !id || bsl_loaded_ids[slot] != id ||
+       level_get_entity_by_id(x64_to_str(id, NULL, 0))) return false;
+    for(int i = 0; i < bsl_instance_count; ++i) if(bsl_instance_values[i].id == id) return false;
+    for(int i = 0; i < bsl_label_count; ++i) if(bsl_labels[i].id == id) return false;
+    for(int i = 0; i < bsl_event_count; ++i) if(bsl_event_bindings[i].id == id) return false;
+    memmove(&bsl_loaded_ids[slot], &bsl_loaded_ids[slot + 1], (size_t)(bsl_loaded_count - slot - 1) * sizeof bsl_loaded_ids[0]);
+    --bsl_loaded_count;
+    return true;
+}
+
+
 editor_action_t editor_action_commit(editor_action_t action)
 {
-    if(action.type == EDA_MOVEINSTANCE || action.type == EDA_RESTOREMOVEINSTANCE) {
-        bsl_inspect_move_commit(action, action.type == EDA_RESTOREMOVEINSTANCE);
+    if(action.rejected)return action;
+    if(!editor_action_replaying && !editor_action_redo_preflight()){action.rejected=true;return action;}
+    if(action.type == EDA_GROUPMOVE || action.type == EDA_RESTOREGROUPMOVE) {
+        char error[512] = "";
+        int result = bsl_shell_group_move_apply(action.group_move, action.type == EDA_GROUPMOVE, error, sizeof error);
+        if(result != 1) {
+            action.rejected = true;
+            bsl_shell_note("selection", *error ? error : "Group movement could not be applied.", result < 0 ? 2 : 1);
+        }
         return action;
     }
-    if(action.rejected)return action;
+    if(action.type == EDA_MOVEINSTANCE || action.type == EDA_RESTOREMOVEINSTANCE) {
+        if(!bsl_inspect_move_commit(action, action.type == EDA_RESTOREMOVEINSTANCE))action.rejected=true;
+        return action;
+    }
+    if(action.type==EDA_MOVEDECORATION||action.type==EDA_RESTOREMOVEDECORATION){
+        brick_t* brick=bsl_brick_by_uid(action.brick_uid);v2d_t position=action.type==EDA_RESTOREMOVEDECORATION?action.obj_old_position:action.obj_position;
+        if(!brick||!brickmanager_move_decoration(brick_manager,brick,(int)position.x,(int)position.y))action.rejected=true;
+        else { brickmanager_recalculate_world_size(brick_manager); }
+        return action;
+    }
+    if(action.type==EDA_PLACEMENTNAME||action.type==EDA_RESTOREPLACEMENTNAME){const char* name=action.type==EDA_RESTOREPLACEMENTNAME?action.label_before:action.label_after;if(!bsl_label_put(action.label_kind==1?action.ssobj_id:action.brick_uid,action.label_kind,name))action.rejected=true;else bsl_inspect_unsaved=true;return action;}
     if(action.type==EDA_BRICKSTYLE||action.type==EDA_RESTOREBRICKSTYLE){
         brick_t* brick=bsl_brick_by_uid(action.brick_uid);bool restore=action.type==EDA_RESTOREBRICKSTYLE;
         if(!brick||!brick_set_texture(brick,restore?action.texture_before:action.texture_id)){action.rejected=true;return action;}
@@ -5910,6 +6075,12 @@ editor_action_t editor_action_commit(editor_action_t action)
                 uint64_t picked = !strcmp(name, editor_ssobj_picked_entity.name) ? editor_ssobj_picked_entity.id : 0;
                 uint64_t desired = action.ssobj_id ? action.ssobj_id : picked;
                 bool copying = !action.ssobj_id && picked && level_get_entity_by_id(x64_to_str(picked, NULL, 0));
+                int new_reservation = -1;
+                if(action.ssobj_id && level_get_entity_by_id(x64_to_str(action.ssobj_id, NULL, 0))) {
+                    action.rejected = true;
+                    editor_status_display("Placement ID is already in use; edit not applied", 0, NULL);
+                    return action;
+                }
                 if(copying && !bsl_instance_copy_has_capacity(picked)) {
                     action.rejected = true;
                     editor_status_display("Instance capacity reached; placement not applied", 0, NULL);
@@ -5922,10 +6093,14 @@ editor_action_t editor_action_commit(editor_action_t action)
                         return action;
                     }
                     desired = bsl_instance_fresh_id();
+                    new_reservation = bsl_loaded_count;
                     bsl_loaded_ids[bsl_loaded_count++] = desired;
                 }
                 surgescript_object_t* ssobj = level_create_object(name, action.obj_position);
                 if(!ssobj || !entity_info_exists(ssobj)) {
+                    if(ssobj) surgescript_object_kill(ssobj);
+                    if(new_reservation >= 0 && !bsl_release_failed_placement_id(new_reservation, desired))
+                        logfile_message("Failed placement ID reservation retained because it acquired state or changed");
                     action.rejected = true;
                     return action;
                 }

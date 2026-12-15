@@ -9,6 +9,4 @@ bgtheme "themes/sky-study.bg"
 spawn_point 0 0
 setup "BSL Runtime Setup" "Default Camera" "BSL Pause and Quit"
 players "None"
-brick 0 0 0
-brick 0 8192 8192
 entity "BOR Michio" 0 0

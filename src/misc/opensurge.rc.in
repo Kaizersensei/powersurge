@@ -1,42 +1,18 @@
 #include <winver.h>
 #include "resource.h"
 
-/*
- * Game version
- */
-
-#define GAME_VERSION_MAJOR          @GAME_VERSION_MAJOR@
-#define GAME_VERSION_MINOR          @GAME_VERSION_MINOR@
-#define GAME_VERSION_PATCH          @GAME_VERSION_PATCH@
-#define GAME_VERSION_BUILD          @GAME_VERSION_BUILD@
-
-#cmakedefine GAME_BUILD_VERSION
-#ifdef GAME_BUILD_VERSION
-#  define GAME_VERSION_SUFFIX       "@GAME_BUILD_VERSION@"
-#endif
-
-#define GAME_YEARS                  "@GAME_YEARS@"
-
-/*
- * Helpers
- */
-
-#define _STRINGIFY(x)               #x
-#define STRINGIFY(x)                _STRINGIFY(x)
-
-#define PRODUCT_VERSION_STRING      STRINGIFY(GAME_VERSION_MAJOR) "." STRINGIFY(GAME_VERSION_MINOR) "." STRINGIFY(GAME_VERSION_PATCH) "." STRINGIFY(GAME_VERSION_BUILD)
-
-#ifdef GAME_VERSION_SUFFIX
-#  define FILE_VERSION_STRING       STRINGIFY(GAME_VERSION_MAJOR) "." STRINGIFY(GAME_VERSION_MINOR) "." STRINGIFY(GAME_VERSION_PATCH) "." STRINGIFY(GAME_VERSION_BUILD) "-" GAME_VERSION_SUFFIX
+/* PowerSurge application version. Engine compatibility remains independent. */
+#define PS_VERSION_MAJOR @POWERSURGE_VERSION_MAJOR@
+#define PS_VERSION_MINOR @POWERSURGE_VERSION_MINOR@
+#define PS_VERSION_PATCH @POWERSURGE_VERSION_PATCH@
+#define PS_VERSION_SERIAL @POWERSURGE_VERSION_SERIAL@
+#define PS_VERSION_STRING "@POWERSURGE_VERSION_STRING@"
+#if @POWERSURGE_VERSION_PRERELEASE@
+#  define VS_PRERELEASE VS_FF_PRERELEASE
 #else
-#  define FILE_VERSION_STRING       STRINGIFY(GAME_VERSION_MAJOR) "." STRINGIFY(GAME_VERSION_MINOR) "." STRINGIFY(GAME_VERSION_PATCH) "." STRINGIFY(GAME_VERSION_BUILD)
+#  define VS_PRERELEASE 0
 #endif
-
-#if GAME_VERSION_BUILD != 0
-#  define VS_PRERELEASE             VS_FF_PRERELEASE
-#else
-#  define VS_PRERELEASE             0
-#endif
+#define GAME_YEARS "@GAME_YEARS@"
 
 #cmakedefine GAME_DEBUG_INFO
 #ifdef GAME_DEBUG_INFO
@@ -55,11 +31,11 @@
  * Resource-definition statements
  */
 
-IDI_GAMEICON    ICON  "opensurge.ico"
+IDI_GAMEICON    ICON  "powersurge.ico"
 
 1 VERSIONINFO
-FILEVERSION     GAME_VERSION_MAJOR,GAME_VERSION_MINOR,GAME_VERSION_PATCH,GAME_VERSION_BUILD
-PRODUCTVERSION  GAME_VERSION_MAJOR,GAME_VERSION_MINOR,GAME_VERSION_PATCH,GAME_VERSION_BUILD
+FILEVERSION     PS_VERSION_MAJOR,PS_VERSION_MINOR,PS_VERSION_PATCH,PS_VERSION_SERIAL
+PRODUCTVERSION  PS_VERSION_MAJOR,PS_VERSION_MINOR,PS_VERSION_PATCH,PS_VERSION_SERIAL
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       VS_PRERELEASE | VS_DEBUG | VS_PATCHED
 FILEOS          VOS__WINDOWS32
@@ -69,14 +45,14 @@ BEGIN
   BEGIN
     BLOCK "040904E4" /* language: U.S. English (0x0409); charset: Windows-1252 (0x04E4) */
     BEGIN
-      VALUE "ProductName",      "Open Surge Engine\0"
-      VALUE "ProductVersion",   PRODUCT_VERSION_STRING "\0"
-      VALUE "LegalCopyright",   "\xA9 " GAME_YEARS " Alexandre Martins\0"
-      VALUE "FileDescription",  "Open Surge: 2D retro game engine\0"
-      VALUE "FileVersion",      FILE_VERSION_STRING "\0"
-      VALUE "OriginalFilename", "opensurge.exe\0"
-      VALUE "InternalName",     "opensurge\0"
-      VALUE "Comments",         "http://opensurge2d.org\0"
+      VALUE "ProductName",      "PowerSurge\0"
+      VALUE "ProductVersion",   PS_VERSION_STRING "\0"
+      VALUE "LegalCopyright",   "PowerSurge contributors; Open Surge copyright (C) " GAME_YEARS " Alexandre Martins\0"
+      VALUE "FileDescription",  "PowerSurge game engine and editor\0"
+      VALUE "FileVersion",      PS_VERSION_STRING "\0"
+      VALUE "OriginalFilename", "powersurge.exe\0"
+      VALUE "InternalName",     "PowerSurge\0"
+      VALUE "Comments",         "https://github.com/Kaizersensei/powersurge\0"
     END
   END
   BLOCK "VarFileInfo"

@@ -2241,7 +2241,7 @@ static const char* f_level_act() { return str_from_int(level_act(), NULL, 0); }
 static const char* f_player_name() { return level_player() != NULL ? player_name(level_player()) : "null"; }
 static const char* f_input_type() { return input_is_joystick_enabled() || mobilegamepad_is_available() ? "JOY" : "KEYB"; }
 static const char* f_engine_name() { return GAME_TITLE; }
-static const char* f_engine_version() { return GAME_VERSION_STRING; }
+static const char* f_engine_version() { return POWERSURGE_VERSION_STRING; }
 static const char* f_engine_website() { return GAME_WEBSITE; }
 static const char* f_engine_year() { return GAME_YEAR; }
 static const char* f_game_name() { return opensurge_game_name(); }

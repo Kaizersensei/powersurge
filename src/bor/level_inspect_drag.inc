@@ -29,21 +29,22 @@ static void bsl_inspect_drag_cancel(void)
     bsl_inspect_drag.id = 0;
 }
 
-static void bsl_inspect_move_commit(editor_action_t action, bool undo)
+static bool bsl_inspect_move_commit(editor_action_t action, bool undo)
 {
     surgescript_object_t* object = bsl_inspect_drag_object(action.ssobj_id);
-    if(!object) return;
+    if(!object) return false;
     bsl_inspect_move(object, undo ? action.obj_old_position : action.obj_position,
         undo ? action.move_world_before : action.move_world_after);
     v2d_t origin = undo ? action.obj_old_position : action.obj_position;
     bsl_bor_editor_origin(object, origin.x, origin.y);
     bsl_inspect_unsaved = true;
+    return true;
 }
 
 static void bsl_inspect_drag_begin(surgescript_object_t* object)
 {
     bsl_inspect_drag_cancel();
-    if(!object) return;
+    if(!object || !editor_action_redo_preflight()) return;
     bsl_inspect_drag.id = entity_info_id(object);
     bsl_inspect_drag.cursor = editor_cursor.world_position;
     bsl_inspect_drag.screen = editor_cursor.screen_position;
@@ -78,7 +79,10 @@ static void bsl_inspect_drag_update(bool held)
         action.move_world_after = scripting_util_world_position(object);
         bsl_inspect_drag.id = 0;
         if(!nearly_zero(action.obj_position.x - action.obj_old_position.x) ||
-           !nearly_zero(action.obj_position.y - action.obj_old_position.y))
-            editor_action_register(editor_action_commit(action));
+           !nearly_zero(action.obj_position.y - action.obj_old_position.y)) {
+            action = editor_action_commit(action);
+            if(action.rejected) bsl_inspect_move(object, action.obj_old_position, action.move_world_before);
+            else editor_action_register(action);
+        }
     }
 }

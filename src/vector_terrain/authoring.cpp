@@ -1,5 +1,6 @@
 // Undoable draft operations and stable UI identities; scene publication is injected. Signed: President.
 #include "authoring.hpp"
+#include "../editor_shell/history_order.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,12 +19,48 @@ AuthoringSession::AuthoringSession(Document initial,Publish publish):draft_(std:
 }
 int AuthoringSession::token(const std::string& id)const{auto at=tokens_.find(id);return at==tokens_.end()?0:at->second;}
 std::string AuthoringSession::identity(int token_value)const{for(const auto& entry:tokens_)if(entry.second==token_value)return entry.first;return {};}
+uint64_t AuthoringSession::history_applied_order()const{auto found=history_orders_.find(draft_->history_id());return found==history_orders_.end()?0:found->second;}
+uint64_t AuthoringSession::history_step_order(bool redo)const{uint64_t id=redo?draft_->redo_target_id():(draft_->undo_target_id()?draft_->history_id():0);auto found=history_orders_.find(id);return found==history_orders_.end()?0:found->second;}
 bool AuthoringSession::dirty()const{return dirty_;}
 void AuthoringSession::mark_saved(){saved_=draft_->saveable();dirty_=false;}
-bool AuthoringSession::transact(const std::function<bool(Draft&)>& operation){
- auto next=std::make_unique<Draft>(*draft_);if(!operation(*next))return false;bool next_dirty=encode(next->current())!=saved_;auto next_tokens=tokens_;int next_identity=next_token_;for(const auto& shape:next->current().shapes)if(!next_tokens.count(shape.id)){require(next_identity<std::numeric_limits<int>::max(),"Vector session identity space exhausted");next_tokens.emplace(shape.id,next_identity++);}if(next->valid())publish_(next->published());draft_.swap(next);tokens_.swap(next_tokens);next_token_=next_identity;dirty_=next_dirty;++revision_;return true;
+bool AuthoringSession::transact(const std::function<bool(Draft&)>& operation,uint64_t coordinated_order){
+ if(coordinated_order)require(coordinated_order==bsl_editor_history_current()&&coordinated_order>history_applied_order(),"Stale coordinated terrain history order");
+ auto next=std::make_unique<Draft>(*draft_);if(!operation(*next))return false;auto next_orders=history_orders_;uint64_t history_event=coordinated_order?coordinated_order:bsl_editor_history_next();if(coordinated_order)require(!next_orders.count(next->history_id()),"Coordinated terrain history identity already exists");if(!next_orders.count(next->history_id()))next_orders.emplace(next->history_id(),history_event);bool next_dirty=encode(next->current())!=saved_;auto next_tokens=tokens_;int next_identity=next_token_;for(const auto& shape:next->current().shapes)if(!next_tokens.count(shape.id)){require(next_identity<std::numeric_limits<int>::max(),"Vector session identity space exhausted");next_tokens.emplace(shape.id,next_identity++);}if(next->valid())publish_(next->published());draft_.swap(next);history_orders_.swap(next_orders);tokens_.swap(next_tokens);next_token_=next_identity;dirty_=next_dirty;++revision_;return true;
 }
 bool AuthoringSession::replace(Document document){return transact([&](Draft& next){return next.edit(std::move(document));});}
+PreparedTranslation AuthoringSession::prepare_translation(const std::vector<std::string>& ids,double dx,double dy)const{
+ require(draft_->valid(),"Fix invalid terrain before preparing a group move");
+ require(!ids.empty()&&std::isfinite(dx)&&std::isfinite(dy),"A finite translation and selected shapes are required");
+ std::set<std::string> remaining(ids.begin(),ids.end());
+ require(remaining.size()==ids.size()&&!remaining.count(""),"Duplicate or empty terrain identity");
+ auto after=draft_->current();
+ for(auto& shape:after.shapes){
+  if(remaining.erase(shape.id)){
+   shape.transform.position.x+=dx;
+   shape.transform.position.y+=dy;
+  }
+ }
+ require(remaining.empty(),"A selected terrain shape no longer exists");
+ Draft validated(after);
+ require(validated.valid(),"Group move produced invalid terrain");
+ return PreparedTranslation(identity_,revision_,encode(draft_->current()),std::move(after));
+}
+bool AuthoringSession::owns_translation(const PreparedTranslation& prepared)const{
+ return prepared.owner_.lock()==identity_;
+}
+bool AuthoringSession::translation_valid(const PreparedTranslation& prepared)const{
+ return owns_translation(prepared)&&prepared.revision_==revision_&&prepared.before_==encode(draft_->current());
+}
+bool AuthoringSession::commit_translation(const PreparedTranslation& prepared,uint64_t coordinated_order){
+ require(translation_valid(prepared),"Terrain changed after group move preparation");
+ return transact([&](Draft& next){return next.edit(prepared.after_,true);},coordinated_order);
+}
+bool AuthoringSession::undo_translation(uint64_t before,uint64_t after){return transact([&](Draft& next){return next.history_id()==after&&next.undo_target_id()==before&&next.undo(true);});}
+bool AuthoringSession::redo_translation(uint64_t before,uint64_t after){return transact([&](Draft& next){return next.history_id()==before&&next.redo_target_id()==after&&next.redo(true);});}
+bool AuthoringSession::can_discard_translation_redo(uint64_t after)const{return draft_->can_discard_coordinated_redo(after);}
+bool AuthoringSession::discard_translation_redo(uint64_t after){if(!draft_->discard_coordinated_redo(after))return false;++revision_;return true;}
+bool AuthoringSession::clear_coordinated_history(){if(!draft_->has_coordinated_history())return false;draft_->clear_history();++revision_;return true;}
+
 bool AuthoringSession::move(const std::string& id,double dx,double dy){require(std::isfinite(dx)&&std::isfinite(dy),"Invalid vector movement");return transact([&](Draft& next){auto document=next.current();auto at=std::find_if(document.shapes.begin(),document.shapes.end(),[&](const Shape& shape){return shape.id==id;});require(at!=document.shapes.end(),"Unknown vector shape");at->transform.position.x+=dx;at->transform.position.y+=dy;return next.edit(std::move(document));});}
 bool AuthoringSession::add(Template kind,const std::string& id,const std::string& material,double x,double y,double width,double height,bool filled,double outline_width,bool collision){return transact([&](Draft& next){auto document=next.current();require(std::none_of(document.shapes.begin(),document.shapes.end(),[&](const Shape& shape){return shape.id==id;}),"Duplicate vector shape identity");auto shape=make_template(kind,id,material,width,height);shape.transform.position={x,y};shape.filled=filled;shape.outline_width=outline_width;shape.collision=collision;document.shapes.push_back(std::move(shape));return next.edit(std::move(document));});}
 bool AuthoringSession::add_polygon(const std::string& id,const std::string& material,const std::vector<Point>& points,bool filled,double outline_width,bool collision){return transact([&](Draft& next){auto document=next.current();require(std::none_of(document.shapes.begin(),document.shapes.end(),[&](const Shape& shape){return shape.id==id;}),"Duplicate vector shape identity");auto shape=polygon(id,material,points);shape.filled=filled;shape.outline_width=outline_width;shape.collision=collision;document.shapes.push_back(std::move(shape));return next.edit(std::move(document));});}

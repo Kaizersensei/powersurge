@@ -914,6 +914,11 @@ v2d_t brick_spawnpoint(const brick_t* brk)
 {
     return v2d_new(brk->sx, brk->sy);
 }
+bool brick_set_decoration_position(brick_t* brick,int x,int y)
+{
+    if(!brick||!brick_is_alive(brick)||brick_role_preview(brick_id(brick))!=BRR_DECORATION||brick_has_movement_path(brick))return false;
+    brick->x=brick->sx=x;brick->y=brick->sy=y;return true;
+}
 
 /*
  * brick_size()
