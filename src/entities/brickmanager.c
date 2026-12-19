@@ -18,6 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "brickmanager.h"
@@ -86,6 +87,7 @@ struct brickmanager_t
 
     /* how many bricks are there? */
     int brick_count;
+    int max_half_width, max_half_height;
 
     /* world size */
     int world_width;
@@ -181,6 +183,7 @@ brickmanager_t* brickmanager_create()
 
     manager->roi = (brickrect_t){ 0, 0, 0, 0 };
     manager->brick_count = 0;
+    manager->max_half_width = manager->max_half_height = 0;
     manager->world_width = 1;
     manager->world_height = 1;
 
@@ -236,6 +239,14 @@ void brickmanager_add_brick(brickmanager_t* manager, struct brick_t* brick)
     /* add the brick to the bucket */
     bucket_add(bucket, brick);
 
+    /* The spatial hash stores a placement by its centre. Expand queries by
+       the largest half-size so large images remain visible at their edges. */
+    if(!is_moving_brick) {
+        v2d_t size = brick_size(brick);
+        manager->max_half_width = max(manager->max_half_width, (int)ceilf(size.x * 0.5f));
+        manager->max_half_height = max(manager->max_half_height, (int)ceilf(size.y * 0.5f));
+    }
+
     /* increment the brick count */
     manager->brick_count++;
 
@@ -273,6 +284,29 @@ bool brickmanager_move_decoration(brickmanager_t* manager,brick_t* brick,int x,i
     return true;
 }
 
+/* Keep centre-indexed ownership synchronized when a quarter-turn changes bounds. */
+bool brickmanager_orient_decoration(brickmanager_t* manager, brick_t* brick, int orientation)
+{
+    if(!brickmanager_can_move_decoration(manager, brick) || orientation < 0 || orientation > 15) return false;
+    uint64_t oldkey = brick2hash(brick);
+    brickbucket_t* old = fasthash_get(manager->hashtable, oldkey);
+    int index = -1;
+    for(int i = 0; i < darray_length(old->brick); ++i) if(old->brick[i] == brick) { index = i; break; }
+    if(index < 0 || !brick_set_decoration_orientation(brick, (brickflip_t)orientation)) return false;
+    uint64_t newkey = brick2hash(brick);
+    if(newkey != oldkey) {
+        brickbucket_t* next = fasthash_get(manager->hashtable, newkey);
+        if(!next) { next = bucket_ctor(brick_destroy); fasthash_put(manager->hashtable, newkey, next); darray_push(manager->bucket_ref, next); }
+        darray_remove(old->brick, index);
+        bucket_add(next, brick);
+    }
+    v2d_t size = brick_size(brick);
+    manager->max_half_width = max(manager->max_half_width, (int)ceilf(size.x * .5f));
+    manager->max_half_height = max(manager->max_half_height, (int)ceilf(size.y * .5f));
+    brickmanager_recalculate_world_size(manager);
+    return true;
+}
+
 /*
  * brickmanager_remove_all_bricks()
  * Removes all bricks
@@ -288,6 +322,7 @@ void brickmanager_remove_all_bricks(brickmanager_t* manager)
 
     /* reset stats */
     manager->brick_count = 0;
+    manager->max_half_width = manager->max_half_height = 0;
     manager->world_width = 1;
     manager->world_height = 1;
 
@@ -479,10 +514,10 @@ iterator_t* brickmanager_retrieve_active_bricks(const brickmanager_t* manager)
     const brickrect_t* roi = &(manager->roi);
 
     /* for each bucket inside the ROI */
-    int left = roi->left;
-    int top = roi->top;
-    int right = roi->right;
-    int bottom = roi->bottom;
+    int left = max(0, roi->left - manager->max_half_width);
+    int top = max(0, roi->top - manager->max_half_height);
+    int right = roi->right + manager->max_half_width;
+    int bottom = roi->bottom + manager->max_half_height;
 
     right += GRID_SIZE - 1;
     bottom += GRID_SIZE - 1;
@@ -528,10 +563,10 @@ iterator_t* brickmanager_retrieve_active_moving_bricks(const brickmanager_t* man
     const brickrect_t* roi = &(manager->roi);
 
     /* for each bucket inside the ROI */
-    int left = roi->left;
-    int top = roi->top;
-    int right = roi->right;
-    int bottom = roi->bottom;
+    int left = max(0, roi->left - manager->max_half_width);
+    int top = max(0, roi->top - manager->max_half_height);
+    int right = roi->right + manager->max_half_width;
+    int bottom = roi->bottom + manager->max_half_height;
 
     right += GRID_SIZE - 1;
     bottom += GRID_SIZE - 1;

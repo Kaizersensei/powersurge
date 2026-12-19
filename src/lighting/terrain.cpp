@@ -14,7 +14,7 @@ uniform vec3 light_direction,light_color,ambient_color;
 #include "shading.inc"
 R"GLSL(
 void main(){
- vec4 base=texture2D(tex,v_texcoord);if(base.a==0.0)discard;
+ vec4 base=texture2D(tex,v_texcoord);if(base.a==0.0)discard;base.rgb/=base.a;
  vec2 q=v_texcoord/color_storage;
  vec4 normal=texture2D(normal_tex,q*normal_storage);
  vec4 rules=texture2D(properties_tex,q*properties_storage);
@@ -62,7 +62,7 @@ MaterialSample TerrainMaterials::sample(size_t index,int x,int y,const cell::Mat
  if(slot.receive){auto n=at(*slot.normal);double nx=(n.r/255.*2-1)*(v.scale_x<0?-1:1)*v.strength,ny=-(n.g/255.*2-1)*(v.directx?-1:1)*(v.scale_y<0?-1:1)*v.strength;sample.normal=v.strength==0?std::array<double,3>{0,0,1}:unit({slot.cosine*nx-slot.sine*ny,slot.sine*nx+slot.cosine*ny,n.b/255.*2-1});sample.receive=1;sample.roughness=v.roughness;sample.specular=v.specular;sample.emission=v.emission;}return sample;
 }
 MaterialSample mix_materials(MaterialSample a,MaterialSample b,double w){
- auto mix=[&](double x,double y){return x*(1-w)+y*w;};a.color={static_cast<uint8_t>(mix(a.color.r,b.color.r)+.5),static_cast<uint8_t>(mix(a.color.g,b.color.g)+.5),static_cast<uint8_t>(mix(a.color.b,b.color.b)+.5),255};for(int i=0;i<3;++i)a.normal[i]=mix(a.normal[i],b.normal[i]);a.normal=unit(a.normal);a.roughness=mix(a.roughness,b.roughness);a.specular=mix(a.specular,b.specular);a.emission=mix(a.emission,b.emission);a.receive=mix(a.receive,b.receive);return a;
+ auto mix=[&](double x,double y){return x*(1-w)+y*w;};a.color={static_cast<uint8_t>(mix(a.color.r,b.color.r)+.5),static_cast<uint8_t>(mix(a.color.g,b.color.g)+.5),static_cast<uint8_t>(mix(a.color.b,b.color.b)+.5),static_cast<uint8_t>(mix(a.color.a,b.color.a)+.5)};for(int i=0;i<3;++i)a.normal[i]=mix(a.normal[i],b.normal[i]);a.normal=unit(a.normal);a.roughness=mix(a.roughness,b.roughness);a.specular=mix(a.specular,b.specular);a.emission=mix(a.emission,b.emission);a.receive=mix(a.receive,b.receive);return a;
 }
 std::pair<cell::MaterialPixel,cell::MaterialPixel> pack_material(const MaterialSample& m){
  unsigned emission=std::lround(std::clamp(m.emission,0.,100.)/100*65535);

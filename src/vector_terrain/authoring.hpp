@@ -74,7 +74,7 @@ public:
  bool set_collision(const std::string& id,bool enabled);
  bool set_route(const std::string& id,int route);
  bool set_z(const std::string& id,double z);
- bool set_brightness(const std::string& id,int brightness);
+ bool set_brightness(const std::string& id,double brightness);
  bool set_material(const std::string& id,const std::string& material);
  bool duplicate(const std::string& id,const std::string& new_id,double dx,double dy);
  bool erase(const std::string& id);

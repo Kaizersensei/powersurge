@@ -214,12 +214,11 @@ void remove_run(){
  fs::current_path(run.original);if(run.keep){write(run.folder/".keep","Retained authoring/recovery workspace or explicit --keep-lab\n");release_lease();return;}
  delete_payload(run.folder);release_lease();delete_metadata(run.folder);
 }
+std::map<std::string,std::string> content_version(const fs::path& root);
 void copy_content(const fs::path& from,const fs::path& to){
- fs::create_directories(to);
- for(auto& e:fs::recursive_directory_iterator(from)){
-  if(link(e.path()))throw std::runtime_error("Lab fixture links are unsupported");auto dest=to/e.path().lexically_relative(from);
-  if(e.is_directory())fs::create_directory(dest);else if(e.is_regular_file())fs::copy_file(e.path(),dest);
- }
+ auto files=content_version(from);fs::create_directories(to);
+ for(const auto& file:files){auto dest=to/fs::u8path(file.first);fs::create_directories(dest.parent_path());fs::copy_file(from/fs::u8path(file.first),dest);}
+ if(files!=content_version(from)||files!=content_version(to))throw std::runtime_error("Content changed during copy; workspace retained");
 }
 void report(){
  auto dir=run.exe.parent_path()/"lab-reports";
@@ -235,6 +234,8 @@ void report(){
  for(size_t i=10;i<files.size();++i){auto logpath=files[i];logpath.replace_extension(".log");if(!link(logpath))fs::remove(logpath);fs::remove(files[i]);}
  last_report_path=file.u8string();std::printf("PowerSurge lab report: %s\n",file.u8string().c_str());
 }
+fs::path run_content(const Run& active){return active.project?active.project->content():active.folder/"content";}
+bool has_project_content(const fs::path& root){if(fs::is_regular_file(root/"lab-content.marker"))return true;try{auto j=ps::authoring::parse(ps::authoring::read_file(root/"powersurge.project.json"));return j.value("format",0)==2&&j.value("kind",std::string{})=="powersurge-project";}catch(...){return false;}}
 void configure_run(const Profile& profile,std::string entry){
  const std::string identity=profile.id;arguments.clear();pointers.clear();arguments.push_back(run.exe.u8string());run.frames=run.code=0;run.completed=false;run.result.clear();run.error.clear();
   auto local=run.project?run.folder/".powersurge":run.folder;fs::create_directories(local/"user");
@@ -249,7 +250,7 @@ void configure_run(const Profile& profile,std::string entry){
   if(identity=="ui-pilot-check")fs::remove(run.folder/"content/editor-ui.ini");
   if(identity=="environment-check"||identity=="background-check")env("BSL_ENVIRONMENT_TEST","1");
   if(run.automatic&&identity!="walls-check"&&identity!="editor-entry-check"&&identity!="background-setup-check"&&identity!="background-setup-play"&&identity!="background-check"&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="vector-geometry-check"&&identity!="vector-editor-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
-  fs::current_path(run.folder/"content");arguments.insert(arguments.end(),{"--game-folder",(run.folder/"content").u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check"||identity=="editor-entry-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="walls"||identity=="walls-check")arguments.insert(arguments.end(),{"--level","levels/wall-tool.lev"});else if(identity=="vector-course"||identity=="vector-editor-check")arguments.insert(arguments.end(),{"--level","levels/vector-course.lev"});else if(identity=="vector-geometry-check"||identity=="background-setup-check"||identity=="background-setup-play")arguments.insert(arguments.end(),{"--level","levels/cell-plain.lev"});else if(identity=="backgrounds"||identity=="background-check")arguments.insert(arguments.end(),{"--level","levels/background-study.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
+  auto content=run_content(run);fs::current_path(content);arguments.insert(arguments.end(),{"--game-folder",content.u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check"||identity=="editor-entry-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="walls"||identity=="walls-check")arguments.insert(arguments.end(),{"--level","levels/wall-tool.lev"});else if(identity=="vector-course"||identity=="vector-editor-check")arguments.insert(arguments.end(),{"--level","levels/vector-course.lev"});else if(identity=="vector-geometry-check"||identity=="background-setup-check"||identity=="background-setup-play")arguments.insert(arguments.end(),{"--level","levels/cell-plain.lev"});else if(identity=="backgrounds"||identity=="background-check")arguments.insert(arguments.end(),{"--level","levels/background-study.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
   for(auto& a:arguments)pointers.push_back(a.data());pointers.push_back(nullptr);
 }
 int storage_check(){
@@ -304,6 +305,7 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
    while(std::getline(config,line))if(line.rfind("startup=",0)==0||line.rfind("default_lab=",0)==0){selected=line.substr(line.find('=')+1);if(!selected.empty()&&selected.back()=='\r')selected.pop_back();}
    if(selected.empty())throw std::runtime_error("Preview configuration has no startup");
   }
+  if(selected=="frontend"&&!project_storage&&project_path.empty()&&!list&&!check&&!editor_entry_check){if(!fs::is_regular_file(run.exe.parent_path()/"powersurge.project.json"))throw std::runtime_error("Project manifest is missing beside the executable");auto next=project_prepare(run.exe.parent_path());run=take_run(next);configure_run(profile_for("frontend"),{});*argc=int(arguments.size());*argv=pointers.data();return 1;}
   if(project_storage){if(!selected.empty()||!project_path.empty()||arguments.size()!=1)throw std::runtime_error("Project storage check accepts no other launch options");run.code=project_storage_check();return -1;}
   if(!project_path.empty()){if(!selected.empty()||list||check||arguments.size()!=1||run.keep||run.frame_limit)throw std::runtime_error("Project launch accepts only --project");project_start(fs::u8path(project_path));*argc=int(arguments.size());*argv=pointers.data();return 1;}
   if(list){for(auto& p:profiles)if(!p.frontend&&std::string(p.id)!="database-check-play"&&std::string(p.id)!="background-setup-play")std::printf("%s : %s [%s]\n",p.id,p.name,p.automatic?"automatic":"interactive");return -1;}
@@ -318,8 +320,8 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
   if(profile==std::end(profiles))throw std::runtime_error("Unknown lab; use --lab-list");
   if(arguments.size()!=1)throw std::runtime_error("Lab owns launch configuration; use --lab, --lab-frames and --keep-lab only");
   run.root=storage();clean_stale(run.root);run.original=fs::current_path();
-  auto seed=seed_override.empty()?run.exe.parent_path()/"labs/content":seed_override;
-  if(!fs::exists(seed/"lab-content.marker"))throw std::runtime_error("Lab fixture pack is missing beside the executable");
+  auto seed=seed_override.empty()?run.exe.parent_path():seed_override;
+  if(!has_project_content(seed))throw std::runtime_error("Project content is missing beside the executable");
   std::random_device random;
   for(int i=0;i<10;++i){run.folder=run.root/("run-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())+"-"+std::to_string(random()));if(fs::create_directory(run.folder))break;if(i==9)throw std::runtime_error("Cannot create unique lab run");}
   if(!take_lease(run.folder))throw std::runtime_error("Cannot lock lab run");
@@ -342,7 +344,6 @@ extern "C" void ps_lab_tick(){
  if(run.id=="walls-check"){
   static unsigned long long epoch=0;static int phase=0,checks=0,next_frame=30;static bool was_embedded=false,keep=false;
   if(epoch!=generation){epoch=generation;phase=checks=0;next_frame=30;was_embedded=run.embedded;keep=run.keep;}
-  if(phase==2&&(run.frames==next_frame-8||run.frames==next_frame-6||run.frames==next_frame-4)){float x=0,y=0;if(!ps_hub_wall_test_add_point(&x,&y)){run.code=1;run.error="Wall Add rectangle control not visible for pointer proof";run.completed=true;}else bsl_shell_wall_test_pointer(run.frames==next_frame-8?0:run.frames==next_frame-6?1:2,x,y);}
   if(phase==3&&(run.frames==next_frame-22||run.frames==next_frame-20||run.frames==next_frame-18||run.frames==next_frame-16)){auto size=video_get_window_size();float x=size.x*.45f,y=size.y*.44f;if(run.frames>=next_frame-18){x+=120;y+=80;}bsl_shell_wall_test_pointer(run.frames==next_frame-22||run.frames==next_frame-18?0:run.frames==next_frame-20?1:2,x,y);}
   if(phase==3&&(run.frames==next_frame-10||run.frames==next_frame-8||run.frames==next_frame-6||run.frames==next_frame-4)){static float x=0,y=0;if(run.frames==next_frame-10&&!ps_hub_wall_test_handle_point(&x,&y)){run.code=1;run.error="Wall resize handle unavailable";run.completed=true;}else{float dx=run.frames>=next_frame-6?64:0;bsl_shell_wall_test_pointer(run.frames==next_frame-10||run.frames==next_frame-6?0:run.frames==next_frame-8?1:2,x+dx,y);}}
   if(run.frames>=next_frame&&!bsl_host_boot_busy()&&!run.completed){
@@ -448,7 +449,7 @@ extern "C" unsigned long long ps_lab_generation(){return generation;}
 extern "C" bool ps_lab_home(bool discard_level_edits){
  if(!pending_lab.empty()||owned_busy()||project_pending()||project_resume||(ps_lab_automatic()&&!editor_entry_check)){bsl_shell_note("navigation","Stop the owned test or pending project transition before returning to the main menu.",1);return false;}
  BslShellState state{};bsl_shell_snapshot(&state);if(((state.terrain_dirty||state.placements_dirty)&&!discard_level_edits)||ps_hub_has_drafts()){bsl_shell_note("navigation","Save or resolve all level and database drafts before returning to the main menu.",1);return false;}
- try{auto seed=ps::project::plain(run.exe.parent_path()/"labs/content");if(!fs::is_regular_file(seed/"lab-content.marker")||!fs::is_regular_file(seed/"quests/editor-home.qst")||!fs::is_regular_file(seed/"levels/presentation/mainmenu.lev")||!fs::is_regular_file(seed/"levels/presentation/title.lev"))throw std::runtime_error("Application menu resources are missing; project remains open");pending_seed=seed;pending_entry="quests/editor-home.qst";pending_lab="frontend";ps_hub_suspend_for_transition();engine_restart(nullptr);return true;}catch(const std::exception& e){pending_seed.clear();pending_entry.clear();pending_lab.clear();bsl_shell_note("navigation",e.what(),2);return false;}
+ try{auto seed=ps::project::plain(run.project?run_content(run):run.exe.parent_path());if(!has_project_content(seed)||!fs::is_regular_file(seed/"quests/editor-home.qst")||!fs::is_regular_file(seed/"levels/presentation/mainmenu.lev")||!fs::is_regular_file(seed/"levels/presentation/title.lev"))throw std::runtime_error("Application menu resources are missing; project remains open");pending_seed=seed;pending_entry="quests/editor-home.qst";pending_lab="frontend";ps_hub_suspend_for_transition();engine_restart(nullptr);return true;}catch(const std::exception& e){pending_seed.clear();pending_entry.clear();pending_lab.clear();bsl_shell_note("navigation",e.what(),2);return false;}
 }
 extern "C" bool ps_lab_spawn(const char* id){
  if(!id||!pending_lab.empty()||owned_busy()||project_pending()){bsl_shell_note("test","Stop the owned test before selecting another laboratory.",1);return false;}
@@ -461,7 +462,7 @@ extern "C" bool ps_lab_apply_switch(commandline_t* cmd){
  if(owned_pending())return owned_apply(cmd);
  if(pending_lab.empty())return true;
  auto next=std::move(pending_lab);pending_lab.clear();
- auto exe=run.exe.u8string();auto source=std::move(pending_seed);pending_seed.clear();auto entry=std::move(pending_entry);pending_entry.clear();if(!ps_hub_release_project()){bsl_shell_note("project","Unsaved drafts prevented laboratory replacement.",2);return false;}if(editor_entry_check)finish_current();else ps_lab_finish();
+ auto exe=run.exe.u8string();auto source=std::move(pending_seed);pending_seed.clear();auto entry=std::move(pending_entry);pending_entry.clear();if(next=="frontend"&&run.project){if(!ps_hub_release_project())return false;if(!bsl_host_begin_lab_run())return false;configure_run(profile_for("frontend"),std::move(entry));*cmd=commandline_parse(int(arguments.size()),pointers.data());return true;}if(!ps_hub_release_project()){bsl_shell_note("project","Unsaved drafts prevented laboratory replacement.",2);return false;}if(editor_entry_check)finish_current();else ps_lab_finish();
  if(!bsl_host_begin_lab_run()){run.code=1;std::fprintf(stderr,"Previous gameplay bindings survived teardown; laboratory refused.\n");return false;}
  run=Run{};seed_override=std::move(source);entry_override=std::move(entry);
  char option[]="--lab";char* av[]={exe.data(),option,next.data()};char** args=av;int argc=3;
@@ -482,7 +483,7 @@ extern "C" bool ps_lab_test_project(const char* folder){
  try{
   if(!run.automatic){PsLabTestRequest request{1,PS_TEST_LAUNCH,0,generation,folder,true};return ps_lab_test_request(&request,nullptr)==PS_TEST_ACCEPTED;}
   if(!run.active||!folder||!pending_lab.empty())return false;auto source=fs::canonical(fs::u8path(folder));
-  if(link(source)||!fs::is_regular_file(source/"database/project.json")||!fs::is_regular_file(source/"lab-content.marker"))return false;
+  if(link(source)||!fs::is_regular_file(source/"database/project.json")||!has_project_content(source))return false;
   std::string entry=bsl_engine_level_file();if(entry.empty()||entry.find("presentation/")!=std::string::npos)entry="levels/cell-terrain.lev";
   if(!fs::is_regular_file(source/entry))return false;
   if(source==fs::canonical(run.folder/"content")){if(run.automatic&&!run.keep)seed_cleanup=run.folder;ps_lab_retain_authoring("Authoring source retained for snapshot test");}
@@ -495,7 +496,7 @@ extern "C" void ps_lab_mark_saved(){
   if(run.project){project_saved();return;}
   if(owned_test.source){if(content_version(run.folder/"content")!=owned_test.files){run.keep=true;write(run.folder/".keep","Explicitly saved test-only content retained; not merged into source\n");bsl_shell_note("workspace","Saved test-only content retained separately; Stop does not merge it into the source.",0);}return;}
 
-  auto seed=seed_override.empty()?run.exe.parent_path()/"labs/content":seed_override;
+  auto seed=seed_override.empty()?run.exe.parent_path():seed_override;
   for(const auto* name:{"levels","terrain","database"}){
    auto folder=run.folder/"content"/name;if(!fs::exists(folder))continue;
    for(auto& e:fs::recursive_directory_iterator(folder))if(e.is_regular_file()&&!link(e.path())){
@@ -593,7 +594,7 @@ void editor_entry_check_tick(){
    if(editor_entry_phase==0){
     editor_entry_suite.root=storage();editor_entry_suite.original=run.original;editor_entry_suite.folder=editor_entry_suite.root/("run-editor-entry-"+ps::project::stamp());
     check(fs::create_directory(editor_entry_suite.folder),"Cannot allocate owned Editor proof suite");write(editor_entry_suite.folder/".owner",std::string(run_magic)+editor_entry_suite.folder.filename().u8string()+"\n");check(take_lease_for(editor_entry_suite,editor_entry_suite.folder),"Cannot lease Editor proof suite");editor_entry_check_root=editor_entry_suite.folder;
-    const char* progress=std::getenv("BSL_PROGRESS_PATH");editor_entry_menu_progress=progress?progress:"";check(!fs::exists(editor_entry_check_root/"Bundled"),"Owned bundled fixture already exists");ps::project::create(run.exe.parent_path()/"labs/content",editor_entry_check_root/"Bundled","Bundled proof","levels/editor-base.lev");check(fs::is_regular_file(editor_entry_check_root/"Bundled/powersurge.project.json"),"Bundled fixture not prepared");
+    const char* progress=std::getenv("BSL_PROGRESS_PATH");editor_entry_menu_progress=progress?progress:"";check(!fs::exists(editor_entry_check_root/"Bundled"),"Owned bundled fixture already exists");ps::project::create(run.exe.parent_path(),editor_entry_check_root/"Bundled","Bundled proof","levels/editor-base.lev");check(fs::is_regular_file(editor_entry_check_root/"Bundled/powersurge.project.json"),"Bundled fixture not prepared");
    }else check(read(editor_entry_check_root/"Bundled/content/levels/editor-base.lev")==editor_entry_source,"Leaving Editor changed the persistent source");
    auto* direction=surgescript_var_set_number(surgescript_var_create(),3);const surgescript_var_t* args[]={direction};auto* result=surgescript_var_create();surgescript_object_call_function(menu.menu,"moveSelection",args,1,result);int selected=int(surgescript_var_get_number(result));surgescript_var_destroy(result);surgescript_var_destroy(direction);check(selected==3,"Main menu Editor is not the fourth action");
    surgescript_object_call_function(menu.menu,"activate",nullptr,0,nullptr);check(project_next.has_value(),ps_lab_editor_error());run.completed=true;run.code=0;run.result="{\"passed\":true,\"phase\":\"opening_owned_editor\"}";++editor_entry_phase;return;

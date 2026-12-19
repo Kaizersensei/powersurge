@@ -4,19 +4,8 @@ struct RenderFormCombo {~RenderFormCombo(){ImGui::EndCombo();}};
 void render_form_shape(Json j){auto kind=j.at("kind").get<std::string>();if(kind=="lighting_profile"){j["sun"]=nullptr;j["moon"]=nullptr;}if(kind=="terrain_material_library")for(auto& m:j.at("materials")){m["shader"]=nullptr;if(m.contains("parameters"))render_require(m["parameters"].is_object(),"Invalid material parameter object");m["parameters"]=Json::object();}compile_render({j});}
 // Physical texture choices retain their explicit path; selecting one only changes the shared draft. Signed: President.
 std::vector<std::string> material_texture_choices;std::string material_texture_root,material_texture_filter;
-bool material_texture_link(const fs::path& path){
-#ifdef _WIN32
- auto flags=GetFileAttributesW(path.c_str());return flags!=INVALID_FILE_ATTRIBUTES&&(flags&FILE_ATTRIBUTE_REPARSE_POINT);
-#else
- return fs::is_symlink(fs::symlink_status(path));
-#endif
-}
 void material_scan_textures(){
- if(!workspace)throw std::runtime_error("Open a project before browsing textures");std::vector<std::string> found;auto root=workspace->root();
- for(auto folder:{"textures","images/textures"}){auto directory=root;bool safe=true;for(auto& part:fs::u8path(folder)){directory/=part;if(material_texture_link(directory)){safe=false;break;}}if(!safe||!fs::is_directory(directory))continue;
-  std::error_code error;fs::recursive_directory_iterator it(directory,fs::directory_options::none,error),end;if(error)throw std::runtime_error("Cannot scan texture folder");
-  for(;it!=end;it.increment(error)){if(error)throw std::runtime_error("Cannot scan texture folder");if(material_texture_link(it->path())){it.disable_recursion_pending();continue;}if(!it->is_regular_file())continue;auto name=it->path().lexically_relative(root).generic_u8string();if(!render_path(name,folder==std::string("textures")?"textures/":"images/textures/",".png"))continue;if(found.size()>=65536)throw std::runtime_error("Texture list exceeds 65536 files");found.push_back(std::move(name));}if(error)throw std::runtime_error("Cannot finish texture scan");
- }std::sort(found.begin(),found.end());material_texture_choices.swap(found);material_texture_root=root.u8string();
+ if(!workspace)throw std::runtime_error("Open a project before browsing textures");auto root=workspace->root();auto found=ps::assets::pngs(root,{"textures","images/textures"});found.erase(std::remove_if(found.begin(),found.end(),[](const auto& name){return !(render_path(name,"textures/",".png")||render_path(name,"images/textures/",".png"));}),found.end());material_texture_choices.swap(found);material_texture_root=root.u8string();
 }
 void material_texture_picker(Json& material){
  if(workspace&&material_texture_root!=workspace->root().u8string()){material_texture_choices.clear();material_texture_root.clear();}

@@ -1,6 +1,7 @@
 // Database prefab graph validation. Runtime placement and export are not bound yet. Signed: President.
 #pragma once
 #include "documents.hpp"
+#include "brightness.hpp"
 #include "../vector_terrain/tools.hpp"
 #include "../vector_terrain/collision.hpp"
 #include "../vector_terrain/world.hpp"
@@ -103,7 +104,7 @@ inline PrefabDependencies validate_prefab(const Json& record){
    if(node.contains("flip_x"))prefab_require(node["flip_x"].is_boolean(),"Decoration horizontal flip must be boolean");
    if(node.contains("flip_y"))prefab_require(node["flip_y"].is_boolean(),"Decoration vertical flip must be boolean");
    if(node.contains("z")){double z=prefab_number(node["z"]);prefab_require(z>=0&&z<=1,"Decoration Z-layer must be between 0 and 1");}
-   if(node.contains("brightness")){prefab_require(node["brightness"].is_number_integer(),"Decoration brightness must be an integer");double brightness=node["brightness"].get<double>();prefab_require(brightness>=0&&brightness<=15,"Decoration brightness must be between 0 and 15");}deps.images.insert(source);
+   (void)brightness_read(node);deps.images.insert(source);
   }else if(kind=="actor"||kind=="object"){auto reference=prefab_text(node,"definition");prefab_validate_entity_instance(node);deps.definitions.insert(reference);(kind=="actor"?deps.actors:deps.objects).insert(reference);}
   else throw std::runtime_error("Unsupported prefab member kind");
  }
@@ -164,12 +165,12 @@ inline std::vector<PrefabTerrainMember> prefab_prepare_terrain_members(const Jso
  return result;
 }
 // Image-space flips are applied to texture coordinates before the parent transform.
-struct PrefabDecorationMember {std::string instance_id,member_id,source;PrefabMatrix node_to_world;double z=.5;int brightness=15;bool flip_x=false,flip_y=false;};
+struct PrefabDecorationMember {std::string instance_id,member_id,source;PrefabMatrix node_to_world;double z=.5,brightness=1.;bool flip_x=false,flip_y=false;};
 struct PrefabDecorationVertex {ps::vector_terrain::Point position;double u=0,v=0;};
 inline std::vector<PrefabDecorationMember> prefab_prepare_decoration_members(const Json& record,const std::string& instance_id,const PrefabMatrix& instance_to_world){
  prefab_validate_instance(instance_id,instance_to_world);auto transforms=prefab_composed_transforms(record);std::vector<PrefabDecorationMember> result;
  for(const auto& node:record.at("nodes"))if(prefab_text(node,"kind")=="decoration"){
-  auto id=prefab_text(node,"id");result.push_back({instance_id,id,prefab_text(node,"source"),prefab_multiply(instance_to_world,transforms.at(id)),node.value("z",.5),node.value("brightness",15),node.value("flip_x",false),node.value("flip_y",false)});
+  auto id=prefab_text(node,"id");result.push_back({instance_id,id,prefab_text(node,"source"),prefab_multiply(instance_to_world,transforms.at(id)),node.value("z",.5),brightness_read(node),node.value("flip_x",false),node.value("flip_y",false)});
  }
  return result;
 }
@@ -243,7 +244,7 @@ inline std::string prefab_add_terrain(Json& record,const std::string& parent,ps:
 }
 inline std::string prefab_add_decoration(Json& record,const std::string& parent,const std::string& source){
  validate_prefab(record);prefab_require(prefab_decoration_path(source),"Decoration source must be a PNG below images/decoration");auto id=prefab_member_id(record,"decoration");
- Json copy=record;copy["nodes"].push_back({{"id",id},{"name","Decoration"},{"kind","decoration"},{"parent",parent},{"transform",{{"position",{0,0}},{"rotation",0},{"scale",{1,1}}}},{"source",source},{"z",0.5},{"brightness",15},{"flip_x",false},{"flip_y",false}});validate_prefab(copy);record=std::move(copy);return id;
+ Json copy=record;copy["nodes"].push_back({{"id",id},{"name","Decoration"},{"kind","decoration"},{"parent",parent},{"transform",{{"position",{0,0}},{"rotation",0},{"scale",{1,1}}}},{"source",source},{"z",0.5},{"brightness_factor",1.0},{"flip_x",false},{"flip_y",false}});validate_prefab(copy);record=std::move(copy);return id;
 }
 inline ps::vector_terrain::Point prefab_capture_parent(const Json& record,const std::string& parent){
  if(parent.empty())return {};auto matrices=prefab_composed_transforms(record);auto found=matrices.find(parent);prefab_require(found!=matrices.end(),"Prefab capture parent is missing");const auto& m=found->second;constexpr double epsilon=1e-9;prefab_require(std::abs(m.xx-1)<epsilon&&std::abs(m.yy-1)<epsilon&&std::abs(m.xy)<epsilon&&std::abs(m.yx)<epsilon,"Capture into rotated or scaled groups is not supported; choose the root or a translation-only group");return {m.tx,m.ty};
@@ -255,11 +256,19 @@ inline ps::vector_terrain::Point prefab_capture_anchor(Json& record,ps::vector_t
  prefab_require(std::isfinite(source.x)&&std::isfinite(source.y)&&std::abs(source.x)<=1e9&&std::abs(source.y)<=1e9,"Capture origin outside supported coordinates");
  if(!record.contains("capture_anchor")){for(const auto& node:record.at("nodes"))prefab_require(prefab_text(node,"kind")=="group","Existing members have no capture anchor; define one or use a new prefab");record["capture_anchor"]=Json::array({source.x,source.y});}const auto& a=record.at("capture_anchor");prefab_require(a.is_array()&&a.size()==2,"Invalid prefab capture anchor");return {prefab_number(a[0]),prefab_number(a[1])};
 }
-inline std::string prefab_capture_decoration(Json& record,const std::string& parent,const std::string& source,const std::string& name,double z,int brightness,bool flip_x,bool flip_y){
- Json copy=record;auto id=prefab_add_decoration(copy,parent,source);auto& node=copy["nodes"].back();if(!name.empty())node["name"]=name;node["z"]=z;node["brightness"]=brightness;node["flip_x"]=flip_x;node["flip_y"]=flip_y;validate_prefab(copy);record=std::move(copy);return id;
+inline std::string prefab_capture_decoration(Json& record,const std::string& parent,const std::string& source,const std::string& name,double z,double brightness,bool flip_x,bool flip_y){
+ Json copy=record;auto id=prefab_add_decoration(copy,parent,source);auto& node=copy["nodes"].back();if(!name.empty())node["name"]=name;node["z"]=z;brightness_write(node,brightness);node["flip_x"]=flip_x;node["flip_y"]=flip_y;validate_prefab(copy);record=std::move(copy);return id;
 }
-inline std::string prefab_capture_decoration_at(Json& record,const std::string& parent,const std::string& source,const std::string& name,double z,int brightness,bool flip_x,bool flip_y,ps::vector_terrain::Point position){
+inline std::string prefab_capture_decoration_at(Json& record,const std::string& parent,const std::string& source,const std::string& name,double z,double brightness,bool flip_x,bool flip_y,ps::vector_terrain::Point position){
  validate_prefab(record);auto parent_offset=prefab_capture_parent(record,parent);Json copy=record;auto anchor=prefab_capture_anchor(copy,position);auto id=prefab_capture_decoration(copy,parent,source,name,z,brightness,flip_x,flip_y);double x=position.x-anchor.x-parent_offset.x,y=position.y-anchor.y-parent_offset.y;prefab_require(std::isfinite(x)&&std::isfinite(y),"Decoration capture offset overflow");copy["nodes"].back()["transform"]["position"]=Json::array({x,y});validate_prefab(copy);record=std::move(copy);return id;
+}
+// Preserve the level placement's upper-left bounds when rotating about the image origin.
+inline void prefab_capture_decoration_orientation(Json& node,int turns,int width,int height){
+ prefab_require(turns>=0&&turns<4,"Invalid decoration orientation");if(!turns)return;
+ prefab_require(width>0&&height>0,"Rotated decoration requires image dimensions");auto& transform=node.at("transform");auto& position=transform.at("position");
+ if(turns==1||turns==2)position[0]=prefab_number(position[0])+(turns==1?height:width);
+ if(turns==2||turns==3)position[1]=prefab_number(position[1])+(turns==2?height:width);
+ transform["rotation"]=turns*90;
 }
 inline std::string prefab_capture_terrain(Json& record,const std::string& parent,const std::string& encoded){
  validate_prefab(record);auto parent_offset=prefab_capture_parent(record,parent);auto selected=ps::vector_terrain::decode(encoded);prefab_require(!selected.shapes.empty(),"Select terrain to capture");
@@ -292,10 +301,10 @@ inline void prefab_copy_known_fields(const Json& value,std::initializer_list<con
 inline void prefab_copy_check_member(const Json& node){
  auto kind=prefab_text(node,"kind");prefab_require(kind=="group"||kind=="terrain"||kind=="decoration","Duplicating actor or object members is not available yet");
  if(kind=="group")prefab_copy_known_fields(node,{"id","name","kind","parent","transform"});
- else if(kind=="decoration")prefab_copy_known_fields(node,{"id","name","kind","parent","transform","source","z","brightness","flip_x","flip_y"});
+ else if(kind=="decoration")prefab_copy_known_fields(node,{"id","name","kind","parent","transform","source","z","brightness","brightness_factor","flip_x","flip_y"});
  else {
   prefab_copy_known_fields(node,{"id","name","kind","parent","transform","shape"});const auto& shape=node.at("shape");
-  prefab_copy_known_fields(shape,{"id","name","material","position","rotation","scale","collision","route","z","brightness","blend","blend_cells","filled","outline_width","contours","frame"});
+  prefab_copy_known_fields(shape,{"id","name","material","position","rotation","scale","collision","route","z","brightness","brightness_factor","blend","blend_cells","filled","outline_width","contours","frame"});
   for(const auto& contour:shape.at("contours")){prefab_copy_known_fields(contour,{"id","closed","hole","width","nodes","samples"});for(const auto& point:contour.at("nodes"))prefab_copy_known_fields(point,{"id","position","in","out","curve"});}
  }
  prefab_copy_known_fields(node.at("transform"),{"position","rotation","scale"});

@@ -1,5 +1,6 @@
 // Prepare every prefab decoration image and quad before a scene may use them. Signed: President.
 #include "prefab_decoration_visuals.hpp"
+#include "../core/brightness_scope.hpp"
 #include "prefab_records.hpp"
 extern "C" {
 #include "../core/asset.h"
@@ -46,7 +47,7 @@ const std::string& PrefabDecorationVisuals::member_id(size_t index)const{return 
 bool PrefabDecorationVisuals::contains(size_t index,double x,double y)const{return prefab_decoration_quad_contains(data_->entries.at(index).quad,x,y);}
 bool PrefabDecorationVisuals::visible(size_t index,double l,double t,double r,double b)const{const auto& e=data_->entries.at(index);return e.right>l&&e.left<r&&e.bottom>t&&e.top<b;}
 void PrefabDecorationVisuals::draw(size_t index,double camera_x,double camera_y,double width,double height)const{
- prefab_require(std::isfinite(camera_x)&&std::isfinite(camera_y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid prefab decoration viewport");const auto& e=data_->entries.at(index);double left=camera_x-width*.5,top=camera_y-height*.5;float light=e.member.brightness/15.0f;auto tint=al_map_rgba_f(light,light,light,1);ALLEGRO_VERTEX vertices[4]{};
- for(size_t i=0;i<4;i++){const auto& v=e.quad[i];vertices[i]={float(v.position.x-left),float(v.position.y-top),0,float(v.u),float(v.v),tint};}DrawHold hold;al_draw_prim(vertices,nullptr,IMAGE2BITMAP(e.image.get()),0,4,ALLEGRO_PRIM_TRIANGLE_FAN);
+ prefab_require(std::isfinite(camera_x)&&std::isfinite(camera_y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid prefab decoration viewport");const auto& e=data_->entries.at(index);double left=camera_x-width*.5,top=camera_y-height*.5;float light=float(e.member.brightness),tint_light=std::min(light,1.f);auto tint=al_map_rgba_f(tint_light,tint_light,tint_light,1);ALLEGRO_VERTEX vertices[4]{};
+ for(size_t i=0;i<4;i++){const auto& v=e.quad[i];vertices[i]={float(v.position.x-left),float(v.position.y-top),0,float(v.u),float(v.v),tint};}DrawHold hold;ps::render::BrightnessScope brightness(light);al_draw_prim(vertices,nullptr,IMAGE2BITMAP(e.image.get()),0,4,ALLEGRO_PRIM_TRIANGLE_FAN);
 }
 }

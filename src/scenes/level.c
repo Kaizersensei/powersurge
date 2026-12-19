@@ -35,6 +35,7 @@ extern void scripting_update_bor(void);
 #include <string.h>
 #include <ctype.h>
 #include <math.h>
+#include <float.h>
 #include "level.h"
 #include "../environment/sky.h"
 #include "../environment/background_runtime.h"
@@ -389,6 +390,7 @@ static int* editor_brick; /* an array of all valid brick numbers */
 static int editor_brick_count; /* length of editor_brick */
 static bricklayer_t editor_layer; /* current layer */
 static brickflip_t editor_flip; /* flip flags */
+static bool editor_random_flip_h=false, editor_random_flip_v=false, editor_random_rotation=false;
 static void editor_brick_init();
 static void editor_brick_release();
 static int editor_brick_index(int brick_id); /* index of brick_id at editor_brick[] */
@@ -401,7 +403,7 @@ static void editor_brick_cycle_filter(int delta);
 static bool bsl_brick_style_input(void);
 static bool bsl_workflow_input(void);
 static int editor_stamp_z=-1;
-static int editor_stamp_brightness=15;
+static double editor_stamp_brightness=1.0;
 static char editor_stamp_texture[65];
 static bool editor_texture_pending;
 static uint64_t editor_texture_target;
@@ -519,11 +521,11 @@ typedef struct editor_action_t {
     v2d_t obj_position;
     v2d_t obj_old_position;
     bricklayer_t layer;
-    brickflip_t flip;
+    brickflip_t flip, flip_before;
     uint64_t ssobj_id;
     v2d_t move_world_before, move_world_after;
     uint64_t brick_uid;
-    int brightness, brightness_before;
+    double brightness, brightness_before;
     int z_override, z_before;
     char texture_id[65],texture_before[65];
     int parameter_field;
@@ -565,7 +567,7 @@ static bool editor_action_release_coordinated(void);
 static void editor_action_undo();
 static void shell_mark_dirty(void);
 static void editor_action_redo();
-static editor_action_t bsl_brick_style_action(brick_t*,int,const char*);
+static editor_action_t bsl_brick_style_action(brick_t*,double,const char*);
 static editor_action_t editor_action_commit(editor_action_t action);
 static void editor_action_register(editor_action_t action); /* internal */
 static editor_action_list_t* editor_action_delete_list(editor_action_list_t *list); /* internal */
@@ -906,7 +908,7 @@ int level_save(const char *filepath)
         brickflip_t flip = brick_flip(brick);
 
         al_fprintf(fp,
-            "brick %d %d %d%s%s%s%s%s%s brightness:%d texture:%s z:%d uid:%016llx\n",
+            "brick %d %d %d%s%s%s%s%s%s brightness_factor:%.17g texture:%s z:%d uid:%016llx\n",
 
             brick_id(brick),
             (int)(spawn_point.x), (int)(spawn_point.y),
@@ -1259,7 +1261,11 @@ bool level_interpret_body_line(const char* filepath, int fileline, levparser_com
                     for(int j=3;j<param_count;j++){
                         if(!strncmp(param[j],"brightness:",11)){
                             char* end;long value=strtol(param[j]+11,&end,10);
-                            if(brightness_seen||end==param[j]+11||*end||value<0||value>15)fatal_error("Invalid brick brightness");
+                            if(brightness_seen||end==param[j]+11||*end||value<0||value>15)fatal_error("Invalid legacy brightness");
+                            brick_set_brightness(placed,value/15.0);brightness_seen=true;
+                        }else if(!strncmp(param[j],"brightness_factor:",18)){
+                            char* end;double value=strtod(param[j]+18,&end);
+                            if(brightness_seen||end==param[j]+18||*end||!isfinite(value)||value<0||value>FLT_MAX)fatal_error("Invalid brightness factor");
                             brick_set_brightness(placed,value);brightness_seen=true;
                         }else if(!strncmp(param[j],"z:",2)){
                             char* end;long value=strtol(param[j]+2,&end,10);
@@ -1418,8 +1424,12 @@ void level_init(void *path_to_lev_file)
     const char *filepath = (const char*)path_to_lev_file;
 
     logfile_message("level_init()");
-    bsl_presentation_loading_begin();
-    video_display_loading_screen();
+    /* Intro, title and main menu form one continuous presentation. */
+    bool seamless_presentation = filepath && (!strcmp(filepath, "levels/presentation/intro.lev") || !strcmp(filepath, "levels/presentation/title.lev") || !strcmp(filepath, "levels/presentation/mainmenu.lev"));
+    if(!seamless_presentation) {
+        bsl_presentation_loading_begin();
+        video_display_loading_screen();
+    }
 
     /* initialize variables */
     player = NULL;
@@ -1489,7 +1499,8 @@ void level_init(void *path_to_lev_file)
     video_set_immersive(true); /* enable immersive mode during gameplay */
 
     /* done! */
-    bsl_presentation_loading_end();
+    if(!seamless_presentation)
+        bsl_presentation_loading_end();
     logfile_message("level_init() ok");
 }
 
@@ -4016,16 +4027,18 @@ void editor_update()
     /* change brick flip mode */
     if(editorcmd_is_triggered(editor_cmd, "flip-next")) {
         if(editor_selected_entity_type == EDT_BRICK) {
-            int delta = (3 + editor_flip) / 2;
-            editor_flip = (editor_flip + delta) & BRF_VHFLIP;
+            int low = editor_flip & BRF_VHFLIP;
+            int delta = (3 + low) / 2;
+            editor_flip = (editor_flip & BRF_ROT_MASK) | ((low + delta) & BRF_VHFLIP);
         }
         else
             sound_play(SFX_DENY);
     }
     else if(editorcmd_is_triggered(editor_cmd, "flip-previous")) {
         if(editor_selected_entity_type == EDT_BRICK) {
-            int delta = 2 + editor_flip + editor_flip / 2;
-            editor_flip = (editor_flip + delta) & BRF_VHFLIP;
+            int low = editor_flip & BRF_VHFLIP;
+            int delta = 2 + low + low / 2;
+            editor_flip = (editor_flip & BRF_ROT_MASK) | ((low + delta) & BRF_VHFLIP);
         }
         else
             sound_play(SFX_DENY);
@@ -4924,8 +4937,13 @@ void editor_draw_object(enum editor_entity_type obj_type, int obj_id, v2d_t posi
     }
 
     /* drawing the object */
-    if(cursor != NULL)
-        image_draw_trans(cursor, (int)(position.x-offset.x), (int)(position.y-offset.y), alpha, flags);
+    if(cursor != NULL) {
+        if(obj_type==EDT_BRICK && brick_role_preview(obj_id)==BRR_DECORATION && (editor_flip&BRF_ROT_MASK)) {
+            bool sideways=(editor_flip&BRF_ROT90)!=0;int w=image_width(cursor),h=image_height(cursor);
+            float angle=-((editor_flip&BRF_ROT_MASK)>>2)*1.5707963267948966f;
+            image_draw_rotated_trans(cursor,(int)position.x+(sideways?h:w)/2,(int)position.y+(sideways?w:h)/2,w/2,h/2,angle,alpha,flags);
+        } else image_draw_trans(cursor, (int)(position.x-offset.x), (int)(position.y-offset.y), alpha, flags);
+    }
 }
 
 
@@ -5080,7 +5098,7 @@ const char* editor_ssobj_name(int entity_index)
 /* level editor: bricks */
 void editor_brick_init()
 {
-    editor_stamp_brightness=15;editor_stamp_z=-1;editor_stamp_texture[0]=0;editor_texture_pending=false;editor_texture_target=0;editor_texture_release=false;
+    editor_stamp_brightness=1.0;editor_stamp_z=-1;editor_stamp_texture[0]=0;editor_texture_pending=false;editor_texture_target=0;editor_texture_release=false;
     editor_layer=BRL_DEFAULT;editor_flip=BRF_NOFLIP;
     editor_brick_filter_count=0;editor_brick_filter=0;
     editor_brick=brickset_loaded()?mallocx(brickset_size()*sizeof(*editor_brick)):NULL;
@@ -5671,8 +5689,15 @@ void editor_status_display(const char* message, int argc, const char** argv)
 {
     font_set_textargumentsv(editor_status_font, argc, argv);
     font_set_text(editor_status_font, "%s", message);
-    bsl_shell_note("editor",message[0]=='$'?lang_getstring(message+1,(char[1024]){0},1024):message,0);
-    bsl_shell_note("editor",message[0]=='$'?lang_getstring(message+1,(char[1024]){0},1024):message,0);
+    char translated[1024]={0}, resolved[2048]={0};
+    const char* text=message[0]=='$'?lang_getstring(message+1,translated,sizeof translated):message;
+    size_t used=0;
+    while(*text && used+1<sizeof resolved) {
+        if(text[0]=='$' && text[1]>='1' && text[1]<='9' && text[1]-'1'<argc && argv && argv[text[1]-'1']) {
+            const char* value=argv[text[1]-'1'];while(*value && used+1<sizeof resolved)resolved[used++]=*value++;text+=2;
+        } else resolved[used++]=*text++;
+    }
+    resolved[used]='\0';bsl_shell_note("editor",resolved,0);
     editor_status_timer = EDITOR_STATUS_TIMEOUT;
 }
 
@@ -5691,7 +5716,12 @@ editor_action_t editor_action_entity_new(int is_new_object, enum editor_entity_t
     o.obj_old_position = obj_position;
     o.layer = editor_layer;
     o.flip = editor_flip;
-    o.brightness=obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_DECORATION?editor_stamp_brightness:15;
+    if(is_new_object && obj_type==EDT_BRICK && brick_role_preview(obj_id)==BRR_DECORATION) {
+        if(editor_random_flip_h) o.flip = (o.flip & ~BRF_HFLIP) | (random(2) ? BRF_HFLIP : 0);
+        if(editor_random_flip_v) o.flip = (o.flip & ~BRF_VFLIP) | (random(2) ? BRF_VFLIP : 0);
+        if(editor_random_rotation) o.flip = (o.flip & BRF_VHFLIP) | (random(4) << 2);
+    }
+    o.brightness=obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_DECORATION?editor_stamp_brightness:1.0;
     o.z_override=obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_DECORATION?editor_stamp_z:-1;
     if(obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_COLLISION)str_cpy(o.texture_id,editor_stamp_texture,sizeof o.texture_id);
     o.ssobj_id = 0;
@@ -6034,6 +6064,8 @@ editor_action_t editor_action_commit(editor_action_t action)
     if(action.type==EDA_BRICKSTYLE||action.type==EDA_RESTOREBRICKSTYLE){
         brick_t* brick=bsl_brick_by_uid(action.brick_uid);bool restore=action.type==EDA_RESTOREBRICKSTYLE;
         if(!brick||!brick_set_texture(brick,restore?action.texture_before:action.texture_id)){action.rejected=true;return action;}
+        brickflip_t orientation=restore?action.flip_before:action.flip;
+        if(brick_flip(brick)!=orientation && !brickmanager_orient_decoration(brick_manager,brick,orientation)){action.rejected=true;return action;}
         brick_set_brightness(brick,restore?action.brightness_before:action.brightness);brick_set_z_override(brick,restore?action.z_before:action.z_override);return action;
     }
     if(action.type == EDA_EVENTBIND || action.type == EDA_RESTOREEVENTBIND) {
@@ -6247,8 +6279,8 @@ void editor_pick_entity(surgescript_object_t* object, surgescript_object_t** bes
 
 #include "../bor/terrain_test.inc"
 
-static editor_action_t bsl_brick_style_action(brick_t* brick,int brightness,const char* texture){
- editor_action_t action={0};action.type=EDA_BRICKSTYLE;action.obj_type=EDT_BRICK;action.brick_uid=brick_placement_id(brick);action.brightness_before=brick_brightness(brick);action.brightness=brightness;action.z_before=action.z_override=brick_z_override(brick);str_cpy(action.texture_before,brick_texture(brick),sizeof action.texture_before);str_cpy(action.texture_id,texture,sizeof action.texture_id);return action;
+static editor_action_t bsl_brick_style_action(brick_t* brick,double brightness,const char* texture){
+ editor_action_t action={0};action.type=EDA_BRICKSTYLE;action.obj_type=EDT_BRICK;action.brick_uid=brick_placement_id(brick);action.brightness_before=brick_brightness(brick);action.brightness=brightness;action.flip_before=action.flip=brick_flip(brick);action.z_before=action.z_override=brick_z_override(brick);str_cpy(action.texture_before,brick_texture(brick),sizeof action.texture_before);str_cpy(action.texture_id,texture,sizeof action.texture_id);return action;
 }
 typedef struct bsl_door_nav_t { uint64_t last, next_id, first_id; int direction; v2d_t next_pos, first_pos; } bsl_door_nav_t;
 static bool bsl_door_nav_visit(surgescript_object_t* object,void* arg){
@@ -6278,7 +6310,7 @@ static bool bsl_workflow_input(void){
  for(int i=0;i<10;i++)if(pressed[6+i]){if(i<editor_brick_filter_count){editor_brick_refresh_filter(i);if(editor_brick_count>0){editorpal_config_t config={.type=EDITORPAL_BRICK,.brick={.id=(const int*)editor_brick,.count=editor_brick_count}};scenestack_push(storyboard_get_scene(SCENE_EDITORPAL),&config);editor_selected_entity_type=EDT_BRICK;editor_next_entity();}}else editor_status_display("No brick category assigned to this number",0,NULL);return true;}
  if(editor_selected_entity_type==EDT_BRICK&&brick_role_preview(editor_selected_entity_id)==BRR_DECORATION){
   if(pressed[0]||pressed[1]){if(editor_stamp_z<0)editor_stamp_z=(int)(brick_zindex_preview(editor_selected_entity_id)*100.0f+0.5f);editor_stamp_z=clip(editor_stamp_z+(pressed[0]?1:-1),0,100);char msg[96];snprintf(msg,sizeof msg,"Stamp Z-layer: %.2f",editor_stamp_z/100.0);editor_status_display(msg,0,NULL);return true;}
-  if(pressed[2]||pressed[3]){editor_stamp_brightness=clip(editor_stamp_brightness+(pressed[2]?1:-1),0,15);char msg[96];snprintf(msg,sizeof msg,"Stamp brightness: %d / 15",editor_stamp_brightness);editor_status_display(msg,0,NULL);return true;}
+  if(pressed[2]||pressed[3]){editor_stamp_brightness=fmax(0.,fmin(FLT_MAX,editor_stamp_brightness+(pressed[2]?.05:-.05)));char msg[96];snprintf(msg,sizeof msg,"Stamp brightness: %.2f",editor_stamp_brightness);editor_status_display(msg,0,NULL);return true;}
  }
  return false;
 }
@@ -6297,7 +6329,7 @@ static bool bsl_brick_style_input(void){
   editor_texture_target=selected?brick_placement_id(selected):0;editor_texture_pending=true;
   editorpal_config_t config={.type=EDITORPAL_TEXTURE};scenestack_push(storyboard_get_scene(SCENE_EDITORPAL),&config);return true;
  }
- if((pressed[1]||pressed[2])&&role==BRR_DECORATION){int brightness=clip((selected?brick_brightness(selected):editor_stamp_brightness)+(pressed[2]?1:-1),0,15);if(selected){editor_action_t action=bsl_brick_style_action(selected,brightness,brick_texture(selected));action=editor_action_commit(action);editor_action_register(action);}else editor_stamp_brightness=brightness;char message[96];snprintf(message,sizeof message,"Decoration brightness %d / 15",brightness);editor_status_display(message,0,NULL);return true;}
+ if((pressed[1]||pressed[2])&&role==BRR_DECORATION){double brightness=fmax(0.,fmin(FLT_MAX,(selected?brick_brightness(selected):editor_stamp_brightness)+(pressed[2]?.05:-.05)));if(selected){editor_action_t action=bsl_brick_style_action(selected,brightness,brick_texture(selected));action=editor_action_commit(action);editor_action_register(action);}else editor_stamp_brightness=brightness;char message[96];snprintf(message,sizeof message,"Decoration brightness %.2f",brightness);editor_status_display(message,0,NULL);return true;}
  return false;
 }
 
@@ -6313,7 +6345,7 @@ void bsl_cell_native_brick_probe(void){
  v2d_t camera=camera_get_position();
  fprintf(stderr,"CELL NATIVE BRICKS all=%d active=%d camera=%.1f,%.1f\n",all,active,camera.x,camera.y);
  if(first){v2d_t p=brick_position(first);const image_t* image=brick_image(first);unsigned char r,g,b,a;image_lock((image_t*)image,"r");color_unmap(image_getpixel(image,0,0),&r,&g,&b,&a);image_unlock((image_t*)image);
- fprintf(stderr,"CELL NATIVE FIRST position=%.1f,%.1f size=%d,%d brightness=%d rgba=%u,%u,%u,%u role=%d visible=%d\n",p.x,p.y,image_width(image),image_height(image),brick_brightness(first),r,g,b,a,brick_role_preview(brick_id(first)),brick_role_visible(brick_role_preview(brick_id(first)),false));}
+ fprintf(stderr,"CELL NATIVE FIRST position=%.1f,%.1f size=%d,%d brightness=%.2f rgba=%u,%u,%u,%u role=%d visible=%d\n",p.x,p.y,image_width(image),image_height(image),brick_brightness(first),r,g,b,a,brick_role_preview(brick_id(first)),brick_role_visible(brick_role_preview(brick_id(first)),false));}
 }
 
 #include "../editor_shell/level_adapter.inc"

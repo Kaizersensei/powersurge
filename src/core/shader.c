@@ -119,6 +119,14 @@ static const char default_fs_glsl[] = ""
     "}\n"
 "";
 
+/* Brightness above one needs a shader: Allegro clamps vertex tint on the GPU. */
+static const char brightness_fs_glsl[] = ""
+    FRAGMENT_SHADER_GLSL_PREFIX("highp")
+    "uniform sampler2D tex; uniform bool use_tex; uniform float brightness_factor;\n"
+    "void main(){ vec4 p=use_tex?texture2D(tex,texcoord):vec4(1.0); "
+    "p*=float(p.rgb!=vec3(1.0,0.0,1.0)); if(p.a==0.0)discard; p*=v_color; "
+    "gl_FragColor=vec4(min(p.rgb*brightness_factor,vec3(p.a)),p.a); }\n";
+
 /* Helpers */
 #define LOG(...)            logfile_message("Shader - " __VA_ARGS__)
 #define FATAL(...)          fatal_error("Shader - " __VA_ARGS__)
@@ -364,6 +372,27 @@ bool shader_set_active(const shader_t* shader)
 
     /* done! */
     return success;
+}
+
+/* The caller draws with a neutral tint while this optional shader is active. */
+bool shader_brightness_begin(shader_brightness_scope_t* scope, float factor)
+{
+    if(!scope) return false;
+    *scope = (shader_brightness_scope_t){0};
+    if(!(factor > 1.0f)) return false;
+    scope->managed=shader_get_active();scope->actual=al_get_current_shader();scope->held=al_is_bitmap_drawing_held();
+    if(scope->held)al_hold_bitmap_drawing(false);
+    const char* name="__ps_brightness_boost_v1";shader_t* shader=shader_exists(name)?shader_get(name):NULL;
+    if(!shader){char error[512]={0};shader=shader_try_create(name,brightness_fs_glsl,error,sizeof error);if(!shader){static bool reported=false;if(!reported){logfile_message("Brightness boost shader unavailable: %s",error);reported=true;}if(scope->held)al_hold_bitmap_drawing(true);return false;}}
+    shader_set_float(shader,"brightness_factor",factor);
+    if(!shader_set_active(shader)){shader_set_active(scope->managed);al_use_shader(scope->actual);if(scope->held)al_hold_bitmap_drawing(true);return false;}
+    scope->active=true;return true;
+}
+void shader_brightness_end(shader_brightness_scope_t* scope)
+{
+    if(!scope||!scope->active)return;
+    if(al_is_bitmap_drawing_held())al_hold_bitmap_drawing(false);
+    shader_set_active(scope->managed);al_use_shader(scope->actual);if(scope->held)al_hold_bitmap_drawing(true);scope->active=false;
 }
 
 /*

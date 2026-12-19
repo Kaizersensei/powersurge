@@ -15,7 +15,7 @@ bool background_properties(Json& value,const Json& defaults,bool sparse){
   if(current.is_array()&&current.size()==2&&current[0].is_boolean()){bool a=current[0],b=current[1];bool changed=ImGui::Checkbox("Repeat X",&a);ImGui::SameLine();changed|=ImGui::Checkbox("Y",&b);if(changed)value[key]={a,b};}
   else if(current.is_array()&&current.size()==2){float a[2]={current[0].get<float>(),current[1].get<float>()};if(ImGui::DragFloat2("##value",a,key=="parallax"?.01f:.25f))value[key]={a[0],a[1]};}
   else if(key=="tint"){float a[3]={current[0].get<float>(),current[1].get<float>(),current[2].get<float>()};if(ImGui::ColorEdit3("##value",a))value[key]={a[0],a[1],a[2]};}
-  else if(key=="opacity"){float n=current.get<float>();if(ImGui::SliderFloat("##value",&n,0,1))value[key]=n;}
+  else if(key=="opacity"){float n=current.get<float>();if(ImGui::InputFloat("##value",&n,.01f,.1f,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(n)&&n>=0&&n<=1)value[key]=n;}
   else if(key=="visible"){bool n=current.get<bool>();if(ImGui::Checkbox("Visible",&n))value[key]=n;}
  }
  return value!=before;
@@ -23,7 +23,7 @@ bool background_properties(Json& value,const Json& defaults,bool sparse){
 void background_template_form(Json& j){
  ps::background::layer_template(j);text_field(j,"name","Name");text_field(j,"source","RGBA PNG / sheet (images/background)");ImGui::TextWrapped("New or changed image paths use images/background. Existing legacy references remain valid; .bg scripts keep their declared image paths.");
  bool loop=j["loop"];if(ImGui::Checkbox("Loop",&loop))j["loop"]=loop;
- if(ImGui::CollapsingHeader("Animation frames")){auto& frames=j["frames"];int remove=-1;for(int i=0;i<int(frames.size());++i){RenderFormId row(std::to_string(i).c_str());ImGui::Text("Frame %d",i+1);int r[4];for(int n=0;n<4;++n)r[n]=frames[i]["rect"][n];if(ImGui::InputInt4("x / y / width / height",r))frames[i]["rect"]={r[0],r[1],r[2],r[3]};double seconds=frames[i]["seconds"];if(ImGui::InputDouble("Seconds",&seconds,0,0,"%.8f"))frames[i]["seconds"]=seconds;if(frames.size()>1&&ImGui::SmallButton("Remove frame"))remove=i;}if(remove>=0)frames.erase(frames.begin()+remove);if(frames.size()<256&&ps::ui::icon_button("Duplicate last frame")){auto copy=frames.back();frames.push_back(std::move(copy));}}
+ if(ImGui::CollapsingHeader("Animation frames")){auto& frames=j["frames"];int remove=-1;for(int i=0;i<int(frames.size());++i){RenderFormId row(std::to_string(i).c_str());ImGui::Text("Frame %d",i+1);int r[4];for(int n=0;n<4;++n)r[n]=frames[i]["rect"][n];if(ImGui::InputInt4("x / y / width / height",r))frames[i]["rect"]={r[0],r[1],r[2],r[3]};double seconds=frames[i]["seconds"];if(ImGui::InputDouble("Seconds",&seconds,.01,.1,"%.8f"))frames[i]["seconds"]=seconds;if(frames.size()>1&&ImGui::SmallButton("Remove frame"))remove=i;}if(remove>=0)frames.erase(frames.begin()+remove);if(frames.size()<256&&ps::ui::icon_button("Duplicate last frame")){auto copy=frames.back();frames.push_back(std::move(copy));}}
  if(ImGui::CollapsingHeader("Template defaults"))background_properties(j["defaults"],ps::background::default_properties(),false);
  ImGui::TextWrapped("Position/origin: pixels. Parallax: camera factor. Velocity: pixels per simulation second. Save changes the template; Preview drafts refreshes the loaded composition.");
 }

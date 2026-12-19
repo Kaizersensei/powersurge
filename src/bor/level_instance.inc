@@ -353,6 +353,7 @@ static surgescript_object_t* bsl_inspect_object(void)
 
 static bool bsl_inspect_pick(surgescript_object_t* object, void* data)
 {
+    if(bsl_shell_pick_locked(BSL_PICK_OBJECT)) return true;
     surgescript_object_t** candidate = data;
     if(surgescript_object_has_tag(object, "entity") && entity_info_exists(object) && entity_info_is_persistent(object) && !surgescript_object_has_tag(object, "detached") && !surgescript_object_is_killed(object)) {
         editor_pick_entity(object, candidate);

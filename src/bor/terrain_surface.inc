@@ -39,7 +39,7 @@ static void srf_clear(void){
  free(srf_textures);srf_textures=NULL;srf_texture_capacity=0;srf_texture_count=0;srf_texture_pixels=0;srf_enabled=false;srf_failed=false;srf_base=srf_edge=0;srf_drop_chunks();srf_geometry_dirty();
 }
 static void srf_register(brick_t* b){
- b->surface_image=NULL;b->surface_revision=0;b->brightness=15;b->texture_id[0]=0;
+ b->surface_image=NULL;b->surface_revision=0;b->brightness=1.0;b->texture_id[0]=0;
  if(b->brick_ref->role!=BRR_COLLISION)return;
  if(srf_count==srf_capacity){srf_capacity=srf_capacity?srf_capacity*2:128;srf_bricks=reallocx(srf_bricks,srf_capacity*sizeof(*srf_bricks));}
  srf_bricks[srf_count++]=b;srf_geometry_dirty();
@@ -129,8 +129,8 @@ static int srf_config_statement(const parsetree_statement_t* statement){
  return 0;
 }
 static void srf_load(const char* file){srf_clear();parsetree_program_t* program=nanoparser_construct_tree(asset_path(file));nanoparser_traverse_program(program,srf_config_statement);nanoparser_deconstruct_tree(program);if(!srf_texture_count)fatal_error("No terrain textures registered");srf_enabled=true;srf_dirty();}
-int brick_brightness(const brick_t* brick){return brick?brick->brightness:15;}
-void brick_set_brightness(brick_t* brick,int value){if(brick)brick->brightness=clip(value,0,15);}
+double brick_brightness(const brick_t* brick){return brick?brick->brightness:1.0;}
+void brick_set_brightness(brick_t* brick,double value){if(brick&&isfinite(value)&&value>=0&&value<=FLT_MAX)brick->brightness=value;}
 const char* brick_texture(const brick_t* brick){return brick?brick->texture_id:"";}
 bool brick_set_texture(brick_t* brick,const char* id){if(!brick||!id||(*id&&srf_texture_index(id)<0)||strlen(id)>=sizeof brick->texture_id)return false;if(strcmp(brick->texture_id,id)){str_cpy(brick->texture_id,id,sizeof brick->texture_id);brick->surface_revision=0;}return true;}
 bool brick_surface_set_light(double x,double y){double length=hypot(x,y);if(!isfinite(length)||length<.001)return false;srf_light_x=x/length;srf_light_y=y/length;srf_dirty();return true;}

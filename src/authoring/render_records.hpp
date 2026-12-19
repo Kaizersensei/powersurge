@@ -27,8 +27,8 @@ inline void render_id(const std::string& id,const std::string& prefix) {
  render_require(id.rfind(prefix,0)==0&&id.size()>prefix.size()&&id.size()<=128&&std::all_of(id.begin()+prefix.size(),id.end(),[](unsigned char c){return c<128&&(std::isalnum(c)||c=='_'||c=='-'||c=='.');}),"Invalid identity: "+id);
 }
 inline bool render_path(const std::string& path,const std::string& root,const std::string& suffix) {
- if(path.size()>256||path.size()<=root.size()+suffix.size()||path.rfind(root,0)!=0||path.substr(path.size()-suffix.size())!=suffix)return false;
- if(!std::all_of(path.begin(),path.end(),[](unsigned char c){return c<128&&(std::isalnum(c)||c=='_'||c=='-'||c=='.'||c=='/');}))return false;
+ if(path.size()>4096||path.size()<=root.size()+suffix.size()||path.rfind(root,0)!=0||!std::equal(suffix.begin(),suffix.end(),path.end()-suffix.size(),[](unsigned char a,unsigned char b){return std::tolower(a)==std::tolower(b);}))return false;
+ if(!std::all_of(path.begin(),path.end(),[](unsigned char c){return c>=32&&c!=127&&c!='\\'&&c!=':'&&c!='|'&&c!=';'&&c!='<'&&c!='>'&&c!='"'&&c!='?'&&c!='*';}))return false;
  size_t at=0;while(at<path.size()){auto end=path.find('/',at);if(end==path.npos)end=path.size();auto part=path.substr(at,end-at);if(part.empty()||part=="."||part=="..")return false;at=end+1;}return true;
 }
 inline std::array<double,3> render_color(const Json& value) {

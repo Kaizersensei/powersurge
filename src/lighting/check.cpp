@@ -1,5 +1,7 @@
 // Native GPU readback against an independent CPU reference. Signed: President.
 #include "surface.hpp"
+#include "render_util.hpp"
+#include <memory>
 extern "C" {
 #include "../core/shader.h"
 }
@@ -32,6 +34,7 @@ int native_check(char* error,unsigned capacity){
   const auto* old_managed=shader_get_active();auto* old_actual=al_get_current_shader();auto* old_target=al_get_target_bitmap();auto* old_image=image_drawing_target();auto transform=*al_get_current_transform(),projection=*al_get_current_projection_transform();int blend,src,dst;al_get_blender(&blend,&src,&dst);int clip[4];al_get_clipping_rectangle(clip,clip+1,clip+2,clip+3);
   char diagnostic[1024]="";check(!shader_try_create("__ps_invalid_study","this is not GLSL",diagnostic,sizeof diagnostic)&&*diagnostic,"Invalid optional shader did not fail safely");check(!shader_exists("__ps_invalid_study")&&shader_get_active()==old_managed&&al_get_current_shader()==old_actual,"Rejected shader changed registry or active shader");
   output=image_create_ex(67,61,IC_DEFAULT);check(output!=nullptr,"Cannot allocate GPU check output");
+  {detail::State saved;std::unique_ptr<image_t,decltype(&image_destroy)> sample(image_create_ex(2,2,IC_DEFAULT),image_destroy);check(bool(sample),"Cannot allocate boost sample");image_set_drawing_target(sample.get());image_clear(color_rgb(64,64,64));image_set_drawing_target(output);image_clear(color_rgb(0,0,0));const auto* before_managed=shader_get_active();auto* before_actual=al_get_current_shader();al_hold_bitmap_drawing(true);shader_brightness_scope_t scope{};check(shader_brightness_begin(&scope,2.f),"Brightness boost shader unavailable");image_draw(sample.get(),0,0,IF_NONE);shader_brightness_end(&scope);check(al_is_bitmap_drawing_held()&&shader_get_active()==before_managed&&al_get_current_shader()==before_actual,"Brightness boost leaked drawing state");al_hold_bitmap_drawing(false);unsigned char r,g,b,a;color_unmap(image_getpixel(output,0,0),&r,&g,&b,&a);check(r>=125&&r<=131&&g>=125&&g<=131&&b>=125&&b<=131,"GPU boost did not double the source brightness");image_set_drawing_target(sample.get());image_clear(color_premul_rgba(200,100,50,128));image_set_drawing_target(output);image_clear(color_rgba(0,0,0,0));al_set_blender(ALLEGRO_ADD,ALLEGRO_ONE,ALLEGRO_INVERSE_ALPHA);shader_brightness_scope_t alpha_scope{};check(shader_brightness_begin(&alpha_scope,2.f),"Brightness alpha shader unavailable");image_draw(sample.get(),0,0,IF_NONE);shader_brightness_end(&alpha_scope);color_unmap(image_getpixel(output,0,0),&r,&g,&b,&a);check(r<=a&&g<=a&&b<=a&&r>=125&&a>=125&&a<=131,"Brightness boost broke premultiplied alpha");}
   auto& registry=authoring::render_snapshot();check(registry.studies.count("level:lighting-study")!=0,"Study is not activated by level metadata");
   auto run=[&](const char* material){
    Surface surface;surface.load(registry,"material-library:lighting-study",material,"light:sun","lighting:outdoor");check(surface.colors().w==96&&surface.colors().h==80&&surface.normals().w==128,"NPOT and independent map dimensions lost");

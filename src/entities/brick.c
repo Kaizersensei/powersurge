@@ -20,6 +20,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <float.h>
 #include <string.h>
 #include "brick.h"
 #include "player.h"
@@ -30,9 +31,11 @@
 #include "../core/global.h"
 #include "../core/video.h"
 #include "../core/image.h"
+#include "../core/shader.h"
 #include "../core/owned_png.h"
 #include "../core/logfile.h"
 #include "../core/asset.h"
+#include "../core/asset_index.h"
 #include "../core/timer.h"
 #include "../core/audio.h"
 #include "../core/sprite.h"
@@ -73,6 +76,7 @@ struct brickdata_t {
     spriteinfo_t *data; /* this is not stored in the main hash */
     const image_t *image; /* pointer to a brick image in the animation */
     image_t *decoration_image; /* owned static image for folder decorations */
+    image_t *decoration_thumb;
     char *decoration_path;
     bool decoration_available;
     int image_width, image_height; /* cached image size */
@@ -90,7 +94,7 @@ struct brickdata_t {
 struct brick_t { /* a real, concrete brick */
     const brickdata_t *brick_ref; /* brick metadata */
     uint64_t placement_id;
-    int brightness;
+    double brightness;
     int z_override;
     char texture_id[65];
     image_t* surface_image;
@@ -179,15 +183,11 @@ static int bsl_register_decoration(const char* path, void* unused)
     }
     int id=0;while(id<BRKDATA_MAX&&brickdata[id])++id;
     if(id==BRKDATA_MAX){logfile_message("Decoration limit reached; cannot register %s",path);return 0;}
-    const char* resolved=asset_read_path(path);ALLEGRO_FILE* file=resolved?al_fopen(resolved,"rb"):NULL;
-    if(!file){logfile_message("Cannot open decoration %s",path);return 0;}
-    char error[512]="";image_t* image=image_try_load_owned_png_file(file,16*1024*1024,false,error,sizeof error);al_fclose(file);
-    if(!image){logfile_message("Skipping decoration %s: %s",path,error);return 0;}
+    /* Image decoding is deferred until a placement or a visible thumbnail needs it. */
     brickdata_t* entry=brickdata_new(id);entry->role=BRR_DECORATION;
     str_cpy(entry->category,"Decorations",sizeof entry->category);
     str_cpy(entry->definition,definition,sizeof entry->definition);
-    entry->decoration_path=str_dup(path);entry->decoration_available=true;entry->decoration_image=image;entry->image=image;
-    entry->image_width=image_width(image);entry->image_height=image_height(image);
+    entry->decoration_path=str_dup(path);entry->decoration_available=true;
     brickdata[id]=entry;brickdata_count=max(brickdata_count,id+1);
     return 0;
 }
@@ -196,8 +196,8 @@ static int bsl_register_decoration(const char* path, void* unused)
 int brick_refresh_decorations(void)
 {
     for(int i=0;i<brickdata_count;i++)if(brickdata[i]&&brickdata[i]->decoration_path)brickdata[i]->decoration_available=false;
-    asset_refresh_bundled_decorations();
-    asset_foreach_file("images/decoration", ".png", bsl_register_decoration, NULL, true);
+    if(!ps_project_pngs("images/decoration",bsl_register_decoration,NULL))
+        logfile_message("Could not refresh the active project's decoration folder");
     int count=0;for(int i=0;i<brickdata_count;i++)if(brickdata[i]&&brickdata[i]->decoration_path&&brickdata[i]->decoration_available)++count;
     return count;
 }
@@ -299,6 +299,14 @@ int brickset_loaded()
 
 /* ========= brick interface ============== */
 
+static bool bsl_decoration_load(brickdata_t* data)
+{
+    if(!data || !data->decoration_path || data->image) return data && data->image;
+    const char* path=asset_read_path(data->decoration_path);ALLEGRO_FILE* file=path?al_fopen(path,"rb"):NULL;char error[512]="";
+    image_t* image=image_try_load_owned_png_file(file,16*1024*1024,false,error,sizeof error);if(file)al_fclose(file);
+    if(!image){logfile_message("Cannot load decoration %s: %s",data->decoration_path,error);return false;}
+    data->decoration_image=image;data->image=image;data->image_width=image_width(image);data->image_height=image_height(image);return true;
+}
 /*
  * brick_create()
  * Spawns a new brick
@@ -318,6 +326,8 @@ brick_t* brick_create_with_placement_id(int id, v2d_t position, bricklayer_t lay
     b->brick_ref = brickdata_get(id);
     if(b->brick_ref == NULL)
         fatal_error("Can't create brick %d: brick not found.", id);
+    if(b->brick_ref->decoration_path && !bsl_decoration_load(brickdata_get(id)))
+        fatal_error("Cannot load decoration %s", b->brick_ref->decoration_path);
 
     b->x = b->sx = (int)position.x;
     b->y = b->sy = (int)position.y;
@@ -718,6 +728,16 @@ void brick_update(brick_t *brk, player_t** team, int team_size)
  * brick_render()
  * Renders a brick
  */
+/* Coordinates describe the upper-left corner after the quarter-turn. */
+static void bsl_draw_decoration(brick_t* brk, int x, int y)
+{
+    v2d_t bounds = brick_size(brk);
+    float angle = (float)((((unsigned)brk->flip & BRF_ROT_MASK) >> 2) * 1.5707963267948966);
+    float light = fminf((float)brk->brightness,1.0f);
+    int flags = ((brk->flip & BRF_HFLIP) ? ALLEGRO_FLIP_HORIZONTAL : 0) | ((brk->flip & BRF_VFLIP) ? ALLEGRO_FLIP_VERTICAL : 0);
+    al_draw_tinted_rotated_bitmap(IMAGE2BITMAP(brk->image), al_map_rgba_f(light, light, light, 1), image_width(brk->image) * .5f, image_height(brk->image) * .5f, x + bounds.x * .5f, y + bounds.y * .5f, angle, flags);
+}
+
 void brick_render(brick_t *brk, v2d_t camera_position)
 {
     bool surface=srf_render(brk,camera_position,false);
@@ -728,7 +748,10 @@ void brick_render(brick_t *brk, v2d_t camera_position)
 
         if(!can_be_clipped_out(brk, topleft)) {
             animate_brick(brk);
-            image_draw_tinted(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, color_rgb(brk->brightness*17,brk->brightness*17,brk->brightness*17), get_image_flags(brk));
+            shader_brightness_scope_t scope;shader_brightness_begin(&scope,(float)brk->brightness);float tint=fminf((float)brk->brightness,1.0f);
+            if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK)) bsl_draw_decoration(brk, brk->x - (int)topleft.x, brk->y - (int)topleft.y);
+            else image_draw_tinted(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
+            shader_brightness_end(&scope);
         }
     }
 }
@@ -746,11 +769,15 @@ void brick_render_debug(brick_t *brk, v2d_t camera_position)
 
     if(!can_be_clipped_out(brk, topleft)) {
         animate_brick(brk);
+        shader_brightness_scope_t scope;shader_brightness_begin(&scope,(brk->layer==BRL_DEFAULT||brk->brick_ref->role==BRR_DECORATION)?(float)brk->brightness:1.0f);float tint=fminf((float)brk->brightness,1.0f);
 
-        if(brk->layer != BRL_DEFAULT)
+        if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK))
+            bsl_draw_decoration(brk, brk->x - (int)topleft.x, brk->y - (int)topleft.y);
+        else if(brk->layer != BRL_DEFAULT)
             image_draw_lit(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, brick_util_layercolor(brk->layer), get_image_flags(brk));
         else
-            image_draw_tinted(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, color_rgb(brk->brightness*17,brk->brightness*17,brk->brightness*17), get_image_flags(brk));
+            image_draw_tinted(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
+        shader_brightness_end(&scope);
     }
 }
 
@@ -854,6 +881,13 @@ bricklayer_t brick_layer(const brick_t* brk)
  * brick_flip()
  * Returns the flip (mirroring) status of the brick
  */
+bool brick_set_decoration_orientation(brick_t* brk, brickflip_t orientation)
+{
+    if(!brk || !brk->brick_ref || brk->brick_ref->role != BRR_DECORATION || ((unsigned)orientation & ~15u)) return false;
+    brk->flip = orientation;
+    return true;
+}
+
 brickflip_t brick_flip(const brick_t* brk)
 {
     return brk->flip;
@@ -926,7 +960,9 @@ bool brick_set_decoration_position(brick_t* brick,int x,int y)
  */
 v2d_t brick_size(const brick_t* brk)
 {
-    return brk->brick_ref ? v2d_new(brk->brick_ref->image_width, brk->brick_ref->image_height) : v2d_new(0, 0);
+    if(!brk->brick_ref) return v2d_new(0, 0);
+    bool sideways = brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT90);
+    return sideways ? v2d_new(brk->brick_ref->image_height, brk->brick_ref->image_width) : v2d_new(brk->brick_ref->image_width, brk->brick_ref->image_height);
 }
 
 /*
@@ -1059,24 +1095,16 @@ bricklayer_t brick_util_layercode(const char *name)
 
 const char* brick_util_flipstr(brickflip_t flip)
 {
-    switch(flip) {
-        case BRF_HFLIP:     return "hflip";
-        case BRF_VFLIP:     return "vflip";
-        case BRF_VHFLIP:    return "vhflip";
-        default:            return "noflip";
-    }
+    static const char* const names[] = {"noflip", "hflip", "vflip", "vhflip", "r90", "r90hflip", "r90vflip", "r90vhflip", "r180", "r180hflip", "r180vflip", "r180vhflip", "r270", "r270hflip", "r270vflip", "r270vhflip"};
+    unsigned code = (unsigned)flip;
+    return code < 16 ? names[code] : "noflip";
 }
 
 brickflip_t brick_util_flipcode(const char* str)
 {
-    if(str_icmp(str, "hflip") == 0)
-        return BRF_HFLIP;
-    else if(str_icmp(str, "vflip") == 0)
-        return BRF_VFLIP;
-    else if(str_icmp(str, "vhflip") == 0)
-        return BRF_VHFLIP;
-    else
-        return BRF_NOFLIP;
+    for(int i = 1; i < 16; ++i)
+        if(str_icmp(str, brick_util_flipstr((brickflip_t)i)) == 0) return (brickflip_t)i;
+    return BRF_NOFLIP;
 }
 
 /*
@@ -1108,10 +1136,27 @@ int brick_image_flags(brickflip_t flip)
 const image_t* brick_image_preview(int id)
 {
     if(id >= 0 && id < brickdata_count) {
-        if(brickdata[id] != NULL)
+        if(brickdata[id] != NULL) {
+            if(brickdata[id]->decoration_path && !bsl_decoration_load(brickdata[id])) return NULL;
             return brickdata[id]->image;
+        }
     }
     return NULL;
+}
+
+const image_t* brick_palette_thumbnail(int id)
+{
+    if(id<0 || id>=brickdata_count || !brickdata[id]) return NULL;
+    brickdata_t* data=brickdata[id];if(!data->decoration_path) return data->image;
+    if(data->decoration_thumb) return data->decoration_thumb;
+    const char* path=asset_read_path(data->decoration_path);ALLEGRO_FILE* file=path?al_fopen(path,"rb"):NULL;char error[512]="";
+    image_t* source=image_try_load_owned_png_file(file,16*1024*1024,true,error,sizeof error);if(file)al_fclose(file);
+    if(!source){logfile_message("Cannot preview decoration %s: %s",data->decoration_path,error);return NULL;}
+    image_t* thumb=image_create_ex(64,64,IC_DEFAULT);if(!thumb){image_destroy(source);return NULL;}
+    bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);ALLEGRO_STATE state;al_store_state(&state,ALLEGRO_STATE_TARGET_BITMAP|ALLEGRO_STATE_TRANSFORM|ALLEGRO_STATE_BLENDER);const shader_t* previous_shader=shader_get_active();shader_set_active(shader_get_default());
+    al_set_target_bitmap(IMAGE2BITMAP(thumb));ALLEGRO_TRANSFORM identity;al_identity_transform(&identity);al_use_transform(&identity);al_clear_to_color(al_map_rgba(0,0,0,0));al_set_blender(ALLEGRO_ADD,ALLEGRO_ONE,ALLEGRO_INVERSE_ALPHA);
+    float w=image_width(source),h=image_height(source),scale=64.0f/max(w,h);al_draw_scaled_bitmap(IMAGE2BITMAP(source),0,0,w,h,(64-w*scale)*.5f,(64-h*scale)*.5f,w*scale,h*scale,0);
+    al_restore_state(&state);shader_set_active(previous_shader);if(held)al_hold_bitmap_drawing(true);image_destroy(source);data->decoration_thumb=thumb;return thumb;
 }
 
 /*
@@ -1188,9 +1233,9 @@ bool can_be_clipped_out(const brick_t* brick, v2d_t topleft)
     int x = brick->x - (int)topleft.x;
     int y = brick->y - (int)topleft.y;
 
-    const image_t* img = brick->image;
-    int w = image_width(img);
-    int h = image_height(img);
+    v2d_t size = brick->brick_ref->role == BRR_DECORATION ? brick_size(brick) : v2d_new(image_width(brick->image), image_height(brick->image));
+    int w = (int)size.x;
+    int h = (int)size.y;
 
     const image_t* backbuffer = video_get_backbuffer();
     int sw = image_width(backbuffer);
@@ -1262,7 +1307,7 @@ brickdata_t* brickdata_new(int brick_id)
     obj->category[0] = obj->definition[0] = 0;
     obj->data = NULL;
     obj->image = NULL;
-    obj->decoration_image = NULL;obj->decoration_path = NULL;obj->decoration_available = false;
+    obj->decoration_image = NULL;obj->decoration_thumb = NULL;obj->decoration_path = NULL;obj->decoration_available = false;
     obj->image_width = 0;
     obj->image_height = 0;
     obj->mask = NULL;obj->surface_mask=NULL;
@@ -1285,6 +1330,7 @@ brickdata_t* brickdata_delete(brickdata_t *obj)
         if(obj->data != NULL)
             spriteinfo_destroy(obj->data);
         if(obj->decoration_image)image_destroy(obj->decoration_image);
+        if(obj->decoration_thumb)image_destroy(obj->decoration_thumb);
         free(obj->decoration_path);
         if(obj->surface_mask != NULL)collisionmask_destroy(obj->surface_mask);
         if(obj->mask != NULL)

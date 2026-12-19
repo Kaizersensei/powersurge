@@ -5,7 +5,7 @@ endif()
 include("${PS_SOURCE}/cmake/Content.cmake")
 ps_content_catalog()
 # Refuse an incomplete selected content pack before replacing any executable/artifact.
-file(STRINGS "${PS_SOURCE}/labs/required-assets.txt" required_assets)
+file(STRINGS "${PS_SOURCE}/assets/required-assets.txt" required_assets)
 foreach(asset IN LISTS required_assets)
  string(STRIP "${asset}" asset)
  if(asset STREQUAL "" OR asset MATCHES "^#")

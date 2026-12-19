@@ -7,17 +7,21 @@
 extern "C" {
 #endif
 union ALLEGRO_EVENT;
+typedef enum BslPickCategory { BSL_PICK_TERRAIN, BSL_PICK_DECORATION, BSL_PICK_OBJECT, BSL_PICK_WALL, BSL_PICK_PREFAB, BSL_PICK_CATEGORY_COUNT } BslPickCategory;
+bool bsl_shell_pick_locked(BslPickCategory category);
+bool bsl_shell_pick_lock_test_set(BslPickCategory category,bool locked);
 typedef enum BslShellSelectionKind { BSL_SELECTION_NONE, BSL_SELECTION_OBJECT, BSL_SELECTION_DECORATION, BSL_SELECTION_LEGACY_TERRAIN } BslShellSelectionKind;
 typedef struct BslShellState {
  bool editing,terrain,vector_terrain,terrain_dirty,placements_dirty,readonly,presentation,terrain_history;
  int ready_kind,ready_index;
  BslShellSelectionKind selection_kind;
- int tool,grid,paint_action,brightness,selected_shape,preset,mode,blend_cells,material,materials;
+ int tool,grid,paint_action,selected_shape,preset,mode,blend_cells,material,materials;double brightness;
+ int decoration_orientation;bool decoration_random_flip_h,decoration_random_flip_v,decoration_random_rotation;
  bool blend,bevel_override,bevel_enabled,vector_pending,vector_filled,vector_collision,vector_hole,vector_carve,vector_union,vector_open,vector_sampled,vector_nodes,vector_node_selected,vector_node_curve,vector_node_can_insert,vector_node_can_delete,vector_invalid;
  int vector_template,vector_point_count,vector_route,vector_selection_count,mixed_scene_count;
  bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_mixed_brightness,vector_affine;
  bool status_z_available,status_brightness_available,status_z_mixed,status_brightness_mixed;
- float status_z;int status_brightness,vector_brightness;
+ float status_z,status_brightness,vector_brightness;
  int bevel_profile,bevel_contact;float bevel_width,bevel_depth,bevel_smoothness;
  float curve,x,y,selected_x,selected_y,zoom,vector_outline_width,vector_path_width,vector_rotation,vector_scale_x,vector_scale_y,vector_z,vector_sample_tolerance,vector_sample_smoothness;
  uint64_t selection;
@@ -59,7 +63,7 @@ uint64_t bsl_shell_vector_history_applied(void);
 int bsl_shell_group_move_record(const int* terrain,int terrain_count,const BslSceneSelection* scene,int scene_count,double dx,double dy,char* error,int capacity);
 bool bsl_shell_scene_selection_replace(const int* terrain,int terrain_count,const BslSceneSelection* scene,int scene_count);
 bool bsl_shell_vector_selection_replace(const int* tokens,int count);
-typedef struct BslPrefabDecorationCapture {char source[257],name[257];double z;int brightness;bool flip_x,flip_y;double x,y;} BslPrefabDecorationCapture;
+typedef struct BslPrefabDecorationCapture {char source[257],name[257];double z,brightness;bool flip_x,flip_y;int quarter_turns,image_width,image_height;double x,y;} BslPrefabDecorationCapture;
 bool bsl_shell_capture_decoration(BslPrefabDecorationCapture* out);
 bool bsl_shell_capture_decoration_id(uint64_t id,BslPrefabDecorationCapture* out);
 typedef struct BslPrefabEntityCapture {uint64_t source_id;char script_class[128],name[128],event[257];double x,y;int fields;} BslPrefabEntityCapture;

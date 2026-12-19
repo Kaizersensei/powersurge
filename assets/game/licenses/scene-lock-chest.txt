@@ -1,0 +1,5 @@
+Scene-tree category lock icon: Modified 32x32 Treasure chest
+Original art: Blarumyrran. Modified and submitted by Gaurav.
+Source: https://opengameart.org/content/modified-32x32-treasure-chest
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+The original 64x32 image is displayed as 32x32 frames and may be reduced on screen.

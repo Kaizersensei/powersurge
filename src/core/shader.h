@@ -42,6 +42,11 @@ bool shader_exists(const char* name);
 bool shader_set_active(const shader_t* shader);
 const shader_t* shader_get_active();
 const shader_t* shader_get_default();
+/* Preserve the current shader and deferred-drawing state around an optional boost. */
+typedef struct shader_brightness_scope_t { const shader_t* managed; ALLEGRO_SHADER* actual; bool held, active; } shader_brightness_scope_t;
+bool shader_brightness_begin(shader_brightness_scope_t* scope, float factor);
+void shader_brightness_end(shader_brightness_scope_t* scope);
+
 
 void shader_set_float(shader_t* shader, const char* var_name, float value);
 void shader_set_int(shader_t* shader, const char* var_name, int value);

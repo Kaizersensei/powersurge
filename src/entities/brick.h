@@ -35,8 +35,8 @@ int brick_z_override(const struct brick_t*);
 void brick_set_z_override(struct brick_t*,int);
 /* Relocation is restricted to non-moving decorations. */
 bool brick_set_decoration_position(struct brick_t*,int,int);
-int brick_brightness(const struct brick_t*);
-void brick_set_brightness(struct brick_t*,int);
+double brick_brightness(const struct brick_t*);
+void brick_set_brightness(struct brick_t*,double);
 const char* brick_texture(const struct brick_t*);
 bool brick_set_texture(struct brick_t*,const char*);
 bool brick_surface_set_light(double,double);
@@ -90,7 +90,11 @@ enum brickflip_t {
     BRF_NOFLIP = 0x0,
     BRF_HFLIP = 0x1,
     BRF_VFLIP = 0x2,
-    BRF_VHFLIP = 0x3
+    BRF_VHFLIP = 0x3,
+    BRF_ROT90 = 0x4,
+    BRF_ROT180 = 0x8,
+    BRF_ROT270 = 0xC,
+    BRF_ROT_MASK = 0xC
 };
 
 /* forward declarations */
@@ -136,6 +140,7 @@ int brick_id(const brick_t* brk); /* brick id (its number in the brickset) */
 bricktype_t brick_type(const brick_t* brk); /* brick type */
 brickbehavior_t brick_behavior(const brick_t* brk); /* brick behavior */
 bricklayer_t brick_layer(const brick_t* brk); /* brick layer */
+bool brick_set_decoration_orientation(brick_t* brk, brickflip_t orientation);
 brickflip_t brick_flip(const brick_t* brk); /* brick flip status */
 const struct image_t* brick_image(const brick_t *brk); /* returns the image of the brick */
 const struct obstacle_t* brick_obstacle(const brick_t* brk); /* returns the obstacle associated with this brick (may be NULL) */
@@ -161,6 +166,7 @@ int brick_image_flags(brickflip_t flip); /* convert flags: brick flip to image f
 int brick_refresh_decorations(void);
 bool brick_palette_available(int id);
 const char* brick_decoration_path(int id); /* project-relative image path for folder decorations */
+const struct image_t* brick_palette_thumbnail(int id);
 const struct image_t* brick_image_preview(int id); /* image of the brick having the given id (may be NULL) */
 bricktype_t brick_type_preview(int id); /* the type of the brick having the given id */
 brickbehavior_t brick_behavior_preview(int id); /* the behavior of the brick having the given id */

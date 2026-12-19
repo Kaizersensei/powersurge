@@ -22,7 +22,7 @@ bool square_sweep(double x,double y,double a,double b,double c,double d,double r
 double distance(double x,double y,double a,double b,double c,double d){double dx=c-a,dy=d-b,t=(dx*dx+dy*dy)>0?std::clamp(((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy),0.,1.):0.;return std::hypot(x-a-t*dx,y-b-t*dy);}
 struct Json {std::map<std::string,Json> object;std::vector<Json> array;std::string string;double number=0;int type=0;};
 class Reader {
- const std::string& s;size_t p=0;
+ const std::string& s;size_t p=0,array_limit=10000;
  void ws(){while(p<s.size()&&std::isspace(static_cast<unsigned char>(s[p])))p++;}
  char peek(){ws();return p<s.size()?s[p]:0;}
  void eat(char c){require(peek()==c,"Malformed terrain JSON");p++;}
@@ -57,7 +57,7 @@ class Reader {
  Json value(int depth){
   require(depth<16,"Terrain JSON nesting limit");Json v;char c=peek();
   if(c=='{'){v.type=1;eat('{');if(peek()!='}')do{std::string key=str();eat(':');require(v.object.emplace(key,value(depth+1)).second,"Duplicate JSON field");if(peek()!=',')break;eat(',');}while(true);eat('}');}
-  else if(c=='['){v.type=2;eat('[');if(peek()!=']')do{require(v.array.size()<10000,"Terrain array limit");v.array.push_back(value(depth+1));if(peek()!=',')break;eat(',');}while(true);eat(']');}
+  else if(c=='['){v.type=2;eat('[');if(peek()!=']')do{require(v.array.size()<array_limit,"JSON array limit exceeded");v.array.push_back(value(depth+1));if(peek()!=',')break;eat(',');}while(true);eat(']');}
   else if(c=='"'){v.type=3;v.string=str();}
   else if(s.compare(p,4,"true")==0){v.type=4;v.number=1;p+=4;}
   else if(s.compare(p,5,"false")==0){v.type=4;p+=5;}
@@ -65,7 +65,7 @@ class Reader {
   else {require(c=='-'||(c>='0'&&c<='9'),"Invalid JSON token");v.type=5;char* end=nullptr;v.number=std::strtod(s.c_str()+p,&end);require(end!=s.c_str()+p&&std::isfinite(v.number),"Invalid terrain number");p=end-s.c_str();}
   return v;
  }
-public:explicit Reader(const std::string& text):s(text){require(s.size()<=4*1024*1024,"Terrain file limit");}
+public:explicit Reader(const std::string& text,size_t max_array=10000,size_t max_bytes=4*1024*1024):s(text),array_limit(max_array){require(s.size()<=max_bytes,"JSON file limit exceeded");}
  Json read(){Json v=value(0);require(!peek(),"Trailing terrain JSON");return v;}
 };
 const Json& get(const Json& v,const char* key,int type){auto i=v.object.find(key);require(v.type==1&&i!=v.object.end()&&i->second.type==type,"Missing or mistyped terrain field");return i->second;}
@@ -176,17 +176,17 @@ Document decode(const std::string& text){
  validate(d);return d;
 }
 std::vector<Material> decode_materials(const std::string& text){
- Json root=Reader(text).read();require(integer(root,"version")==1&&root.object.size()==2,"Unsupported material registry");
- const auto& records=get(root,"materials",2).array;require(!records.empty()&&records.size()<=4096,"Material count must be 1..4096");
+ Json root=Reader(text,65536,64*1024*1024).read();require(integer(root,"version")==1&&root.object.size()==2,"Unsupported material registry");
+ const auto& records=get(root,"materials",2).array;require(!records.empty()&&records.size()<=65536,"Material count exceeds 65536");
  std::set<std::string> ids;std::vector<Material> out;
  auto reference=[](const Json& value){require(value.type==6||(value.type==3&&safe(value.string)),"Invalid material hook reference");return value.type==6?std::string{}:value.string;};
  for(const auto& record:records){
   require(record.type==1&&record.object.size()==9,"Unexpected material fields");
   Material m;m.id=get(record,"id",3).string;m.name=get(record,"name",3).string;m.texture=get(record,"texture",3).string;
   require(safe(m.id)&&ids.insert(m.id).second,"Invalid/duplicate material ID");
-  require(!m.name.empty()&&m.name.size()<=128&&std::none_of(m.name.begin(),m.name.end(),[](unsigned char c){return c<32;}),"Invalid material display name");
-  require(m.texture.size()<=256&&((m.texture.rfind("textures/",0)==0&&m.texture.size()>13)||(m.texture.rfind("images/textures/",0)==0&&m.texture.size()>20)),"Material texture must be a PNG below textures/ or images/textures/");
-  require(std::all_of(m.texture.begin(),m.texture.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-'||c=='.'||c=='/';}),"Unsafe texture path");
+  require(!m.name.empty()&&m.name.size()<=4096&&std::none_of(m.name.begin(),m.name.end(),[](unsigned char c){return c<32;}),"Invalid material display name");
+  require(m.texture.size()>=4&&m.texture.size()<=4096&&(m.texture.rfind("textures/",0)==0||m.texture.rfind("images/textures/",0)==0),"Material texture must be a PNG below textures/ or images/textures/");
+  require(std::all_of(m.texture.begin(),m.texture.end(),[](unsigned char c){return c>=32&&c!=127&&c!='\\'&&c!=':'&&c!='|'&&c!=';'&&c!='<'&&c!='>'&&c!='"'&&c!='?'&&c!='*';}),"Unsafe texture path");
   size_t first=0;while(first<m.texture.size()){size_t end=m.texture.find('/',first);if(end==std::string::npos)end=m.texture.size();auto part=m.texture.substr(first,end-first);require(!part.empty()&&part!="."&&part!="..","Unsafe texture path component");first=end+1;}
   std::string suffix=m.texture.substr(m.texture.size()-4);std::transform(suffix.begin(),suffix.end(),suffix.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});require(suffix==".png","Material texture must be PNG");
   const auto& tint=get(record,"tint",2).array;require(tint.size()==3,"Material tint needs three channels");

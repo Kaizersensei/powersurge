@@ -82,7 +82,7 @@ void native_checks(){
   if(std::filesystem::exists(cleanup.p))throw std::runtime_error("Private alpha fixture already exists");
   std::filesystem::copy_file(std::filesystem::u8path(asset_path("images/presentation/transparent.png")),cleanup.p);cleanup.owned=true;
   missing=tinted;at=missing.find(default_texture);missing.replace(at,default_texture.size(),alpha_path);
-  check(refuses(missing)&&refusal.find("opaque")!=std::string::npos&&resource_hash()==tinted_hash,"transparent material texture damaged the active set");
+  install_materials(missing);check(!textures.empty()&&std::any_of(textures.front().pixels.begin(),textures.front().pixels.end(),[](const auto& pixel){return pixel.a<255;}),"transparent material lost its alpha");install_materials(tinted);check(resource_hash()==tinted_hash,"restoring materials after transparency changed pixels");
   cell::Document historical=original;historical.shapes.front().material="material:history-only";undo_stack.push_back(historical);
   bool history_refused=refuses(registry);undo_stack.clear();
   check(history_refused&&resource_hash()==tinted_hash,"material removal invalidated undo history");

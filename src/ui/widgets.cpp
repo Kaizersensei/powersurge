@@ -28,6 +28,7 @@ const Command commands[]={
  {"database","Database workspace",ImGuiKey_F10,"F10","Hover a dropdown and use the wheel to change its selection; Ctrl+wheel remains editor zoom. Shape Properties offers previewed materials and visual-only bevel settings. Open Items/Effects/Dialogue/Switches/Variables/Events/Fields and the original EasyRPG database categories. Ctrl+S saves the focused record; Ctrl+Shift+S saves all drafts. Test controls launch, reload and stop a disposable session; Stop returns to the saved source level. New tests use saved definitions. Inspect a bound event anchor and choose Edit linked definition to open its shared draft here."},
  {"save","Save all level edits",ImGuiMod_Ctrl|ImGuiKey_S,"Ctrl+S","Save terrain and placements; failures keep the draft."},
  {"reload","Reload level",ImGuiMod_Ctrl|ImGuiKey_R,"Ctrl+R","Unsaved edits require a decision before reload."},
+ {"decoration.rotate","Rotate decoration",ImGuiKey_R,"R","Rotate the ready decoration in placement mode, or a single picked decoration, by 90 degrees."},
  {"terrain.reload_materials","Reload materials",ImGuiMod_Ctrl|ImGuiMod_Shift|ImGuiKey_R,"Ctrl+Shift+R","Reload current-session color and normal image files; definition edits require a fresh test."},
  {"undo","Undo",ImGuiMod_Ctrl|ImGuiKey_Z,"Ctrl+Z","Undo in the active terrain or placement document."},
  {"redo","Redo",ImGuiMod_Ctrl|ImGuiKey_Y,"Ctrl+Y","Redo in the active document."},
@@ -37,7 +38,7 @@ const Command commands[]={
  {"log","Diagnostic log",ImGuiKey_F8,"F8","Toggle the bottom diagnostic log."},
  {"delete","Delete selection",ImGuiKey_Delete,"Delete","Delete only the current tool's target category."},
  {"events","Event palette",ImGuiMod_Ctrl|ImGuiKey_1,"Ctrl+1","Common helper objects and event anchors."},
- {"inspect","Pick",ImGuiMod_Ctrl|ImGuiKey_2,"Ctrl+2","Select placed entities, walls, decoration and terrain; inspect supported properties."},
+ {"inspect","Pick",ImGuiMod_Ctrl|ImGuiKey_2,"Ctrl+2","Select placed entities, walls, decoration and terrain; inspect supported properties. In the scene tree Categories view, use the chest beside a category to lock or unlock viewport picking and dragging."},
  {"palette","Object palette",ImGuiKey_Insert,"Insert","Choose an entry, or drag it to the canvas."},
  {"home","Go to spawn",ImGuiKey_Home,"Home","Move the editor camera to the spawn."},
  {"door.next","Next teleporter",ImGuiKey_PageUp,"Page Up","Focus the next registered door."},
@@ -145,8 +146,17 @@ double normalized(double v,double lo,double hi){return std::isfinite(v)&&std::is
 }
 namespace ps::ui {
 bool wheel_selection(int& selected,int count){
- if(count<=0||!ImGui::IsItemHovered()||ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId)||ImGui::GetIO().KeyCtrl||!ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY))return false;
- auto* storage=ImGui::GetStateStorage();auto key=ImGui::GetItemID();float accumulated=storage->GetFloat(key^0x9f3147u,0)+ImGui::GetIO().MouseWheel;int steps=int(accumulated);storage->SetFloat(key^0x9f3147u,accumulated-steps);int next=std::clamp(selected-steps,0,count-1);if(next==selected)return false;selected=next;ImGui::MarkItemEdited(key);return true;
+ auto& context=*ImGui::GetCurrentContext();if(count<=0||context.OpenPopupStack.Size>context.BeginPopupStack.Size||ImGui::GetIO().KeyCtrl)return false;
+ auto key=ImGui::GetItemID();int steps=0;
+ if(ImGui::IsItemFocused()){
+  ImGui::SetKeyOwner(ImGuiKey_UpArrow,key);ImGui::SetKeyOwner(ImGuiKey_DownArrow,key);
+  if(ImGui::IsKeyPressed(ImGuiKey_UpArrow,ImGuiInputFlags_Repeat,key))--steps;
+  if(ImGui::IsKeyPressed(ImGuiKey_DownArrow,ImGuiInputFlags_Repeat,key))++steps;
+ }
+ if(ImGui::IsItemHovered()&&ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY)){
+  auto* storage=ImGui::GetStateStorage();float accumulated=storage->GetFloat(key^0x9f3147u,0)+ImGui::GetIO().MouseWheel;int wheel=int(accumulated);storage->SetFloat(key^0x9f3147u,accumulated-wheel);steps-=wheel;
+ }
+ if(steps==0)return false;int next=std::clamp(selected+steps,0,count-1);if(next==selected)return false;selected=next;ImGui::MarkItemEdited(key);return true;
 }
 bool combo(const char* label,int* selected,const char* const items[],int count){bool changed=ImGui::Combo(label,selected,items,count);return wheel_selection(*selected,count)||changed;}
 bool combo(const char* label,int* selected,const std::vector<std::string>& items){std::vector<const char*> names;for(auto& item:items)names.push_back(item.c_str());return combo(label,selected,names.data(),int(names.size()));}

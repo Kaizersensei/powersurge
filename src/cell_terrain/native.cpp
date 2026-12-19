@@ -2,6 +2,7 @@
 #include "../vector_terrain/scene.h"
 #include "../vector_terrain/obstacle.h"
 #include "../vector_terrain/authoring.hpp"
+#include "../authoring/brightness.hpp"
 #include "../editor_shell/group_move.hpp"
 #include "../vector_terrain/storage.hpp"
 #include "../labs/lab.h"
@@ -20,6 +21,7 @@ extern "C" void bsl_shell_terrain_thumbs_clear();
 #include "../lighting/terrain.hpp"
 #include "../lighting/render_util.hpp"
 #include "../authoring/render_records.hpp"
+#include "../authoring/asset_index.hpp"
 #include "../authoring/world_records.hpp"
 #include "../foundation/foundation_host.h"
 #include <allegro5/allegro.h>
@@ -84,6 +86,18 @@ bool terrain_wait_release=false;unsigned previous_buttons=0;std::array<bool,ALLE
 std::string loaded,path,message,terrain_level,terrain_scene,material_path; font_t* label=nullptr;
 const CellMaterial* material(const std::string& id){for(const auto& m:cell_materials)if(id==m.id)return &m;return nullptr;}
 int material_index(const std::string& id){for(size_t i=0;i<std::size(cell_materials);i++)if(id==cell_materials[i].id)return static_cast<int>(i);return -1;}
+// Discover direct texture assets without requiring a database record. IDs depend only on paths.
+std::string append_project_textures(const std::string& source){
+ auto merged=ps::authoring::Json::parse(source);auto& rows=merged.at("materials");std::map<std::string,std::string> paths,ids;
+ auto fold=[](std::string value){std::transform(value.begin(),value.end(),value.begin(),[](unsigned char c){return char(std::tolower(c));});return value;};
+ for(const auto& item:rows){auto path=item.at("texture").get<std::string>(),id=item.at("id").get<std::string>();paths.emplace(fold(path),id);ids.emplace(id,fold(path));}
+ const char* mounted=asset_gamedir();if(!mounted||!*mounted)return source;auto root=std::filesystem::u8path(mounted);auto found=ps::assets::pngs(root,{"images/textures","textures"});
+ std::sort(found.begin(),found.end());for(const auto& path:found){auto key=fold(path);if(paths.count(key))continue;uint64_t hash=UINT64_C(14695981039346656037);for(unsigned char c:key){hash^=c;hash*=UINT64_C(1099511628211);}char buffer[40];std::snprintf(buffer,sizeof buffer,"material:file-%016llx",static_cast<unsigned long long>(hash));std::string id=buffer;auto conflict=ids.find(id);if(conflict!=ids.end()&&conflict->second!=key)throw std::runtime_error("Texture identity collision: "+path);ids[id]=key;paths[key]=id;
+  auto label=path.rfind("images/textures/",0)==0?path.substr(16):path.substr(9);
+  rows.push_back({{"id",id},{"name",label},{"texture",path},{"tint",{255,255,255}},{"shader",nullptr},{"physical_profile",nullptr},{"acoustic_profile",nullptr},{"feedback",{{"impact",nullptr},{"footstep",nullptr},{"damage",nullptr},{"destruction",nullptr}}},{"reactions",ps::authoring::Json::array()}});
+ }
+ return merged.dump();
+}
 std::string read(const std::string& file){if(std::filesystem::file_size(std::filesystem::u8path(file))>4*1024*1024)throw std::runtime_error("Terrain file budget exceeded");std::ifstream i(std::filesystem::u8path(file),std::ios::binary);if(!i)throw std::runtime_error("Cannot read terrain document");return std::string(std::istreambuf_iterator<char>(i),{});}
 void release_images(Resource& r){ps::lighting::terrain_reset_shader();for(auto** p:{&r.image,&r.normal,&r.properties,&r.bevel})if(*p){image_destroy(*p);*p=nullptr;}}
 void release(std::vector<Resource>& r){for(auto& c:r){for(auto* p:c.obstacles)obstacle_destroy(p);for(auto* p:c.masks)collisionmask_destroy(p);release_images(c);}r.clear();}
@@ -135,7 +149,7 @@ void rebuild(bool full=true,bool sync_collision=true){
      int index=(y/cell::step)*cell::side+x/cell::step,id=block==field.blocks.end()?0:block->second.cells[index];
      Pixel result{0,0,0,0};
      if(id&&!terrain_lighting){int wx=key.first*cell::chunk+x,wy=key.second*cell::chunk+y;result=texel(shape_materials[id],wx,wy);
-      if(mix!=blends.end()){auto m=mix->second[index];if(m.other&&m.weight>0){Pixel other=texel(shape_materials[m.other],wx,wy);double w=m.weight;result={static_cast<uint8_t>(result.r*(1-w)+other.r*w+.5),static_cast<uint8_t>(result.g*(1-w)+other.g*w+.5),static_cast<uint8_t>(result.b*(1-w)+other.b*w+.5),255};}}
+      if(mix!=blends.end()){auto m=mix->second[index];if(m.other&&m.weight>0){Pixel other=texel(shape_materials[m.other],wx,wy);double w=m.weight;result={static_cast<uint8_t>(result.r*(1-w)+other.r*w+.5),static_cast<uint8_t>(result.g*(1-w)+other.g*w+.5),static_cast<uint8_t>(result.b*(1-w)+other.b*w+.5),static_cast<uint8_t>(result.a*(1-w)+other.a*w+.5)};}}
      }
      if(terrain_lighting){
       ps::lighting::MaterialSample sample;
@@ -301,6 +315,7 @@ extern "C" bool bsl_shell_group_move_release(BslGroupMove* move,char* error,int 
 }
 extern "C" void bsl_shell_group_move_destroy(BslGroupMove* move){delete move;}
 extern "C" void bsl_cell_end(){vector_authoring.reset();vector_material_source.clear();vector_selected=0;vector_multi.clear();vector_material=0;vector_template=1;vector_pending=false;vector_fill=true;vector_collision=true;vector_hole=false;vector_carve=false;vector_union=false;vector_points.clear();vector_affine_enabled=false;vector_affine={};vector_nodes_enabled=false;vector_node_shape.clear();vector_node_contour.clear();vector_node_id.clear();vector_node_drag={};vector_node_cache={};vector_width=32;vector_line_mode=0;vector_line_curve=.5;vector_path_width=32;vector_sample_tolerance=.75;vector_sample_smoothness=.3;vector_move={};vector_outline={};vector_outline_revision=UINT64_MAX;vector_outline_selected=0;lab_end();release(resources);terrain_lighting.reset();lighting_diagnostic.clear();lighting_failed=false;lighting_draws=lighting_uploads=0;textures.clear();cell_materials.clear();if(label){font_destroy(label);label=nullptr;}active=false;undo_stack.clear();redo_stack.clear();field={};loaded.clear();terrain_level.clear();terrain_scene.clear();material_path.clear();terrain_move={};visual_dirty.clear();collision_dirty.clear();last_visual=0;drag=pending=dirty=false;keys.fill(false);previous_buttons=0;terrain_wait_release=false;preview={};tools_visible=true;pointer_capture=false;bsl_shell_terrain_thumbs_clear();selection_contours={};outlined_shape=outlined_segments=0;}
+extern "C" int ps_project_pngs(const char* folder,int (*callback)(const char*,void*),void* data){try{const char* root=asset_gamedir();if(!root||!folder||!callback)return 0;auto files=ps::assets::pngs(std::filesystem::u8path(root),{folder});for(const auto& file:files)if(callback(file.c_str(),data))break;return 1;}catch(const std::exception& e){logfile_message("Asset index: %s",e.what());return 0;}}
 extern "C" void bsl_cell_begin(const char* level){
  std::string requested=level?level:"";bsl_cell_end();BslLevelTerrain attachment{};if(requested.empty()||!bsl_host_level_terrain(requested.c_str(),&attachment))return;
  terrain_level=attachment.id;terrain_scene=requested;material_path=attachment.materials;bool vector_source=false;
@@ -314,9 +329,9 @@ extern "C" void bsl_cell_begin(const char* level){
    auto merged=ps::authoring::Json::parse(materials);std::set<std::string> material_ids;
    for(const auto& item:merged.at("materials"))material_ids.insert(item.at("id").get<std::string>());
    for(const auto& library:ps::authoring::render_snapshot().libraries)if(library.second.palette){auto palette=ps::authoring::Json::parse(library.second.legacy);for(const auto& item:palette.at("materials"))if(material_ids.insert(item.at("id").get<std::string>()).second)merged["materials"].push_back(item);}
-   materials=merged.dump();char error[512]{};
+   materials=append_project_textures(merged.dump());char error[512]{};
    auto vector_materials=cell::decode_materials(materials);if(vector_materials.empty())throw std::runtime_error("Vector terrain has no registered materials");
-   auto session=std::make_unique<ps::vector_terrain::AuthoringSession>(ps::vector_terrain::decode(loaded),[materials](const ps::vector_terrain::Document& document){auto source=ps::vector_terrain::encode(document);char failure[512]{};if(!ps_vector_scene_replace_textured(source.data(),source.size(),materials.data(),materials.size(),65536,failure,sizeof failure))throw std::runtime_error(failure);});
+   auto session=std::make_unique<ps::vector_terrain::AuthoringSession>(ps::vector_terrain::decode(loaded),[](const ps::vector_terrain::Document& document){auto source=ps::vector_terrain::encode(document);char failure[512]{};if(!ps_vector_scene_replace_textured(source.data(),source.size(),vector_material_source.data(),vector_material_source.size(),65536,failure,sizeof failure))throw std::runtime_error(failure);});
    auto prefabs=ps::authoring::level_prefab_snapshot(ps::authoring::world_snapshot(),terrain_level);
    bool started=false;if(prefabs.empty())started=ps_vector_scene_begin_textured(loaded.data(),loaded.size(),materials.data(),materials.size(),error,sizeof error);else{auto snapshot=prefabs.dump();started=ps_vector_scene_begin_prefabs(loaded.data(),loaded.size(),materials.data(),materials.size(),snapshot.data(),snapshot.size(),error,sizeof error);}
    if(!started)fatal_error("Vector terrain or linked prefab could not be loaded: %s",error);

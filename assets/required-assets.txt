@@ -1,0 +1,170 @@
+# Native scene dependencies include paths not declared by authored level files.
+# Signed: President.
+audio/music/options.ogg
+fonts/editor.fnt
+fonts/menu.fnt
+sprites/ui/pointer.spr
+themes/scenes/levelselect.bg
+images/bsl-grid.png
+quests/stage_select.qst
+quests/initial.qst
+physics/michio_sword.physics
+presentation/presentation.ini
+videos/presentation/loading-start.ogv
+videos/presentation/loading-loop.ogv
+
+# Shared UI pilot skin, semantic controller map and continuous-meter references.
+ui/widgets.ini
+inputs/shared-ui.in
+fonts/c2/CaveatBrush-Regular.ttf
+images/ui/c2/scroll.png
+images/ui/c2/library/HUD_HPBar/Default/000.png
+images/ui/c2/library/HUD_HPBar/Default/001.png
+images/ui/c2/library/HUD_HPBar/Default/002.png
+images/ui/c2/library/HUD_HPBar/Default/003.png
+images/ui/c2/library/HUD_HPBar/Default/004.png
+images/ui/c2/library/HUD_HPBar/Default/005.png
+images/ui/c2/library/HUD_HPBar/Default/006.png
+images/ui/c2/library/HUD_HPBar/Default/007.png
+images/ui/c2/library/HUD_HPBar/Default/008.png
+images/ui/c2/library/HUD_HPBar/Default/009.png
+images/ui/c2/library/HUD_HPBar/Default/010.png
+images/ui/c2/library/HUD_HPBar/Default/011.png
+images/ui/c2/library/HUD_HPBar/Default/012.png
+images/ui/c2/library/HUD_HPBar/Default/013.png
+images/ui/c2/library/HUD_HPBar/Default/014.png
+images/ui/c2/library/HUD_HPBar/Default/015.png
+images/ui/c2/library/HUD_HPBar/Default/016.png
+images/ui/c2/library/HUD_HPBar/Default/017.png
+images/ui/c2/library/HUD_HPBar/Default/018.png
+images/ui/c2/library/HUD_HPBar/Default/019.png
+images/ui/c2/library/HUD_HPBar/Default/020.png
+images/ui/c2/library/HUD_HPBar/Default/021.png
+images/ui/c2/library/HUD_HPBar/Default/022.png
+images/ui/c2/library/HUD_HPBar/Default/023.png
+images/ui/c2/library/HUD_HPBar/Default/024.png
+images/ui/c2/library/HUD_HPBar/Default/025.png
+images/ui/c2/library/HUD_MPBar/Default/000.png
+images/ui/c2/library/HUD_MPBar/Default/001.png
+images/ui/c2/library/HUD_MPBar/Default/002.png
+images/ui/c2/library/HUD_MPBar/Default/003.png
+images/ui/c2/library/HUD_MPBar/Default/004.png
+images/ui/c2/library/HUD_MPBar/Default/005.png
+images/ui/c2/library/HUD_MPBar/Default/006.png
+images/ui/c2/library/HUD_MPBar/Default/007.png
+images/ui/c2/library/HUD_MPBar/Default/008.png
+images/ui/c2/library/HUD_MPBar/Default/009.png
+images/ui/c2/library/HUD_MPBar/Default/010.png
+images/ui/c2/library/HUD_MPBar/Default/011.png
+images/ui/c2/library/HUD_MPBar/Default/012.png
+images/ui/c2/library/HUD_MPBar/Default/013.png
+images/ui/c2/library/HUD_MPBar/Default/014.png
+images/ui/c2/library/HUD_MPBar/Default/015.png
+images/ui/c2/library/HUD_MPBar/Default/016.png
+images/ui/c2/library/HUD_MPBar/Default/017.png
+images/ui/c2/library/HUD_MPBar/Default/018.png
+images/ui/c2/library/HUD_MPBar/Default/019.png
+images/ui/c2/library/HUD_MPBar/Default/020.png
+images/ui/c2/library/HUD_MPBar/Default/021.png
+images/ui/c2/library/HUD_MPBar/Default/022.png
+images/ui/c2/library/HUD_MPBar/Default/023.png
+images/ui/c2/library/HUD_MPBar/Default/024.png
+images/ui/c2/library/HUD_MPBar/Default/025.png
+database/project.json
+database/records/dialogue-training_choice.json
+database/records/effect-strawberry_heal.json
+database/records/event-calendar_days.json
+database/records/event-calendar_hour.json
+database/records/event-door_arrival.json
+database/records/event-door_unlock.json
+database/records/event-gameplay_wait.json
+database/records/event-objective_retry.json
+database/records/event-objective_reward.json
+database/records/event-pickup_fill.json
+database/records/event-quest_accept.json
+database/records/event-quest_claim.json
+database/records/event-shop_buy.json
+database/records/event-shop_sell.json
+database/records/event-training_reward.json
+database/records/field-wind_source.json
+database/records/item-strawberry.json
+database/records/item-training_sword.json
+database/records/switch-berries_claimed.json
+database/records/switch-door_open.json
+database/records/switch-quest_supplies_accepted.json
+database/records/switch-quest_supplies_completed.json
+database/records/switch-training_reward.json
+database/records/variable-arrivals.json
+database/records/variable-coins.json
+database/records/variable-shop_berries.json
+database/records/variable-training_choices.json
+licenses/dependencies/nlohmann-json/LICENSE.MIT
+images/editor/helper-placeholders.png
+images/editor/helper-placeholders.json
+sprites/editor-placeholders.spr
+
+# Rendering record contracts; original terrain file is compatibility fallback.
+database/records/shader-terrain_unlit.json
+database/records/shader-terrain_lit.json
+database/records/light-sun.json
+database/records/light-moon.json
+database/records/lighting-outdoor.json
+database/records/terrain-materials.json
+database/records/light-torch.json
+database/records/light-spot.json
+
+# Opt-in normal-map lighting study
+
+# Actual terrain normal-map binding
+database/records/lighting-terrain-static.json
+
+# Shared creator material library
+database/records/creator-textures.json
+terrain/creator-textures.json
+images/textures/material_types/catalog.json
+images/inspection/material_types/README.md
+
+# Contour bevel course and reusable fallback light
+database/records/light-bevel-default.json
+database/records/lighting-bevel-default.json
+
+database/records/sky-study.json
+themes/sky-study.bg
+images/sky-study/transparent.png
+
+
+# Dedicated background image library; legacy study paths retained. Signed: President.
+images/background/study/far.png
+images/background/study/near.png
+images/background/study/marker.png
+
+# Curated user helper atlas and semantic cell map. Signed: President.
+images/ui/helper-icons.png
+ui/helper-icons.json
+
+# Maintained editor base v2. Signed: President / Atlas.
+levels/editor-base.lev
+terrain/editor-base.json
+database/records/level-editor-base.json
+database/records/sequence-editor-base.json
+database/records/background-editor-base.json
+quests/editor-base.qst
+
+# Rectangular Wall Tool course. Signed: President.
+images/walls/2025-04-21_16-33-15_1188_01_10.png
+
+# Creator-supplied startup journey cue. Signed: President.
+audio/music/journey_intro.ogg
+audio/music/journey_loop.ogg
+
+# Managed application-home sequence. Signed: President.
+quests/editor-home.qst
+
+# Playable starter scene and selected-character spawner.
+levels/presentation/selected-course.lev
+database/records/level-play-start.json
+terrain/play-start.json
+
+# Scene-tree category locks: CC0 chest artwork and attribution.
+images/ui/scene-lock-chest.png
+licenses/scene-lock-chest.txt

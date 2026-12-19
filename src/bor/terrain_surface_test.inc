@@ -47,8 +47,8 @@ void brick_surface_test_tick(void){
  brick_t* cloud=level_create_brick(cloud_id,v2d_new(4096,704),BRL_DEFAULT,BRF_NOFLIP);image=srf_image(cloud);
  SURFACE_CHECK(brick_obstacle(cloud)&&image&&image_width(image)==32&&image_height(image)==32&&srf_mask(cloud,16,31),"cloud presentation retains the complete authored32px square independently from solver cloudification");
  int grass=brick_resolve_definition("decoration:snakegrass"),before=srf_count;brick_t* decoration=level_create_brick(grass,v2d_new(4096,640),BRL_DEFAULT,BRF_NOFLIP);
- SURFACE_CHECK(!brick_obstacle(decoration)&&srf_count==before&&brick_brightness(decoration)==15,"decoration remains collision-free at neutral brightness");
- brick_set_brightness(decoration,0);SURFACE_CHECK(brick_brightness(decoration)==0,"darkest decoration level is zero");brick_set_brightness(decoration,15);SURFACE_CHECK(brick_brightness(decoration)==15,"neutral decoration level is fifteen");
+ SURFACE_CHECK(!brick_obstacle(decoration)&&srf_count==before&&brick_brightness(decoration)==1.0,"decoration remains collision-free at neutral brightness");
+ brick_set_brightness(decoration,0);SURFACE_CHECK(brick_brightness(decoration)==0,"darkest decoration level is zero");brick_set_brightness(decoration,1);SURFACE_CHECK(brick_brightness(decoration)==1,"neutral decoration brightness is one");brick_set_brightness(decoration,2);SURFACE_CHECK(brick_brightness(decoration)==2,"decoration supports brightness boosts");
  SURFACE_CHECK(!srf_image(decoration),"decorative stamps never enter the auto-terrain renderer");
  before=srf_count;surgescript_object_t* platform=level_create_object("BOR Moving Ledge",v2d_new(4320,640));SURFACE_CHECK(platform&&srf_count==before,"moving platform remains a separate entity and is not auto-textured");
  brick_t* remote=level_create_brick(full,v2d_new(12000,640),BRL_GREEN,BRF_HFLIP);srf_image(remote);SURFACE_CHECK(srf_occupied(BRL_GREEN,12016,656)&&srf_occupied(BRL_DEFAULT,12016,656),"off-screen surface geometry ignores legacy routes");

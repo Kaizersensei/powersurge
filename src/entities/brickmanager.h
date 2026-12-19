@@ -41,6 +41,7 @@ void brickmanager_add_brick(brickmanager_t* manager, struct brick_t* brick);
 /* Read-only check that a static decoration belongs to its current spatial bucket. */
 bool brickmanager_can_move_decoration(brickmanager_t* manager,const struct brick_t* brick);
 bool brickmanager_move_decoration(brickmanager_t* manager, struct brick_t* brick,int x,int y);
+bool brickmanager_orient_decoration(brickmanager_t* manager, struct brick_t* brick, int orientation);
 void brickmanager_remove_all_bricks(brickmanager_t* manager);
 int brickmanager_number_of_bricks(const brickmanager_t* manager);
 

@@ -1,0 +1,12 @@
+// Maintained editor-base source template v3. Signed: President.
+// New projects copy this template; existing Starter projects retain their own files/entry.
+name "Starting level"
+author "Kaizer / Atlas"
+version "0.1"
+requires "0.6.1"
+theme "themes/presentation.brk"
+bgtheme "themes/sky-study.bg"
+spawn_point 0 0
+setup "BSL Runtime Setup" "Default Camera" "BSL Pause and Quit"
+players "None"
+entity "BSL Selected Player Spawn" 0 0

@@ -10,18 +10,7 @@ bool background_asset_link(const fs::path& path){
  return fs::is_symlink(path);
 #endif
 }
-void background_scan_assets(){
- background_assets.clear();for(auto folder:{"images/background"}){auto root=workspace->root()/folder;if(!fs::is_directory(root)||background_asset_link(workspace->root()/"images")||background_asset_link(root))continue;std::error_code error;fs::recursive_directory_iterator at(root,fs::directory_options::none,error),end;if(error)throw std::runtime_error("Cannot scan project PNG folder");
-  for(;at!=end;at.increment(error)){if(error)throw std::runtime_error("Cannot scan project PNG folder");auto relative=at->path().lexically_relative(workspace->root()).generic_u8string();
-#ifdef _WIN32
-   auto flags=GetFileAttributesW(at->path().c_str());bool linked=flags!=INVALID_FILE_ATTRIBUTES&&(flags&FILE_ATTRIBUTE_REPARSE_POINT);
-#else
-   bool linked=at->is_symlink();
-#endif
-   if(linked){if(at->is_directory())at.disable_recursion_pending();continue;}if(at->is_regular_file()&&ps::background::authoring_source_path(relative)){if(background_assets.size()>=65536)throw std::runtime_error("PNG asset listing exceeds65536 paths; narrow the asset folders");background_assets.push_back(relative);}
-  }
- if(error)throw std::runtime_error("Cannot finish project PNG scan");}std::sort(background_assets.begin(),background_assets.end());
-}
+void background_scan_assets(){auto found=ps::assets::pngs(workspace->root(),{"images/background"});found.erase(std::remove_if(found.begin(),found.end(),[](const auto& name){return !ps::background::authoring_source_path(name);}),found.end());background_assets.swap(found);}
 void background_creation_prompt(bool layer,const std::string& owner){background_create_project=workspace->root().u8string();background_create_layer=layer;background_create_key=layer?"new-layer":"new-background";background_create_name=layer?"New layer template":"New background";background_create_owner=owner;background_create_source.clear();background_asset_search.clear();if(layer)background_scan_assets();background_create_popup=true;visible=true;focus_requested=true;}
 void background_retain_source(const char* why){if(ps_lab_active()&&!ps_lab_automatic()&&!ps_lab_retain_project(workspace->root().u8string().c_str(),why))throw std::runtime_error("Cannot retain the authoring source; no write started");}
 void background_creation_ui(){
