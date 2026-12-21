@@ -2,6 +2,7 @@
 #include "runtime.h"
 #include "runtime.hpp"
 #include "../core/brightness_scope.hpp"
+#include "../environment/canvas_effect.h"
 #include "../authoring/world_records.hpp"
 #include "../core/owned_png.h"
 extern "C" {
@@ -83,7 +84,7 @@ static void draw_walls(float cx,float cy,bool foreground,int selected){
  size_t first=selected<0?0:size_t(selected),last=selected<0?state->visuals.size():std::min(first+1,state->visuals.size());
  for(size_t index=first;index<last;++index){
   const auto& visual=state->visuals[index];const auto& w=visual.definition;if((selected>=0?index!=size_t(selected):w.foreground!=foreground)||w.rect.x+w.rect.w<x||w.rect.y+w.rect.h<y||w.rect.x>x+size.x||w.rect.y>y+size.y)continue;
-  vertices.clear();float light=float(w.brightness);ps::render::BrightnessScope brightness(light);float tint_light=std::min(light,1.f);auto color=al_map_rgba_f(tint_light,tint_light,tint_light,1);
+  vertices.clear();float light=float(w.brightness);ps::render::CanvasEffect effect("wall",w.id.c_str(),light);ps::render::BrightnessScope brightness(effect?1.f:light);float tint_light=effect?1.f:std::min(light,1.f);auto color=al_map_rgba_f(tint_light,tint_light,tint_light,1);
   for(const auto& q:*visual.quads){if(q.x+q.w<x||q.y+q.h<y||q.x>x+size.x||q.y>y+size.y)continue;
    float l=float(q.x-x),t=float(q.y-y),r=float(q.x+q.w-x),b=float(q.y+q.h-y),u=float(q.sx),v=float(q.sy),ur=float(q.sx+q.sw),vb=float(q.sy+q.sh);
    vertices.insert(vertices.end(),{{l,t,0,u,v,color},{r,t,0,ur,v,color},{r,b,0,ur,vb,color},{l,t,0,u,v,color},{r,b,0,ur,vb,color},{l,b,0,u,vb,color}});

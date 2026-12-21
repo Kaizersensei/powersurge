@@ -31,6 +31,7 @@ extern "C" void bsl_shell_terrain_thumbs_clear();
 #include <fstream>
 #include <filesystem>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <set>
@@ -49,6 +50,7 @@ extern "C" {
 #include "../core/logfile.h"
 
 #include "../scenes/util/editorcmd.h"
+#include "../scenes/level.h"
 void fatal_error(const char*, ...);
 #include "c_api.h"
 
@@ -493,10 +495,50 @@ namespace {
 bool vector_point_in_triangle(const PsVectorTriangle& t,double x,double y){
  auto side=[&](int a,int b){return (t.xy[b*2]-t.xy[a*2])*(y-t.xy[a*2+1])-(t.xy[b*2+1]-t.xy[a*2+1])*(x-t.xy[a*2]);};double a=side(0,1),b=side(1,2),c=side(2,0);return !((a< -1e-8||b< -1e-8||c< -1e-8)&&(a>1e-8||b>1e-8||c>1e-8));
 }
-bool vector_probe(double x,double y,int& selected_token,double& best){
+ps::vector_terrain::Point vector_editor_camera(){
+ BgEditorView view{};
+ if(level_background_editor_view(&view))return {view.camera.x,view.camera.y};
+ return {};
+}
+ps::vector_terrain::Point vector_projected_offset(const ps::vector_terrain::Shape& shape){
+ auto camera=vector_editor_camera();
+ auto offset=ps_vector_scene_depth_offset(shape.depth_step,camera.x,camera.y);
+ return {offset.x,offset.y};
+}
+bool vector_probe(double x,double y,int& selected_token,double& best,int* priority=nullptr){
  selected_token=0;best=0;
- if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y))return false;const auto* world=ps_vector_scene_world();if(!world)return false;size_t count=0;char error[512]{};if(!ps_vector_world_query(world,x-.001,y-.001,x+.001,y+.001,nullptr,0,&count,error,sizeof error)){bsl_shell_note("terrain",error,2);return false;}std::vector<size_t> indices(count);if(count&&!ps_vector_world_query(world,x-.001,y-.001,x+.001,y+.001,indices.data(),indices.size(),&count,error,sizeof error)){bsl_shell_note("terrain",error,2);return false;}
- bool found=false;for(size_t i:indices){PsVectorShapeInfo info{};if(!ps_vector_world_shape(world,i,&info))continue;int token=vector_authoring->token(info.id);if(token<=0)continue;for(size_t n=0;n<info.triangles;++n){PsVectorTriangle triangle{};if(ps_vector_world_triangle(world,i,n,&triangle)&&vector_point_in_triangle(triangle,x,y)){if(!found||ps::authoring::prefab_pick_above(info.z,1,best,1)){found=true;best=info.z;selected_token=token;}break;}}}return found&&selected_token>0;
+ if(priority)*priority=0;
+ if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y))return false;
+ const auto* world=ps_vector_scene_world();if(!world)return false;
+ auto camera=vector_editor_camera();
+ size_t count=0;char error[512]{};
+ if(!ps_vector_scene_projected_query(x-.001,y-.001,x+.001,y+.001,camera.x,camera.y,nullptr,0,&count,error,sizeof error)){
+  bsl_shell_note("terrain",error,2);return false;
+ }
+ std::vector<size_t> indices(count);
+ if(count&&!ps_vector_scene_projected_query(x-.001,y-.001,x+.001,y+.001,camera.x,camera.y,indices.data(),indices.size(),&count,error,sizeof error)){
+  bsl_shell_note("terrain",error,2);return false;
+ }
+ bool found=false;int best_priority=0,best_step=0;
+ for(size_t i:indices){
+  PsVectorShapeInfo info{};if(!ps_vector_world_shape(world,i,&info))continue;
+  int token=vector_authoring->token(info.id);if(token<=0)continue;
+  auto offset=ps_vector_scene_depth_offset(info.depth_step,camera.x,camera.y);
+  int candidate_priority=ps_vector_depth_priority(info.depth_step);
+  for(size_t n=0;n<info.triangles;++n){
+   PsVectorTriangle triangle{};
+   if(!ps_vector_world_triangle(world,i,n,&triangle)||!vector_point_in_triangle(triangle,x-offset.x,y-offset.y))continue;
+   const float z=float(info.z),prior=float(best);
+   const bool tied=std::fabs(z-prior)*10.f<.000001f;
+   if(!found||ps::authoring::prefab_pick_above(info.z,candidate_priority,best,best_priority,
+      !tied||info.depth_step<=best_step)){
+    found=true;best=info.z;best_priority=candidate_priority;best_step=info.depth_step;selected_token=token;
+   }
+   break;
+  }
+ }
+ if(priority)*priority=best_priority;
+ return found&&selected_token>0;
 }
 bool vector_pick(double x,double y){int token=0;double z=0;if(!vector_probe(x,y,token,z))return false;vector_selected=token;return true;}
 void vector_move_begin(double x,double y,int grid){
@@ -511,7 +553,7 @@ const ps::vector_terrain::Shape* vector_selected_shape(){if(!vector_authoring)re
 bool vector_shape_bounds(const ps::vector_terrain::Shape& shape,double& l,double& t,double& r,double& b){try{auto region=ps::vector_terrain::coverage(shape,.25);bool found=false;for(const auto& ring:region.rings)for(auto p:ring){if(!found){l=r=p.x;t=b=p.y;found=true;}else{l=std::min(l,p.x);r=std::max(r,p.x);t=std::min(t,p.y);b=std::max(b,p.y);}}return found&&r-l>1e-6&&b-t>1e-6;}catch(...){return false;}}
 extern "C" bool bsl_shell_vector_selection_bounds(double* left,double* top,double* right,double* bottom){
  if(!left||!top||!right||!bottom||!vector_authoring)return false;bool found=false;
- for(int token:vector_multi){auto id=vector_authoring->identity(token);const auto& shapes=vector_authoring->draft().current().shapes;auto shape=std::find_if(shapes.begin(),shapes.end(),[&](const auto& value){return value.id==id;});if(shape==shapes.end())continue;double l,t,r,b;if(!vector_shape_bounds(*shape,l,t,r,b))continue;if(!found){*left=l;*top=t;*right=r;*bottom=b;found=true;}else{*left=std::min(*left,l);*top=std::min(*top,t);*right=std::max(*right,r);*bottom=std::max(*bottom,b);}}
+ for(int token:vector_multi){auto id=vector_authoring->identity(token);const auto& shapes=vector_authoring->draft().current().shapes;auto shape=std::find_if(shapes.begin(),shapes.end(),[&](const auto& value){return value.id==id;});if(shape==shapes.end())continue;double l,t,r,b;if(!vector_shape_bounds(*shape,l,t,r,b))continue;auto offset=vector_projected_offset(*shape);l+=offset.x;r+=offset.x;t+=offset.y;b+=offset.y;if(!found){*left=l;*top=t;*right=r;*bottom=b;found=true;}else{*left=std::min(*left,l);*top=std::min(*top,t);*right=std::max(*right,r);*bottom=std::max(*bottom,b);}}
  return found;
 }
 bool vector_shape_frame(const ps::vector_terrain::Shape& shape,std::array<ps::vector_terrain::Point,4>& frame){if(shape.frame.size()==4){for(int i=0;i<4;i++)frame[i]=vector_to_world(shape.transform,shape.frame[i]);return true;}double l=0,t=0,r=0,b=0;if(!vector_shape_bounds(shape,l,t,r,b))return false;frame={ps::vector_terrain::Point{l,t},{r,t},{r,b},{l,b}};return true;}
@@ -519,20 +561,20 @@ ps::vector_terrain::Point vector_quad_point(const std::array<ps::vector_terrain:
 bool vector_quad_uv(const std::array<ps::vector_terrain::Point,4>& q,ps::vector_terrain::Point p,double& u,double& v){u=v=.5;for(int n=0;n<24;n++){auto p0=vector_quad_point(q,u,v);double ex=p0.x-p.x,ey=p0.y-p.y;if(std::hypot(ex,ey)<1e-5)return true;double ux=(1-v)*(q[1].x-q[0].x)+v*(q[2].x-q[3].x),uy=(1-v)*(q[1].y-q[0].y)+v*(q[2].y-q[3].y),vx=(1-u)*(q[3].x-q[0].x)+u*(q[2].x-q[1].x),vy=(1-u)*(q[3].y-q[0].y)+u*(q[2].y-q[1].y),det=ux*vy-uy*vx;if(std::abs(det)<1e-8)return false;u-=(ex*vy-ey*vx)/det;v-=(ux*ey-uy*ex)/det;if(!std::isfinite(u)||!std::isfinite(v))return false;}return false;}
 bool vector_quad_valid(const std::array<ps::vector_terrain::Point,4>& q){double sign=0;for(int i=0;i<4;i++){auto a=q[i],b=q[(i+1)%4],c=q[(i+2)%4];double cross=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);if(std::abs(cross)<1e-5||sign*cross<0)return false;sign=cross;}return true;}
 bool vector_node_begin(double x,double y,double radius,int grid){
- vector_node_drag={};auto* shape=vector_selected_shape();if(!vector_nodes_enabled||!shape||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(radius)||radius<=0)return false;double best=radius*radius;bool found=false;int part=0;std::string contour_id,node_id;ps::vector_terrain::Point start;
+ vector_node_drag={};auto* shape=vector_selected_shape();if(!vector_nodes_enabled||!shape||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(radius)||radius<=0)return false;auto shift=vector_projected_offset(*shape);x-=shift.x;y-=shift.y;double best=radius*radius;bool found=false;int part=0;std::string contour_id,node_id;ps::vector_terrain::Point start;
  auto consider=[&](const auto& contour,const auto& node,int candidate,ps::vector_terrain::Point local){auto world=vector_to_world(shape->transform,local);double dx=x-world.x,dy=y-world.y,d=dx*dx+dy*dy;if(d<=best){found=true;best=d;part=candidate;contour_id=contour.id;node_id=node.id;start=world;}};
  for(const auto& contour:shape->contours)for(const auto& node:contour.nodes){if(node.curve){consider(contour,node,1,{node.position.x+node.in.x,node.position.y+node.in.y});consider(contour,node,2,{node.position.x+node.out.x,node.position.y+node.out.y});}consider(contour,node,0,node.position);}
  if(!found)return false;vector_node_shape=shape->id;vector_node_contour=contour_id;vector_node_id=node_id;vector_node_drag.active=true;vector_node_drag.part=part;vector_node_drag.grid=std::max(1,grid);vector_node_drag.revision=vector_authoring->revision();vector_node_drag.x=x;vector_node_drag.y=y;vector_node_drag.start=vector_node_drag.target=start;return true;
 }
 int vector_node_update(double x,double y,bool held){
- if(!vector_node_drag.active)return 0;try{if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y)||vector_node_drag.revision!=vector_authoring->revision())throw std::runtime_error("Vector terrain changed during point drag; edit cancelled");double dx=std::round((x-vector_node_drag.x)/vector_node_drag.grid)*vector_node_drag.grid,dy=std::round((y-vector_node_drag.y)/vector_node_drag.grid)*vector_node_drag.grid;vector_node_drag.target={vector_node_drag.start.x+dx,vector_node_drag.start.y+dy};if(held)return 0;auto edit=vector_node_drag;vector_node_drag={};if(dx==0&&dy==0)return 0;bool changed=edit.part==0?vector_authoring->move_node(vector_node_shape,vector_node_contour,vector_node_id,edit.target):vector_authoring->move_handle(vector_node_shape,vector_node_contour,vector_node_id,edit.part==1,edit.target);if(changed)bsl_shell_note("terrain",vector_authoring->draft().valid()?"Point updated. Undo is available.":"Invalid contour retained as a draft; fix it or undo before saving.",vector_authoring->draft().valid()?0:1);return changed?1:0;}catch(const std::exception& e){vector_node_drag={};bsl_shell_note("terrain",e.what(),2);return -1;}
+ if(!vector_node_drag.active)return 0;auto* selected=vector_selected_shape();if(!selected)return 0;auto shift=vector_projected_offset(*selected);x-=shift.x;y-=shift.y;try{if(!vector_authoring||!std::isfinite(x)||!std::isfinite(y)||vector_node_drag.revision!=vector_authoring->revision())throw std::runtime_error("Vector terrain changed during point drag; edit cancelled");double dx=std::round((x-vector_node_drag.x)/vector_node_drag.grid)*vector_node_drag.grid,dy=std::round((y-vector_node_drag.y)/vector_node_drag.grid)*vector_node_drag.grid;vector_node_drag.target={vector_node_drag.start.x+dx,vector_node_drag.start.y+dy};if(held)return 0;auto edit=vector_node_drag;vector_node_drag={};if(dx==0&&dy==0)return 0;bool changed=edit.part==0?vector_authoring->move_node(vector_node_shape,vector_node_contour,vector_node_id,edit.target):vector_authoring->move_handle(vector_node_shape,vector_node_contour,vector_node_id,edit.part==1,edit.target);if(changed)bsl_shell_note("terrain",vector_authoring->draft().valid()?"Point updated. Undo is available.":"Invalid contour retained as a draft; fix it or undo before saving.",vector_authoring->draft().valid()?0:1);return changed?1:0;}catch(const std::exception& e){vector_node_drag={};bsl_shell_note("terrain",e.what(),2);return -1;}
 }
 void draw_vector_nodes(float cx,float cy){
- auto* source=vector_selected_shape();if(!source||!vector_nodes_enabled)return;try{
+ auto* source=vector_selected_shape();if(!source||!vector_nodes_enabled)return;auto shift=vector_projected_offset(*source);try{
   bool changed=vector_node_cache.revision!=vector_authoring->revision()||vector_node_cache.selected!=vector_selected||vector_node_cache.dragging!=vector_node_drag.active;
   if(vector_node_drag.active)changed=changed||vector_node_cache.part!=vector_node_drag.part||vector_node_cache.contour!=vector_node_contour||vector_node_cache.node!=vector_node_id||vector_node_cache.target.x!=vector_node_drag.target.x||vector_node_cache.target.y!=vector_node_drag.target.y;
   if(changed){VectorNodeCache next;next.revision=vector_authoring->revision();next.selected=vector_selected;next.dragging=vector_node_drag.active;next.part=vector_node_drag.part;next.contour=vector_node_contour;next.node=vector_node_id;next.target=vector_node_drag.target;next.shape=*source;if(vector_node_drag.active&&next.shape.id==vector_node_shape)for(auto& contour:next.shape.contours)if(contour.id==vector_node_contour)for(auto& node:contour.nodes)if(node.id==vector_node_id){auto local=vector_to_local(next.shape.transform,vector_node_drag.target);if(vector_node_drag.part==0)node.position=local;else{ps::vector_terrain::Point relative{local.x-node.position.x,local.y-node.position.y};if(vector_node_drag.part==1)node.in=relative;else node.out=relative;}}for(const auto& contour:next.shape.contours)next.paths.push_back(ps::vector_terrain::flatten(contour,next.shape.transform,.25));vector_node_cache=std::move(next);}
-  const auto& shape=vector_node_cache.shape;auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;struct RestoreHold {bool held=al_is_bitmap_drawing_held();RestoreHold(){if(held)al_hold_bitmap_drawing(false);}~RestoreHold(){if(held)al_hold_bitmap_drawing(true);}} restore_hold;auto outline=vector_authoring->draft().valid()?al_map_rgb(80,230,240):al_map_rgb(255,100,100),point=al_map_rgb(255,215,80),handle=al_map_rgb(170,200,255);for(size_t ci=0;ci<shape.contours.size();++ci){const auto& contour=shape.contours[ci];const auto& path=vector_node_cache.paths[ci];for(size_t i=1;i<path.size();++i)al_draw_line(float(path[i-1].x-dx),float(path[i-1].y-dy),float(path[i].x-dx),float(path[i].y-dy),outline,2.f);if(contour.closed&&path.size()>1)al_draw_line(float(path.back().x-dx),float(path.back().y-dy),float(path.front().x-dx),float(path.front().y-dy),outline,2.f);for(const auto& node:contour.nodes){auto a=vector_to_world(shape.transform,node.position);if(node.curve)for(auto offset:{node.in,node.out}){auto b=vector_to_world(shape.transform,{node.position.x+offset.x,node.position.y+offset.y});al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),handle,1.f);al_draw_filled_circle(float(b.x-dx),float(b.y-dy),3.f,handle);}auto point_color=(shape.id==vector_node_shape&&contour.id==vector_node_contour&&node.id==vector_node_id)?al_map_rgb(255,255,255):point;al_draw_filled_circle(float(a.x-dx),float(a.y-dy),4.f,point_color);}}
+  const auto& shape=vector_node_cache.shape;auto size=video_get_screen_size();float dx=cx-size.x*.5f-float(shift.x),dy=cy-size.y*.5f-float(shift.y);struct RestoreHold {bool held=al_is_bitmap_drawing_held();RestoreHold(){if(held)al_hold_bitmap_drawing(false);}~RestoreHold(){if(held)al_hold_bitmap_drawing(true);}} restore_hold;auto outline=vector_authoring->draft().valid()?al_map_rgb(80,230,240):al_map_rgb(255,100,100),point=al_map_rgb(255,215,80),handle=al_map_rgb(170,200,255);for(size_t ci=0;ci<shape.contours.size();++ci){const auto& contour=shape.contours[ci];const auto& path=vector_node_cache.paths[ci];for(size_t i=1;i<path.size();++i)al_draw_line(float(path[i-1].x-dx),float(path[i-1].y-dy),float(path[i].x-dx),float(path[i].y-dy),outline,2.f);if(contour.closed&&path.size()>1)al_draw_line(float(path.back().x-dx),float(path.back().y-dy),float(path.front().x-dx),float(path.front().y-dy),outline,2.f);for(const auto& node:contour.nodes){auto a=vector_to_world(shape.transform,node.position);if(node.curve)for(auto offset:{node.in,node.out}){auto b=vector_to_world(shape.transform,{node.position.x+offset.x,node.position.y+offset.y});al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),handle,1.f);al_draw_filled_circle(float(b.x-dx),float(b.y-dy),3.f,handle);}auto point_color=(shape.id==vector_node_shape&&contour.id==vector_node_contour&&node.id==vector_node_id)?al_map_rgb(255,255,255):point;al_draw_filled_circle(float(a.x-dx),float(a.y-dy),4.f,point_color);}}
  }catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);}
 }
 void draw_vector_preview(float cx,float cy){
@@ -545,11 +587,11 @@ void draw_vector_preview(float cx,float cy){
 void draw_vector_selection(float cx,float cy){
  if(!vector_authoring||!vector_selected)return;BslShellState state{};bsl_shell_snapshot(&state);if(state.selection||state.selected_shape!=vector_selected||state.tool!=0)return;auto id=vector_authoring->identity(vector_selected);const auto& shapes=vector_authoring->draft().published().shapes;auto shape=std::find_if(shapes.begin(),shapes.end(),[&](const auto& s){return s.id==id;});if(shape==shapes.end())return;
  if(vector_outline_revision!=vector_authoring->revision()||vector_outline_selected!=vector_selected){try{vector_outline=ps::vector_terrain::coverage(*shape,.25);vector_outline_revision=vector_authoring->revision();vector_outline_selected=vector_selected;}catch(const std::exception& e){bsl_shell_note("terrain",e.what(),2);return;}}
- auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;double ox=vector_move.active?vector_move.dx:0,oy=vector_move.active?vector_move.dy:0;double group_x=0,group_y=0;if(bsl_shell_group_drag_preview(&group_x,&group_y)){ox=group_x;oy=group_y;}bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgb(80,230,240);for(const auto& ring:vector_outline.rings)for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];al_draw_line(float(a.x+ox-dx),float(a.y+oy-dy),float(b.x+ox-dx),float(b.y+oy-dy),color,2.f);}if(vector_multi.size()>1)for(int token:vector_multi){if(token==vector_selected)continue;auto other=vector_authoring->identity(token);for(const auto& item:shapes)if(item.id==other){try{auto outline=ps::vector_terrain::coverage(item,.25);for(const auto& ring:outline.rings)for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];al_draw_line(float(a.x+ox-dx),float(a.y+oy-dy),float(b.x+ox-dx),float(b.y+oy-dy),color,2.f);}}catch(...){}break;}}if(held)al_hold_bitmap_drawing(true);
+ auto size=video_get_screen_size();auto shift=vector_projected_offset(*shape);float dx=cx-size.x*.5f-float(shift.x),dy=cy-size.y*.5f-float(shift.y);double ox=vector_move.active?vector_move.dx:0,oy=vector_move.active?vector_move.dy:0;double group_x=0,group_y=0;if(bsl_shell_group_drag_preview(&group_x,&group_y)){ox=group_x;oy=group_y;}bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgb(80,230,240);for(const auto& ring:vector_outline.rings)for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];al_draw_line(float(a.x+ox-dx),float(a.y+oy-dy),float(b.x+ox-dx),float(b.y+oy-dy),color,2.f);}if(vector_multi.size()>1)for(int token:vector_multi){if(token==vector_selected)continue;auto other=vector_authoring->identity(token);for(const auto& item:shapes)if(item.id==other){try{auto outline=ps::vector_terrain::coverage(item,.25);auto other_shift=vector_projected_offset(item);double adjust_x=other_shift.x-shift.x,adjust_y=other_shift.y-shift.y;for(const auto& ring:outline.rings)for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];al_draw_line(float(a.x+ox+adjust_x-dx),float(a.y+oy+adjust_y-dy),float(b.x+ox+adjust_x-dx),float(b.y+oy+adjust_y-dy),color,2.f);}}catch(...){}break;}}if(held)al_hold_bitmap_drawing(true);
 }
 }
 extern "C" void bsl_cell_overlay(float cx,float cy){
- if(vector_authoring){if(vector_nodes_enabled)draw_vector_nodes(cx,cy);else draw_vector_selection(cx,cy);if(vector_affine_enabled&&!vector_nodes_enabled&&vector_multi.size()<=1){auto shape=vector_selected_shape();std::array<ps::vector_terrain::Point,4> frame;if(shape&&vector_shape_frame(*shape,frame)){if(vector_affine.active){frame=vector_affine.frame;frame[vector_affine.corner].x+=vector_affine.dx;frame[vector_affine.corner].y+=vector_affine.dy;}auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgb(255,215,80);for(int i=0;i<4;i++){auto a=frame[i],b=frame[(i+1)%4];al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),color,1);al_draw_filled_rectangle(float(a.x-dx)-3,float(a.y-dy)-3,float(a.x-dx)+3,float(a.y-dy)+3,color);}if(held)al_hold_bitmap_drawing(true);}}draw_vector_preview(cx,cy);return;}
+ if(vector_authoring){if(vector_nodes_enabled)draw_vector_nodes(cx,cy);else draw_vector_selection(cx,cy);if(vector_affine_enabled&&!vector_nodes_enabled&&vector_multi.size()<=1){auto shape=vector_selected_shape();std::array<ps::vector_terrain::Point,4> frame;if(shape&&vector_shape_frame(*shape,frame)){auto shift=vector_projected_offset(*shape);if(vector_affine.active){frame=vector_affine.frame;frame[vector_affine.corner].x+=vector_affine.dx;frame[vector_affine.corner].y+=vector_affine.dy;}auto size=video_get_screen_size();float dx=cx-size.x*.5f,dy=cy-size.y*.5f;bool held=al_is_bitmap_drawing_held();if(held)al_hold_bitmap_drawing(false);auto color=al_map_rgb(255,215,80);for(auto& point:frame){point.x+=shift.x;point.y+=shift.y;}for(int i=0;i<4;i++){auto a=frame[i],b=frame[(i+1)%4];al_draw_line(float(a.x-dx),float(a.y-dy),float(b.x-dx),float(b.y-dy),color,1);al_draw_filled_rectangle(float(a.x-dx)-3,float(a.y-dy)-3,float(a.x-dx)+3,float(a.y-dy)+3,color);}if(held)al_hold_bitmap_drawing(true);}}draw_vector_preview(cx,cy);return;}
  if(!active)return;
  float dx=cx-video_get_screen_size().x*.5f,dy=cy-video_get_screen_size().y*.5f;
 
@@ -562,6 +604,57 @@ extern "C" void bsl_cell_overlay(float cx,float cy){
 }
 
 #include "../editor_shell/terrain_adapter.inc"
+
+extern "C" int ps_vector_depth_authoring_check(char* error,unsigned capacity){
+ if(!ps_lab_automatic()||!vector_authoring)return -1;
+ int checks=0;
+ const auto before=vector_authoring->saveable();
+ const int prior_selection=vector_selected;
+ int edits=0;
+ auto check=[&](bool condition,const char* why){if(!condition)throw std::runtime_error(why);++checks;};
+ auto restore=[&]{while(edits>0){if(!vector_authoring->undo())throw std::runtime_error("Could not undo the depth fixture");--edits;}};
+ auto apply=[&](const char* command,double value){
+  auto revision=vector_authoring->revision();
+  bsl_shell_terrain_command(command,value);
+  if(vector_authoring->revision()!=revision)++edits;
+ };
+ try{
+  BslTerrainDepthState probe{};
+  check(bsl_shell_terrain_depth_state(&probe)&&probe.pixels==54,"Level depth did not reach the inspector");
+  apply("depth.pixels",72);
+  apply("depth.parallax_x",.3);
+  apply("depth.angle",-142);
+  const auto& authored=vector_authoring->draft().current();
+  check(authored.shared_depth&&authored.shared_depth->pixels==72&&authored.shared_depth->angle_degrees==-142&&
+        authored.shared_depth->parallax.x==.3,"Inspector edits did not update shared projection values");
+  auto saved=ps::vector_terrain::decode(vector_authoring->saveable());
+  check(saved.shared_depth&&saved.shared_depth->pixels==72&&saved.shapes.front().visual_depth.pixels==0,
+        "Level projection did not round-trip without per-shape definitions");
+  vector_selected=vector_authoring->token(saved.shapes.front().id);
+  apply("depth.participates",0);
+  check(bsl_shell_terrain_depth_state(&probe)&&probe.selected,"Selected shape did not reach the depth inspector");
+  check(!probe.participating&&!vector_authoring->draft().current().shapes.front().depth_enabled&&
+        vector_authoring->draft().current().shapes[1].depth_enabled,"Depth participation did not isolate the selected shape");
+  int preset=0;
+  while(const char* label=bsl_shell_depth_preset_name(preset)){
+   if(std::strstr(label,"Lab depth preset"))break;
+   ++preset;
+  }
+  check(bsl_shell_depth_preset_name(preset)!=nullptr,"Optional database depth preset unavailable");
+  apply("depth.preset",preset);
+  check(bsl_shell_terrain_depth_state(&probe)&&probe.pixels==42&&probe.angle==-120&&probe.parallax_x==.25&&
+        probe.origin_x==4096&&!probe.participating,"Preset did not copy settings while preserving local placement state");
+  restore();
+  check(vector_authoring->saveable()==before,"Depth commands did not undo to the starting document");
+  vector_selected=prior_selection;
+  return checks;
+ }catch(const std::exception& e){
+  vector_selected=prior_selection;
+  try{restore();}catch(...){}
+  if(error&&capacity)std::snprintf(error,capacity,"%s",e.what());
+  return -1;
+ }
+}
 
 extern "C" int ps_vector_editor_check(char* error,unsigned capacity){
  int checks=0;try{

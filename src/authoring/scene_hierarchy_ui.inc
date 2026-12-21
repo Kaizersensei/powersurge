@@ -130,6 +130,6 @@ extern "C" void ps_hub_scene_hierarchy(bool readonly){
    ImGui::SameLine();if(ps::ui::icon_button("Cancel##scene_group_ungroup"))ImGui::CloseCurrentPopup();
    ImGui::EndPopup();
   }
-ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));ImGui::TextWrapped("Ctrl-click toggles selection; Shift-click selects a range. Right-click a selection to group it. Prefabs support terrain and decorations; mixed groups containing prefab placements cannot yet be moved together.");ImGui::PopStyleColor();
+
  }catch(const std::exception& e){ImGui::TextWrapped("Hierarchy unavailable: %s",e.what());}
 }

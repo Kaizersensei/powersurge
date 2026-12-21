@@ -304,7 +304,7 @@ inline void prefab_copy_check_member(const Json& node){
  else if(kind=="decoration")prefab_copy_known_fields(node,{"id","name","kind","parent","transform","source","z","brightness","brightness_factor","flip_x","flip_y"});
  else {
   prefab_copy_known_fields(node,{"id","name","kind","parent","transform","shape"});const auto& shape=node.at("shape");
-  prefab_copy_known_fields(shape,{"id","name","material","position","rotation","scale","collision","route","z","brightness","brightness_factor","blend","blend_cells","filled","outline_width","contours","frame"});
+  prefab_copy_known_fields(shape,{"id","name","material","position","rotation","scale","collision","route","z","brightness","brightness_factor","blend","blend_cells","filled","outline_width","contours","frame","visual_depth","depth_enabled","hidden_faces","depth_step","wall_z"});
   for(const auto& contour:shape.at("contours")){prefab_copy_known_fields(contour,{"id","closed","hole","width","nodes","samples"});for(const auto& point:contour.at("nodes"))prefab_copy_known_fields(point,{"id","position","in","out","curve"});}
  }
  prefab_copy_known_fields(node.at("transform"),{"position","rotation","scale"});

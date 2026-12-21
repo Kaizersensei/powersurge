@@ -145,7 +145,9 @@ brickflip_t brick_flip(const brick_t* brk); /* brick flip status */
 const struct image_t* brick_image(const brick_t *brk); /* returns the image of the brick */
 const struct obstacle_t* brick_obstacle(const brick_t* brk); /* returns the obstacle associated with this brick (may be NULL) */
 float brick_zindex(const brick_t* brk); /* brick zindex */
-v2d_t brick_position(const brick_t* brk); /* brick position */
+v2d_t brick_position(const brick_t* brk); /* authored world position */
+v2d_t brick_render_position(const brick_t* brk, v2d_t camera);
+v2d_t brick_decoration_offset(float z, v2d_t camera);
 v2d_t brick_spawnpoint(const brick_t* brk); /* brick spawn point */
 v2d_t brick_size(const brick_t* brk); /* brick size, in pixels */
 void brick_kill(brick_t* brk); /* kills a brick */

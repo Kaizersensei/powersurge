@@ -1,5 +1,6 @@
 #include "../walls/runtime.h"
 #include "../vector_terrain/scene.h"
+#include "../environment/scene_props.h"
 /*
  * Open Surge Engine
  * renderqueue.c - render queue
@@ -59,6 +60,7 @@ enum {
 
     TYPE_WALL,
     TYPE_VECTOR_TERRAIN,
+    TYPE_VISUAL_PROPS,
     TYPE_PREFAB_DECORATION,
     TYPE_BACKGROUND,
     TYPE_FOREGROUND,
@@ -126,8 +128,15 @@ static texturehandle_t texture_wall(renderable_t r){(void)r;return ~(texturehand
 static const char* path_wall(renderable_t r,char* dest,size_t size){(void)r;str_cpy(dest,"walls",size);return dest;}
 static int type_wall(renderable_t r){(void)r;return TYPE_WALL;}
 static bool translucent_wall(renderable_t r){(void)r;return true;}
-static float zindex_vector(renderable_t r){PsVectorShapeInfo info={0};return ps_vector_world_shape(ps_vector_scene_world(),r.index,&info)?(float)info.z:0.0f;}
-static void render_vector(renderable_t r,v2d_t camera){v2d_t size=video_get_screen_size();char error[512]={0};if(!ps_vector_scene_render_shape(r.index,camera.x,camera.y,size.x,size.y,error,sizeof error))fatal_error("Vector terrain rendering unavailable: %s",error);}
+static float zindex_vector(renderable_t r){return ps_vector_scene_render_z(r.index);}
+static int ypos_vector(renderable_t r){return ps_vector_scene_render_step(r.index);}
+static void render_vector(renderable_t r,v2d_t camera){v2d_t size=video_get_screen_size();char error[512]={0};if(!ps_vector_scene_render_layer(r.index,camera.x,camera.y,size.x,size.y,error,sizeof error))fatal_error("Vector terrain rendering unavailable: %s",error);}
+static float zindex_visual_props(renderable_t r){return (float)ps_scene_props_z(r.index);}
+static int type_visual_props(renderable_t r){(void)r;return TYPE_VISUAL_PROPS;}
+static void render_visual_props(renderable_t r,v2d_t camera){
+    v2d_t view=video_get_screen_size();
+    ps_scene_props_draw(r.index,camera.x,camera.y,view.x,view.y);
+}
 static int type_vector(renderable_t r){(void)r;return TYPE_VECTOR_TERRAIN;}
 static float zindex_prefab_decoration(renderable_t r){return (float)ps_vector_scene_decoration_z(r.index);}
 static void render_prefab_decoration(renderable_t r,v2d_t camera){v2d_t size=video_get_screen_size();char error[512]={0};if(!ps_vector_scene_render_decoration(r.index,camera.x,camera.y,size.x,size.y,error,sizeof error))fatal_error("Prefab decoration rendering unavailable: %s",error);}
@@ -340,7 +349,8 @@ static const renderable_vtable_t VTABLE[] = {
     },
 
     [TYPE_WALL] = {.zindex=zindex_wall,.render=render_wall,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_wall,.is_translucent=translucent_wall},
-    [TYPE_VECTOR_TERRAIN] = {.zindex=zindex_vector,.render=render_vector,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_vector,.is_translucent=translucent_wall},
+    [TYPE_VECTOR_TERRAIN] = {.zindex=zindex_vector,.render=render_vector,.ypos=ypos_vector,.texture=texture_wall,.path=path_wall,.type=type_vector,.is_translucent=translucent_wall},
+    [TYPE_VISUAL_PROPS] = {.zindex=zindex_visual_props,.render=render_visual_props,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_visual_props,.is_translucent=translucent_wall},
     [TYPE_PREFAB_DECORATION] = {.zindex=zindex_prefab_decoration,.render=render_prefab_decoration,.ypos=ypos_wall,.texture=texture_wall,.path=path_wall,.type=type_prefab_decoration,.is_translucent=translucent_wall},
     [TYPE_BACKGROUND] = {
         .zindex = zindex_background,
@@ -523,19 +533,11 @@ void renderqueue_init(bool want_depth_buffer)
     sorted_buffer = mallocx(buffer_capacity * sizeof(*sorted_buffer));
     sorted_indices = mallocx(buffer_capacity * sizeof(*sorted_indices));
 
-    /* setup the internal shader of the renderqueue */
-    if(use_depth_buffer) {
-        LOG("will perform alpha testing");
-
-        if(shader_exists("alpha test"))
-            internal_shader = shader_get("alpha test");
-        else
-            internal_shader = shader_create("alpha test", fs_glsl_with_alpha_testing);
-    }
-    else {
-        LOG("will not perform alpha testing");
-        internal_shader = NULL; /* we'll use the default shader */
-    }
+    /* Terrain uses a depth target even when the 2D queue uses the default shader. */
+    shader_t* alpha_test = shader_exists("alpha test") ? shader_get("alpha test") :
+                                                       shader_create("alpha test", fs_glsl_with_alpha_testing);
+    internal_shader = use_depth_buffer ? alpha_test : NULL;
+    LOG("%s perform alpha testing", use_depth_buffer ? "will" : "will not");
 
     /* done! */
     LOG("initialized!");
@@ -1124,12 +1126,12 @@ void enqueue(const renderqueue_entry_t* entry)
 /* Shared Z ties use decoration < terrain < actors; legacy overlays stay above. */
 static int layer_priority(const renderqueue_entry_t* e){
  switch(e->cached.type){
-  case TYPE_BACKGROUND:case TYPE_WATERBG:return -1;
-  case TYPE_WALL:case TYPE_PREFAB_DECORATION:return 0;
+  case TYPE_BACKGROUND:case TYPE_WATERBG:return -2;
+  case TYPE_WALL:case TYPE_PREFAB_DECORATION:case TYPE_VISUAL_PROPS:return 0;
   case TYPE_BRICK:return brick_role_preview(brick_id(e->renderable.brick))==BRR_DECORATION?0:1;
-  case TYPE_VECTOR_TERRAIN:return 1;
+  case TYPE_VECTOR_TERRAIN:return ps_vector_depth_priority(e->cached.ypos);
   case TYPE_PLAYER:case TYPE_SSOBJECT:case TYPE_ITEM:case TYPE_OBJECT:return 2;
-  default:return 3;
+  default:return 4;
  }
 }
 /* compares two entries of the render queue */
@@ -1150,6 +1152,11 @@ int cmp_fun(const void* i, const void* j)
         int ta = a->cached.type;
         int tb = b->cached.type;
 
+        if(ta == TYPE_VECTOR_TERRAIN && tb == TYPE_VECTOR_TERRAIN) {
+            int sa=a->cached.ypos,sb=b->cached.ypos;
+            if(sa!=sb)return (sa<sb)-(sa>sb);
+            return ps_vector_scene_render_is_wall(b->renderable.index)-ps_vector_scene_render_is_wall(a->renderable.index);
+        }
         if(ta == tb) {
             /* sort by ypos */
             return a->cached.ypos - b->cached.ypos;
@@ -1523,10 +1530,30 @@ void render_waterfg(renderable_t r, v2d_t camera_position)
 }
 
 void renderqueue_enqueue_walls(void){for(unsigned i=0;i<ps_walls_count();++i){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}}
+void renderqueue_enqueue_visual_props(void){
+    const size_t count=ps_scene_props_layers();
+    for(size_t i=0;i<count;++i){
+        renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_VISUAL_PROPS]};
+        enqueue(&entry);
+    }
+}
 void renderqueue_enqueue_vector_terrain(void){
- const PsVectorWorld* world=ps_vector_scene_world();if(!world)return;v2d_t size=video_get_screen_size();double l=camera.x-size.x*.5,t=camera.y-size.y*.5;for(size_t i=0;i<ps_vector_scene_decoration_count();++i)if(ps_vector_scene_decoration_visible(i,l,t,l+size.x,t+size.y)){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_PREFAB_DECORATION]};enqueue(&entry);}size_t count=0;char error[512]={0};
- if(!ps_vector_world_query(world,l,t,l+size.x,t+size.y,NULL,0,&count,error,sizeof error))fatal_error("Vector terrain query failed: %s",error);
- if(!count)return;size_t* indices=mallocx(count*sizeof(*indices));
- if(!ps_vector_world_query(world,l,t,l+size.x,t+size.y,indices,count,&count,error,sizeof error)){free(indices);fatal_error("Vector terrain query failed: %s",error);return;}
- for(size_t i=0;i<count;++i){renderqueue_entry_t entry={.renderable.index=indices[i],.vtable=&VTABLE[TYPE_VECTOR_TERRAIN]};enqueue(&entry);}free(indices);
+ if(!ps_vector_scene_world())return;
+ v2d_t size=video_get_screen_size();
+ double left=camera.x-size.x*.5,top=camera.y-size.y*.5;
+ for(size_t i=0;i<ps_vector_scene_decoration_count();++i){
+  if(!ps_vector_scene_decoration_visible(i,left,top,left+size.x,top+size.y,camera.x,camera.y))continue;
+  renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_PREFAB_DECORATION]};
+  enqueue(&entry);
+ }
+ size_t layers=0;
+ char error[512]={0};
+ if(!ps_vector_scene_prepare_render(camera.x,camera.y,size.x,size.y,&layers,error,sizeof error)){
+  fatal_error("Vector terrain query failed: %s",error);
+  return;
+ }
+ for(size_t i=0;i<layers;++i){
+  renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_VECTOR_TERRAIN]};
+  enqueue(&entry);
+ }
 }

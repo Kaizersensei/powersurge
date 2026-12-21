@@ -77,6 +77,11 @@ void bor_advance(BorActor* a,double dt,BorEvent event,void* context){
  if(!a||callback_depth||!isfinite(dt)||dt<=0)return;
  if(!bor_tick_status(a,dt))bor_advance_animation(a,dt,event,context);
 }
+int bor_health_maximum(const BorActor* a){return a&&a->model?a->model->health:0;}
+void bor_legacy_health_heal(BorActor* a,int amount){
+ int64_t next=(int64_t)a->health+amount;int maximum=bor_health_maximum(a);
+ a->health=(int)(next<maximum?next:maximum);
+}
 bool bor_is_player(const BorActor* a){return a&&a->model&&(a->model->type&BOR_TYPE_PLAYER)!=0;}
 bool bor_can_target(const BorActor* a,const BorActor* b){return a&&b&&a!=b&&a->model&&b->model&&b->health>0&&b->state!=BOR_DEAD&&(a->model->hostility&b->model->type)!=0;}
 bool bor_can_act(const BorActor* a){return a&&a->health>0&&a->freeze<=0&&!a->timeline_fault&&a->state==BOR_FREE;}
@@ -134,6 +139,18 @@ bool bor_overlaps(const BorActor* a,const BorActor* b){
   if(hi<=ql||qh<=lo)return false;
  }return true;
 }
+bool bor_legacy_health_resolve(BorActor* target,int64_t damage,BorLegacyHealthOrigin origin,BorHitResult* result){
+ if(result){result->actual=0;result->defeated=false;}
+ if(!target||(origin!=BOR_HEALTH_LEGACY_COMBAT&&origin!=BOR_HEALTH_LEGACY_LANDING))return false;
+ /* Bound the intermediate before subtraction; values outside this range already saturate an int. */
+ const int64_t limit=(int64_t)INT_MAX-(int64_t)INT_MIN;
+ if(damage>limit)damage=limit;else if(damage< -limit)damage= -limit;
+ int before=target->health;int64_t next=(int64_t)before-damage;
+ const int lower=origin==BOR_HEALTH_LEGACY_COMBAT?0:INT_MIN;
+ target->health=next<lower?lower:next>INT_MAX?INT_MAX:(int)next;
+ if(result){int64_t actual=(int64_t)before-target->health;result->actual=actual<=0?0:actual>INT_MAX?INT_MAX:(int)actual;result->defeated=before>0&&target->health<=0;}
+ return true;
+}
 bool bor_damage_with_bonus(BorActor* source,BorActor* target,double now,int bonus,BorHitResult* result){
  (void)now;if(result){result->actual=0;result->defeated=false;}if(bonus<0)return false;
  if(!source||!target||source==target||!source->model||!target->model||source->health<=0||source->state==BOR_DEAD||source->state==BOR_FALL)return false;
@@ -141,9 +158,8 @@ bool bor_damage_with_bonus(BorActor* source,BorActor* target,double now,int bonu
  if(target->state==BOR_FALL&&target->grounded)return false;
  if(source->serial>=64||target->last_hit[source->serial]==source->epoch||!bor_overlaps(source,target))return false;
  target->last_hit[source->serial]=source->epoch;const BorFrame* f=bor_frame(source);
- int before=target->health;int64_t damage=(int64_t)f->damage+(f->damage>0?bonus:0);
- int64_t health=(int64_t)target->health-damage;target->health=health<0?0:health>INT_MAX?INT_MAX:(int)health;
- if(result){result->actual=target->health<before?before-target->health:0;result->defeated=before>0&&target->health==0;}
+ int64_t damage=(int64_t)f->damage+(f->damage>0?bonus:0);
+ bor_legacy_health_resolve(target,damage,BOR_HEALTH_LEGACY_COMBAT,result);
  target->invulnerable=source->animation->fast?.05:.2;
  source->hit_confirm=true;source->combo_hits++;source->combo_until=source->animation->connect_window;
  if(source->combo_owner==source->action_id&&source->model->chain_count>0)source->combo=(source->combo_stage+1)%source->model->chain_count;

@@ -23,6 +23,8 @@
 #include <float.h>
 #include <string.h>
 #include "brick.h"
+#include "../environment/canvas_effect.h"
+#include "../vector_terrain/scene.h"
 #include "player.h"
 #include "actor.h"
 #include "sfx.h"
@@ -132,7 +134,7 @@ static inline int get_obstacle_flags(const brick_t* brick);
 static inline obstaclelayer_t get_obstacle_layer(const brick_t* brick);
 static inline int get_image_flags(const brick_t* brick);
 static bool is_player_standing_on_platform(const player_t *player, const brick_t *brk);
-static bool can_be_clipped_out(const brick_t* brick, v2d_t topleft);
+static bool can_be_clipped_out(const brick_t* brick, int x, int y);
 static surgescript_object_t* create_particle(const brick_t* brick, int source_x, int source_y, int width, int height, v2d_t position, v2d_t velocity);
 static uint64_t brick_placement_sequence;
 static uint64_t* brick_reserved_ids;
@@ -729,13 +731,26 @@ void brick_update(brick_t *brk, player_t** team, int team_size)
  * Renders a brick
  */
 /* Coordinates describe the upper-left corner after the quarter-turn. */
-static void bsl_draw_decoration(brick_t* brk, int x, int y)
+static void bsl_draw_decoration(brick_t* brk, int x, int y,float light)
 {
     v2d_t bounds = brick_size(brk);
     float angle = (float)((((unsigned)brk->flip & BRF_ROT_MASK) >> 2) * 1.5707963267948966);
-    float light = fminf((float)brk->brightness,1.0f);
     int flags = ((brk->flip & BRF_HFLIP) ? ALLEGRO_FLIP_HORIZONTAL : 0) | ((brk->flip & BRF_VFLIP) ? ALLEGRO_FLIP_VERTICAL : 0);
     al_draw_tinted_rotated_bitmap(IMAGE2BITMAP(brk->image), al_map_rgba_f(light, light, light, 1), image_width(brk->image) * .5f, image_height(brk->image) * .5f, x + bounds.x * .5f, y + bounds.y * .5f, angle, flags);
+}
+
+v2d_t brick_decoration_offset(float z, v2d_t camera)
+{
+    PsDecorationOffset offset = ps_vector_scene_decoration_offset(z, camera.x, camera.y);
+    return v2d_new((float)round(offset.x), (float)round(offset.y));
+}
+
+v2d_t brick_render_position(const brick_t* brk, v2d_t camera)
+{
+    v2d_t position = brick_position(brk);
+    if(brk->brick_ref->role == BRR_DECORATION)
+        position = v2d_add(position, brick_decoration_offset(brick_zindex(brk), camera));
+    return position;
 }
 
 void brick_render(brick_t *brk, v2d_t camera_position)
@@ -746,12 +761,18 @@ void brick_render(brick_t *brk, v2d_t camera_position)
     if(brk->brick_ref->behavior != BRB_MARKER) {
         v2d_t topleft = v2d_subtract(camera_position, v2d_multiply(video_get_screen_size(), 0.5f));
 
-        if(!can_be_clipped_out(brk, topleft)) {
+        v2d_t position = brick_render_position(brk, camera_position);
+        int x = (int)position.x - (int)topleft.x, y = (int)position.y - (int)topleft.y;
+        if(!can_be_clipped_out(brk, x, y)) {
             animate_brick(brk);
-            shader_brightness_scope_t scope;shader_brightness_begin(&scope,(float)brk->brightness);float tint=fminf((float)brk->brightness,1.0f);
-            if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK)) bsl_draw_decoration(brk, brk->x - (int)topleft.x, brk->y - (int)topleft.y);
-            else image_draw_tinted(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
-            shader_brightness_end(&scope);
+            shader_brightness_scope_t scope={0},effect={0};
+            char uid[24];snprintf(uid,sizeof uid,"%llx",(unsigned long long)brk->placement_id);
+            const bool shaded=brk->brick_ref->role==BRR_DECORATION&&ps_canvas_effect_begin(&effect,"decoration",uid,(float)brk->brightness);
+            if(!shaded)shader_brightness_begin(&scope,(float)brk->brightness);
+            float tint=shaded?1.0f:fminf((float)brk->brightness,1.0f);
+            if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK)) bsl_draw_decoration(brk, x, y,tint);
+            else image_draw_tinted(brk->image, x, y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
+            shader_brightness_end(&scope);shader_brightness_end(&effect);
         }
     }
 }
@@ -767,17 +788,23 @@ void brick_render_debug(brick_t *brk, v2d_t camera_position)
     if(brk->brick_ref->role!=BRR_COLLISION&&!brick_role_visible(brk->brick_ref->role,true))return;
     v2d_t topleft = v2d_subtract(camera_position, v2d_multiply(video_get_screen_size(), 0.5f));
 
-    if(!can_be_clipped_out(brk, topleft)) {
+    v2d_t position = brick_render_position(brk, camera_position);
+    int x = (int)position.x - (int)topleft.x, y = (int)position.y - (int)topleft.y;
+    if(!can_be_clipped_out(brk, x, y)) {
         animate_brick(brk);
-        shader_brightness_scope_t scope;shader_brightness_begin(&scope,(brk->layer==BRL_DEFAULT||brk->brick_ref->role==BRR_DECORATION)?(float)brk->brightness:1.0f);float tint=fminf((float)brk->brightness,1.0f);
+        shader_brightness_scope_t scope={0},effect={0};
+        char uid[24];snprintf(uid,sizeof uid,"%llx",(unsigned long long)brk->placement_id);
+        const bool shaded=brk->brick_ref->role==BRR_DECORATION&&ps_canvas_effect_begin(&effect,"decoration",uid,(float)brk->brightness);
+        if(!shaded)shader_brightness_begin(&scope,(brk->layer==BRL_DEFAULT||brk->brick_ref->role==BRR_DECORATION)?(float)brk->brightness:1.0f);
+        float tint=shaded?1.0f:fminf((float)brk->brightness,1.0f);
 
         if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK))
-            bsl_draw_decoration(brk, brk->x - (int)topleft.x, brk->y - (int)topleft.y);
-        else if(brk->layer != BRL_DEFAULT)
-            image_draw_lit(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, brick_util_layercolor(brk->layer), get_image_flags(brk));
+            bsl_draw_decoration(brk, x, y,tint);
+        else if(!shaded&&brk->layer != BRL_DEFAULT)
+            image_draw_lit(brk->image, x, y, brick_util_layercolor(brk->layer), get_image_flags(brk));
         else
-            image_draw_tinted(brk->image, brk->x - (int)topleft.x, brk->y - (int)topleft.y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
-        shader_brightness_end(&scope);
+            image_draw_tinted(brk->image, x, y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
+        shader_brightness_end(&scope);shader_brightness_end(&effect);
     }
 }
 
@@ -790,8 +817,9 @@ void brick_render_mask(const brick_t *brk, v2d_t camera_position)
     if(brk->brick_ref->maskimg != NULL) {
         v2d_t topleft = v2d_subtract(camera_position, v2d_multiply(video_get_screen_size(), 0.5f));
 
-        if(!can_be_clipped_out(brk, topleft))
-            image_draw(brk->brick_ref->maskimg, brk->x - (int)topleft.x, brk->y - (int)topleft.y, get_image_flags(brk));
+        int x = brk->x - (int)topleft.x, y = brk->y - (int)topleft.y;
+        if(!can_be_clipped_out(brk, x, y))
+            image_draw(brk->brick_ref->maskimg, x, y, get_image_flags(brk));
     }
 }
 
@@ -1228,20 +1256,14 @@ bool is_player_standing_on_platform(const player_t *player, const brick_t *brk)
 }
 
 /* Checks if the brick can be clipped out (rendering) */
-bool can_be_clipped_out(const brick_t* brick, v2d_t topleft)
+bool can_be_clipped_out(const brick_t* brick, int x, int y)
 {
-    int x = brick->x - (int)topleft.x;
-    int y = brick->y - (int)topleft.y;
-
     v2d_t size = brick->brick_ref->role == BRR_DECORATION ? brick_size(brick) : v2d_new(image_width(brick->image), image_height(brick->image));
     int w = (int)size.x;
     int h = (int)size.y;
 
-    const image_t* backbuffer = video_get_backbuffer();
-    int sw = image_width(backbuffer);
-    int sh = image_height(backbuffer);
-
-    return (x + w <= 0 || x >= sw || y + h <= 0 || y >= sh);
+    v2d_t viewport = video_get_screen_size();
+    return (x + w <= 0 || x >= viewport.x || y + h <= 0 || y >= viewport.y);
 }
 
 /* create a brick particle */

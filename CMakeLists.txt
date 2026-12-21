@@ -406,7 +406,7 @@ target_sources(${GAME_UNIXNAME} PRIVATE src/physics_lab/world.cpp src/physics_la
 target_include_directories(${GAME_UNIXNAME} PRIVATE bsl/third_party/json/include)
 target_sources(${GAME_UNIXNAME} PRIVATE src/walls/patch_presets.cpp src/authoring/documents.cpp src/authoring/hub.cpp src/authoring/document_check.cpp src/authoring/project_ui.cpp src/authoring/render_check.cpp src/authoring/prefab_decoration_visuals.cpp)
 
-target_sources(${GAME_UNIXNAME} PRIVATE src/environment/projection.cpp src/environment/check.cpp src/environment/sky_frame.cpp src/environment/sky.cpp src/environment/sky_check.cpp src/environment/background_runtime.cpp src/environment/background_check.cpp src/environment/background_preflight.cpp)
+target_sources(${GAME_UNIXNAME} PRIVATE src/environment/projection.cpp src/environment/check.cpp src/environment/sky_frame.cpp src/environment/world_grade.cpp src/environment/scene_props.cpp src/environment/canvas_effect.cpp src/environment/sky.cpp src/environment/sky_check.cpp src/environment/background_runtime.cpp src/environment/background_check.cpp src/environment/background_preflight.cpp)
 
 target_sources(${GAME_UNIXNAME} PRIVATE src/labs/lab.cpp src/labs/ui_compat_check.cpp src/lighting/surface.cpp src/lighting/study.cpp src/lighting/check.cpp src/lighting/terrain.cpp)
 

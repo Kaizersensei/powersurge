@@ -42,6 +42,7 @@ namespace bsl {const Catalog& database_snapshot();}
 #include "actor_placement_records.hpp"
 #include "actor_template_records.hpp"
 #include "foundation_host.h"
+#include "host_fault_debug.h"
 #include "../presentation/selection_catalog.h"
 #include <allegro5/allegro.h>
 #include <algorithm>
@@ -351,7 +352,7 @@ struct Session {
  void load_data(){if(progress_save_enabled()){bsl_host_progress_load();return;}try{
   eligible_data();auto snapshot=bsl::SessionDataStore::read(catalog,save_path());
   const auto& p=snapshot.participants.at(0);auto* a=actor();
-  if(snapshot.mode!="lab.data"||snapshot.level!=level_identity()||snapshot.content!=foundation_content_hash()||snapshot.participants.size()!=1||p.id!=owner_id(owner)||p.character!=a->model->name||p.health>a->model->health)throw std::runtime_error("Lab data does not match this content, level or player.");
+  if(snapshot.mode!="lab.data"||snapshot.level!=level_identity()||snapshot.content!=foundation_content_hash()||snapshot.participants.size()!=1||p.id!=owner_id(owner)||p.character!=a->model->name||p.health>bor_health_maximum(a))throw std::runtime_error("Lab data does not match this content, level or player.");
   std::string success="Lab data loaded. World position, enemies and physics remain where they are.";
   bsl::SessionDataStore::restore_services(catalog,snapshot,inventory,events);
   a->health=p.health;request_id=snapshot.request_id;conversation_id=snapshot.conversation_id;calendar_seconds=snapshot.calendar_seconds;weather_override.reset();bsl_particles_clear();bsl_ambient_clear();bsl_acoustic_clear();
@@ -390,12 +391,32 @@ const bsl::DoorRegistry& doors(){static const bsl::DoorRegistry registry(compile
 bool travel_step();void travel_begin(const char*);bool travel_checkpoint(const bsl::CheckpointRecord&);void travel_contacts();void travel_failure(const std::string&);
 
 
-int boundary_depth=0;bool fault_pending=false;
-void fault(const char* message) noexcept {bsl_engine_error(message);fault_pending=true;}
+int boundary_depth=0;bool fault_pending=false,fault_recovering=false;
+BslHostFaultSnapshot host_fault_counts{};
+void increment_fault_counter(uint64_t& value) noexcept {if(value!=UINT64_MAX)++value;}
+void fault(const char* message) noexcept {
+ increment_fault_counter(host_fault_counts.boundary_faults);
+ if(fault_recovering)increment_fault_counter(host_fault_counts.nested_recovery_faults);
+ try{bsl_engine_error(message);}catch(...){std::fputs("FOUNDATION: error logging failed.\n",stderr);}
+ fault_pending=true;
+}
 template<class F> void guarded(F function) noexcept {
  ++boundary_depth;
  try{function();}catch(const std::exception& e){fault(e.what());}catch(...){fault("unknown native exception");}
- if(--boundary_depth==0&&fault_pending){if(!gameplay_enabled())session.reset();else if(session){session->cancel();session->notice="Service operation failed; committed gameplay state retained. See log.";}bsl_ui_release();fault_pending=false;}
+ if(--boundary_depth==0&&fault_pending&&!fault_recovering){
+  fault_recovering=true;fault_pending=false;
+  /* Recovery steps are independent: a failed notice or cancellation must not skip the rest. Signed: Fault-review. */
+  auto recover=[](auto operation,const char* failure) noexcept {try{operation();}catch(...){increment_fault_counter(host_fault_counts.recovery_step_exceptions);std::fputs(failure,stderr);}};
+  const char* mode=std::getenv("BSL_GAMEPLAY");const bool gameplay=mode&&mode[0]=='1'&&mode[1]=='\0';
+  if(!gameplay)recover([]{session.reset();},"FOUNDATION: session recovery failed.\n");
+  else {
+   recover([]{if(session)session->cancel();},"FOUNDATION: session cancellation failed.\n");
+   recover([]{if(session)session->notice="Service operation failed; committed gameplay state retained. See log.";},"FOUNDATION: failure notice could not be stored.\n");
+  }
+  recover([]{bsl_ui_release();},"FOUNDATION: UI release failed.\n");
+  if(fault_pending){std::fputs("FOUNDATION: nested operation failed during recovery; see log.\n",stderr);fault_pending=false;}
+  fault_recovering=false;
+ }
 }
 bool checkpoint_tick();
 void boot_fail(const std::string&);
@@ -464,9 +485,9 @@ bsl::Code checkpoint_capture(const bsl::CheckpointDef* def){
  bsl::CheckpointRecord record;record.id=def?def->id:"checkpoint:level_entry";record.level=s.checkpoints->level();record.kind=def?def->kind:bsl::CheckpointKind::entry;record.priority=def?def->priority:0;record.x=a->x;record.y=a->y;record.facing=a->facing;record.progress=checkpoint_progress();if(s.loot)record.loot=s.loot->capture();
  const bool permanent=record.kind==bsl::CheckpointKind::permanent;
  if(s.quests)s.quests->validate_progress(record.progress.events,record.progress.learning);
- if(permanent)record.progress.health.at(record.progress.selected)=a->model->health;
+ if(permanent)record.progress.health.at(record.progress.selected)=bor_health_maximum(a);
  std::string notice=permanent?"Permanent checkpoint activated: HP recovered; save-offer signal available.":def?"Temporary checkpoint captured; rewind returns to this activation.":"Level-entry rewind point initialized.";
- s.checkpoints->record(std::move(record));if(permanent)a->health=a->model->health;
+ s.checkpoints->record(std::move(record));if(permanent)a->health=bor_health_maximum(a);
  if(def){s.save_offer=permanent;}
  s.checkpoint_fault=false;++s.checkpoint_captures;s.notice.swap(notice);return bsl::Code::ok;
 }
@@ -486,7 +507,7 @@ bool checkpoint_restore(const bsl::CheckpointRecord* resume=nullptr){
     prepared.reset(bsl_bor_checkpoint_character_prepare(p.selected.c_str(),record->x,record->y));
     target=bsl_bor_checkpoint_character_actor(prepared.get());auto body=bindings.find(target);
     if(!target||body==bindings.end())throw std::runtime_error("Checkpoint character factory unavailable or refused preparation.");
-    if(next_roster->attach(p.selected,target,body->second->model->name,body->second->model->health)!=bsl::Code::ok)throw std::runtime_error("Checkpoint character preparation rejected.");
+    if(next_roster->attach(p.selected,target,body->second->model->name,bor_health_maximum(body->second))!=bsl::Code::ok)throw std::runtime_error("Checkpoint character preparation rejected.");
    }
    auto actor=bindings.find(target);if(actor==bindings.end())continue;
    double x=0,y=0;if(!bsl_bor_checkpoint_spot(target,record->x,record->y,true,&x,&y)){if(std::getenv("BOR_REWIND_TRACE"))std::fprintf(stderr,"BSL selected rest spot refused at %.2f,%.2f\n",record->x,record->y);continue;}
@@ -723,7 +744,7 @@ bool preupdate(){
 }
 void render(){
  if(!session||bsl_engine_editor()||session->authoring_lease)return;
- bsl_particles_render();bsl_acoustic_render();
+ bsl_acoustic_render();
  auto& s=*session;auto* a=s.actor();s.dialogue_presentation();
  if(s.player_failed){bsl_ui_draw(s.player_error.c_str(),"","",s.ui_seconds);return;}
  auto compact=[](std::string text,std::size_t limit){
@@ -732,7 +753,7 @@ void render(){
  };
  std::string assigned_name="none";const auto* bag=s.inventory.bag(owner_id(s.owner));
  if(bag){auto slot=bag->assigned.find("ranged");if(slot!=bag->assigned.end()){auto* item=s.catalog.item(slot->second.definition);if(item)assigned_name=compact(item->name,50);}}
- std::ostringstream status;status<<"DATA LAB  |  I Inventory   T Dialogue   R Reset   F12 Level editor\nHP "<<(a?a->health:0)<<"/"<<(a&&a->model?a->model->health:0)<<"   Items "<<s.inventory.entries(owner_id(s.owner)).size()<<"   K: "<<assigned_name<<"   Calendar "<<std::fixed<<std::setprecision(1)<<s.calendar_seconds<<"s";
+ std::ostringstream status;status<<"DATA LAB  |  I Inventory   T Dialogue   R Reset   F12 Level editor\nHP "<<(a?a->health:0)<<"/"<<(bor_health_maximum(a))<<"   Items "<<s.inventory.entries(owner_id(s.owner)).size()<<"   K: "<<assigned_name<<"   Calendar "<<std::fixed<<std::setprecision(1)<<s.calendar_seconds<<"s";
  status<<"\nF8: window layout   Left Shift+T: long choice test";
  auto stat_text=[&]{std::ostringstream text;if(s.progression)for(const auto& id:s.progression->profile(roster().selected().id).stats){auto v=s.progression->view(roster().selected().id,id);auto effective=s.progression->effective_units(roster().selected().id,id,s.modifiers(roster().selected().id));text<<s.progression->definition(id).name<<": "<<std::fixed<<std::setprecision(3)<<static_cast<double>(v.units)/v.scale;if(effective!=v.units)text<<" effective "<<static_cast<double>(effective)/v.scale;if(v.stage)text<<"  stage "<<v.stage<<" XP "<<static_cast<double>(v.into)/v.xp_scale<<"/"<<static_cast<double>(v.next)/v.xp_scale;text<<"\n";}return text.str();};
  if(s.progression)status<<"\n"<<stat_text()<<"Last HP damage "<<s.last_damage<<" (+"<<s.last_bonus<<")";
@@ -763,7 +784,7 @@ void render(){
   }else if(page==3){
    std::string equipped="none";for(const auto& item:s.inventory.entries(owner_id(s.owner)))if(item.equipped)equipped=item.name;
    BslCharacterDefinition display{};const char* title=gameplay_enabled()&&bsl_host_character_definition(roster().selected().definition.c_str(),&display)==0?display.name:"Hokusai Michio";
-   body=std::string(title)+"\n\nHP: "+std::to_string(a?a->health:0)+" / "+std::to_string(a&&a->model?a->model->health:0)+"\nWeapon: "+equipped+"\nAssigned subweapon: "+assigned_name+"\n\nMP is not configured.\n\nJ/Esc: back   I/P: resume";
+   body=std::string(title)+"\n\nHP: "+std::to_string(a?a->health:0)+" / "+std::to_string(bor_health_maximum(a))+"\nWeapon: "+equipped+"\nAssigned subweapon: "+assigned_name+"\n\nMP is not configured.\n\nJ/Esc: back   I/P: resume";
    if(s.progression)body+="\n"+stat_text();
 
    if(s.commerce){for(const auto& c:s.commerce->definitions().currencies)body+="\n"+c.name+": "+std::to_string(s.commerce->balance(c.id,owner_id(s.owner)));for(const auto& shop:s.commerce->definitions().shops)for(const auto& o:shop.offers){const int available=s.commerce->stock(shop.id,o.id,owner_id(s.owner));body+="\n"+shop.name+" stock: "+(available<0?std::string("unlimited"):std::to_string(available));}}
@@ -785,9 +806,9 @@ void render(){
   }
  }
  bsl_ui_draw(status.str().c_str(),"","",s.ui_seconds);
- if(ps_ui_enabled()&&!show_menu)ps_ui_meter(s.owner,a?a->health:0,0,a&&a->model?a->model->health:0,ps_ui_preview_mp());
+ if(ps_ui_enabled()&&!show_menu)ps_ui_meter(s.owner,a?a->health:0,0,bor_health_maximum(a),ps_ui_preview_mp());
  std::string character_name="Hokusai Michio";if(gameplay_enabled()){const auto* c=roster().bound(s.owner);const auto* d=c?roster().definition(c->definition):nullptr;if(d)character_name=d->name;}
- if(show_menu){auto entries=s.rows();std::vector<BslInventoryCell> cells;for(const auto& item:entries)cells.push_back({item.name.c_str(),item.quantity,item.equipped,item.assigned});std::string month,day,year,time;if(s.clock){auto d=s.clock->date();month=d.month_name;day=std::to_string(d.day);year=std::to_string(d.year)+" "+d.era;std::ostringstream hh;hh<<std::setfill('0')<<std::setw(2)<<d.hour<<":"<<std::setw(2)<<d.minute;time=hh.str();}BslMenuView view{s.menu_page?s.menu_page:s.last_menu_page,s.menu_row,s.home_row,a?a->health:0,a&&a->model?a->model->health:0,s.calendar_seconds,character_name.c_str(),assigned_name.c_str(),title.c_str(),body.c_str(),s.clock?month.c_str():nullptr,s.clock?day.c_str():nullptr,s.clock?year.c_str():nullptr,s.clock?time.c_str():nullptr,cells.data(),static_cast<int>(cells.size()),s.selected,bag&&bag->slot_limit?bag->slot_limit:bsl_ui_inventory_default_slots()};std::vector<PsUiMenuItem> keys;for(const auto& entry:entries)keys.push_back({entry.selection.definition.c_str(),entry.selection.instance.c_str(),entry.quantity});PsUiMenuModel pointer{s.owner,s.menu_revision,s.menu!=0,s.menu_page,s.selected,static_cast<int>(keys.size()),keys.data()};ps_ui_menu_begin(&pointer);bsl_ui_menu(&view);ps_ui_menu_end();}
+ if(show_menu){auto entries=s.rows();std::vector<BslInventoryCell> cells;for(const auto& item:entries)cells.push_back({item.name.c_str(),item.quantity,item.equipped,item.assigned});std::string month,day,year,time;if(s.clock){auto d=s.clock->date();month=d.month_name;day=std::to_string(d.day);year=std::to_string(d.year)+" "+d.era;std::ostringstream hh;hh<<std::setfill('0')<<std::setw(2)<<d.hour<<":"<<std::setw(2)<<d.minute;time=hh.str();}BslMenuView view{s.menu_page?s.menu_page:s.last_menu_page,s.menu_row,s.home_row,a?a->health:0,bor_health_maximum(a),s.calendar_seconds,character_name.c_str(),assigned_name.c_str(),title.c_str(),body.c_str(),s.clock?month.c_str():nullptr,s.clock?day.c_str():nullptr,s.clock?year.c_str():nullptr,s.clock?time.c_str():nullptr,cells.data(),static_cast<int>(cells.size()),s.selected,bag&&bag->slot_limit?bag->slot_limit:bsl_ui_inventory_default_slots()};std::vector<PsUiMenuItem> keys;for(const auto& entry:entries)keys.push_back({entry.selection.definition.c_str(),entry.selection.instance.c_str(),entry.quantity});PsUiMenuModel pointer{s.owner,s.menu_revision,s.menu!=0,s.menu_page,s.selected,static_cast<int>(keys.size()),keys.data()};ps_ui_menu_begin(&pointer);bsl_ui_menu(&view);ps_ui_menu_end();}
  else if((s.dialogue_open()||bsl_ui_dialogue_visible()||ps_ui_conversation_visible())&&s.conversation.definition()){
   const auto* d=s.conversation.definition();const char* labels[64];
   for(std::size_t i=0;i<d->choices.size();++i)labels[i]=d->choices[i].c_str();
@@ -798,6 +819,7 @@ void render(){
 
 }
 }
+extern "C" void bsl_host_fault_snapshot(BslHostFaultSnapshot* out){if(out)*out=host_fault_counts;}
 extern "C" void bsl_host_authoring_pause(bool active){guarded([&]{if(!session)return;auto& s=*session;if(active&&!s.authoring_lease)s.authoring_lease=s.policies.menu(owner_id(s.owner));else if(!active&&s.authoring_lease){s.policies.close(s.authoring_lease);s.authoring_lease=0;s.barrier=true;}});}
 extern "C" int ps_database_runtime_probe(char* name,unsigned capacity){if(!session)return -1;const auto* item=session->catalog.item("item:strawberry");if(!item)return -1;if(name&&capacity)snprintf(name,capacity,"%s",item->name.c_str());const auto* effect=session->catalog.effect(item->effect);return effect?effect->amount:-1;}
 extern "C" bool bsl_gameplay_enabled(void){return gameplay_enabled();}
@@ -823,7 +845,7 @@ extern "C" int bsl_host_bind_character(uint64_t id,const char* definition){
   if(!gameplay_enabled())return;
   code=static_cast<int>(bsl::Code::invalid);auto found=bindings.find(id);if(!definition||found==bindings.end()||!found->second->model)return;
   if(*bsl_bor_actor_template_id(id)){code=static_cast<int>(bsl::Code::conflict);return;}
-  auto& r=roster();if(const auto* existing=r.bound(id)){code=static_cast<int>(existing->definition==definition?bsl::Code::ok:bsl::Code::conflict);return;}auto result=r.attach(definition,id,found->second->model->name,found->second->model->health);code=static_cast<int>(result);
+  auto& r=roster();if(const auto* existing=r.bound(id)){code=static_cast<int>(existing->definition==definition?bsl::Code::ok:bsl::Code::conflict);return;}auto result=r.attach(definition,id,found->second->model->name,bor_health_maximum(found->second));code=static_cast<int>(result);
   if(result!=bsl::Code::ok)return;
   found->second->health=r.character(definition)->detached_health;
   if(found->second->health<=0){bor_start(found->second,"fall",BOR_DEAD,nullptr,nullptr);found->second->state=BOR_DEAD;found->second->active=false;}
@@ -1116,7 +1138,7 @@ extern "C" void bsl_host_reset(void){guarded([]{bsl_particles_clear();bsl_ambien
  if(gameplay_enabled()){
   auto& r=roster();std::vector<std::pair<uint64_t,std::string>> attached;for(const auto& e:bindings)if(auto* c=r.bound(e.first))attached.emplace_back(e.first,c->definition);
   gameplay_roster=fresh_roster();
-  for(const auto& e:attached){auto* a=bindings.at(e.first);if(roster().attach(e.second,e.first,a->model->name,a->model->health)!=bsl::Code::ok)throw std::runtime_error("cannot reset character binding");a->health=roster().character(e.second)->detached_health;}
+  for(const auto& e:attached){auto* a=bindings.at(e.first);if(roster().attach(e.second,e.first,a->model->name,bor_health_maximum(a))!=bsl::Code::ok)throw std::runtime_error("cannot reset character binding");a->health=roster().character(e.second)->detached_health;}
  }
  session=std::make_unique<Session>();++session_generation;
 }});}
@@ -1134,6 +1156,13 @@ extern "C" void bsl_host_unbind(uint64_t lifetime){guarded([&]{
   bindings.erase(found);return;
  }
  if(session){session->events.cancel_participant(owner_id(lifetime));session->effects.unbind(owner_id(lifetime));if(session->owner==lifetime){session->cancel();session->owner=0;}}if(session){session->used_actions.erase(lifetime);}bindings.erase(lifetime);player_slots.erase(lifetime);});}
+/* Reacquire current sessions after normal cleanup; never retain their pointers across it. Signed: Retire. */
+extern "C" void bsl_host_retire_actor_pointer(uint64_t lifetime,const BorActor* actor) noexcept {
+ if(!actor)return;
+ if(session)session->effects.retire_actor(actor);
+ if(boot&&boot->previous_session)boot->previous_session->effects.retire_actor(actor);
+ auto found=bindings.find(lifetime);if(found!=bindings.end()&&found->second==actor)bindings.erase(found);
+}
 extern "C" void bsl_host_hit(uint64_t lifetime){guarded([&]{if(session)session->interrupt_actor_conversation(lifetime);if(gameplay_enabled()&&(!gameplay_roster||!gameplay_roster->controls(lifetime)))return;if(session){if(session->interaction_subject==lifetime)session->interaction_requested=false;session->events.cancel_participant(owner_id(lifetime));++session->damage_notifications;session->conversation.hit(owner_id(lifetime));if(session->owner==lifetime&&!session->alive())session->cancel();}});}
 extern "C" void bsl_host_use_assigned(uint64_t lifetime,uint64_t action){guarded([&]{
  if(bsl_host_boot_busy()||!session||!bindings.count(lifetime)||(gameplay_enabled()&&!roster().controls(lifetime)))return;
@@ -1152,6 +1181,7 @@ extern "C" void bsl_bor_player_assembly_test_tick(void);
 extern "C" void bsl_bor_player_assembly_test_render(void);
 extern "C" void bsl_bor_actor_conversation_test_render(void);
 extern "C" bool bsl_host_preupdate(void){bool paused=false;guarded([&]{paused=preupdate();bsl_bor_calendar_test_tick();bsl_bor_weather_test_tick();bsl_bor_audio_test_tick();bsl_bor_player_assembly_test_tick();});return paused;}
+extern "C" void bsl_host_render_world(void){guarded([]{if(session&&!bsl_engine_editor()&&!session->authoring_lease)bsl_particles_render();});}
 extern "C" void bsl_host_render(void){guarded([]{render();bsl_bor_player_assembly_test_render();bsl_bor_actor_conversation_test_render();});}
 
 extern "C" void bsl_host_simulation_tick(void){guarded([]{
@@ -1166,7 +1196,25 @@ extern "C" void bsl_host_simulation_tick(void){guarded([]{
  const auto* after=session->events.run(session->last_event);
  if(after&&after->status!=previous){
   if(after->status==bsl::EventStatus::completed)session->notice="Authored event complete.";
-  else if(after->status==bsl::EventStatus::failed)session->notice="Event stopped: command denied; earlier effects retained.";
+  else if(after->status==bsl::EventStatus::failed){
+   const char* reason="request failed";
+   switch(after->error){
+    case bsl::Code::disabled:reason="required service unavailable";break;
+    case bsl::Code::invalid:reason="invalid request or unknown target";break;
+    case bsl::Code::denied:reason="request denied";break;
+    case bsl::Code::conflict:reason="request conflicts with existing state";break;
+    case bsl::Code::busy:reason="service busy";break;
+    default:break;
+   }
+   std::string command="command";const auto* definition=session->catalog.event(after->definition);
+   if(definition&&after->next<definition->commands.size()){
+    const auto op=definition->commands[after->next].op;
+    if(op==bsl::EventOp::spawn_actor)command="spawn actor";
+    else if(op==bsl::EventOp::spawn_character)command="spawn character";
+    command+=" at row "+std::to_string(after->next+1);
+   }
+   session->notice="Event stopped: "+command+" - "+reason+"; earlier effects retained.";
+  }
  }
  bsl_level_sequence_exit_tick();
 });}

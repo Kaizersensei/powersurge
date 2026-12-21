@@ -9,6 +9,9 @@
 #include "../authoring/project_store.hpp"
 #include "../authoring/render_records.hpp"
 #include "../cell_terrain/native.h"
+extern "C" int ps_vector_depth_check(int lighting,double metrics[4],char* error,unsigned capacity);
+extern "C" int ps_vector_depth_authoring_check(char* error,unsigned capacity);
+extern "C" bool ps_editor_depth_ui_check(bool open);
 extern "C" int ps_vector_geometry_check(char*,unsigned);
 extern "C" int ps_vector_editor_check(char*,unsigned);
 extern "C" int ps_vector_obstacle_check(char*,unsigned);
@@ -79,7 +82,7 @@ namespace fs=std::filesystem;
 const char* storage_magic="PowerSurge lab storage v1\n";
 const char* run_magic="PowerSurge native lab run v1\n";
 struct Profile {const char* id;const char* name;bool automatic;bool frontend=false;};
-const Profile profiles[]={{"vector-editor-check","Vector terrain authoring journey",true},{"vector-course","Vector terrain runtime course",false},{"vector-geometry-check","Vector terrain geometry foundation",true},{"walls","Rectangular Wall Tool course",false},{"walls-check","Wall slicing / optional collision / save journey",true},{"editor-entry-check","Main menu / durable Starter editor entry",true},{"background-setup-check","Background creation / attachment round trip",true},{"background-setup-play","Background setup continuation",true},{"backgrounds","Registered background composition course",false},{"background-check","Background records / native renderer checks",true},{"sky","Sky / calendar and clouds course",false},{"sky-check","Sky profiles / GPU projection",true},{"environment-check","Shared environment / clocks and weather",true},{"line-check","Terrain lines / input recovery",true},{"bevel","Contour bevel / contact course",false},{"bevel-check","Contour bevel / material picker checks",true},{"material-catalog-check","Imported texture catalogue / residency",true},{"terrain-lighting","Terrain normal-map lighting course",false},{"terrain-lighting-check","Real terrain lighting / geometry isolation",true},{"lighting-study","Normal-map directional lighting study",false},{"lighting-check","GPU surface lighting / normal conventions",true},{"render-record-check","Rendering records / albedo binding",true},{"project-session-check","Persistent source / isolated test journey",true},{"test-session-check","Owned test session lifecycle",true},{"database","Database authoring workspace",false},{"database-check","Database documents / runtime round trip",true},{"database-check-play","Database round-trip continuation",true},{"ui-pilot","Shared UI / conversation / meter pilot",false},{"ui-pilot-check","Shared UI and save compatibility checks",true},{"frontend","Intro / title / main menu",false,true},{"terrain","Terrain / editor laboratory",false},{"physics","Physics objects laboratory",false},{"display-check","Fullscreen monitor and window restoration checks",true},{"presentation-menu-check","Menu artwork and navigation checks",true},{"editor-contract","Editor placement / save checks",true},{"terrain-journey","Connected terrain journey",true}};
+const Profile profiles[]={{"vector-editor-check","Vector terrain authoring journey",true},{"vector-course","Vector terrain runtime course",false},{"terrain-depth","Terrain extrusion and camera parallax",false},{"terrain-depth-check","Terrain extrusion GPU and collision checks",true},{"terrain-render","Vector materials and visual props",false},{"terrain-render-check","Vector materials and world grade",true},{"vector-geometry-check","Vector terrain geometry foundation",true},{"walls","Rectangular Wall Tool course",false},{"walls-check","Wall slicing / optional collision / save journey",true},{"editor-entry-check","Main menu / durable Starter editor entry",true},{"background-setup-check","Background creation / attachment round trip",true},{"background-setup-play","Background setup continuation",true},{"backgrounds","Registered background composition course",false},{"background-check","Background records / native renderer checks",true},{"sky","Sky / calendar and clouds course",false},{"sky-check","Sky profiles / GPU projection",true},{"environment-check","Shared environment / clocks and weather",true},{"line-check","Terrain lines / input recovery",true},{"bevel","Contour bevel / contact course",false},{"bevel-check","Contour bevel / material picker checks",true},{"material-catalog-check","Imported texture catalogue / residency",true},{"terrain-lighting","Terrain normal-map lighting course",false},{"terrain-lighting-check","Real terrain lighting / geometry isolation",true},{"lighting-study","Normal-map directional lighting study",false},{"lighting-check","GPU surface lighting / normal conventions",true},{"render-record-check","Rendering records / albedo binding",true},{"project-session-check","Persistent source / isolated test journey",true},{"test-session-check","Owned test session lifecycle",true},{"database","Database authoring workspace",false},{"database-check","Database documents / runtime round trip",true},{"database-check-play","Database round-trip continuation",true},{"ui-pilot","Shared UI / conversation / meter pilot",false},{"ui-pilot-check","Shared UI and save compatibility checks",true},{"frontend","Intro / title / main menu",false,true},{"terrain","Terrain / editor laboratory",false},{"physics","Physics objects laboratory",false},{"display-check","Fullscreen monitor and window restoration checks",true},{"presentation-menu-check","Menu artwork and navigation checks",true},{"editor-contract","Editor placement / save checks",true},{"terrain-journey","Connected terrain journey",true}};
 struct Run {
  bool active=false,keep=false,automatic=false,completed=false,frontend=false,embedded=false;int code=0,frames=0,frame_limit=0;
  std::string id,result,error,snapshot_source;fs::path root,folder,original,exe;std::string preferences;
@@ -236,6 +239,186 @@ void report(){
 }
 fs::path run_content(const Run& active){return active.project?active.project->content():active.folder/"content";}
 bool has_project_content(const fs::path& root){if(fs::is_regular_file(root/"lab-content.marker"))return true;try{auto j=ps::authoring::parse(ps::authoring::read_file(root/"powersurge.project.json"));return j.value("format",0)==2&&j.value("kind",std::string{})=="powersurge-project";}catch(...){return false;}}
+// Customize the copied vector course only. The source project and its progress are outside this run.
+void terrain_depth_course(const fs::path& content,bool lighting){
+ auto file=content/"terrain/vector-course.json";
+ using Json=ps::authoring::Json;
+ Json terrain;
+ if(fs::is_regular_file(file))terrain=ps::authoring::parse(read(file,1024*1024));
+ else{
+  // Starter packages omit the historical vector lab assets. Seed the disposable copy.
+  auto seed_shape=[](const char* id,int x,int y,const std::vector<std::array<int,2>>& points){
+   Json nodes=Json::array();
+   for(size_t n=0;n<points.size();++n)nodes.push_back({{"id","node-"+std::to_string(n)},
+      {"position",points[n]},{"in",{0,0}},{"out",{0,0}},{"curve",false}});
+   return Json{{"id",id},{"name",id},{"material","material:stone"},{"position",{x,y}},{"rotation",0},{"scale",{1,1}},
+    {"collision",true},{"route",0},{"z",ps::vector_terrain::Shape::default_z},{"blend",false},{"blend_cells",0},{"filled",true},{"outline_width",32},
+    {"contours",Json::array({{{"id","outline"},{"closed",true},{"hole",false},{"width",32},{"nodes",nodes},{"samples",Json::array()}}})}};
+  };
+  terrain={{"format","powersurge-vector-terrain"},{"version",1},{"shapes",Json::array({
+   seed_shape("floor",4096,4148,{{-256,0},{256,0},{256,64},{-256,64}}),
+   seed_shape("slope",4352,4148,{{0,0},{192,-96},{192,64},{0,64}})})}};
+  fs::create_directories(file.parent_path());
+  const auto level=content/"levels/vector-course.lev";
+  if(!fs::exists(level))write(level,R"LEVEL(name "Terrain Depth Lab"
+author "PowerSurge"
+version "0.1"
+requires "0.6.1"
+theme "themes/presentation.brk"
+bgtheme "themes/template.bg"
+spawn_point 4096 4096
+setup "BSL Runtime Setup" "Default Camera" "BSL Pause and Quit"
+players "None"
+brick 0 0 0
+brick 0 8192 8192
+entity "BOR Michio" 4096 4096
+)LEVEL");
+  const auto record=content/"database/records/level-vector-course.json";
+  if(!fs::exists(record)){
+   const Json level_record={{"version",1},{"kind","level"},{"id","level:vector-course"},{"scene","levels/vector-course.lev"},
+    {"parent",""},{"name","Terrain Depth Lab"},{"location",{{"country",""},{"locality","Terrain Depth Lab"}}},
+    {"properties",{{"editable",true},{"weather",{{"region",""},{"hemisphere","inherit"},{"indoor",false},{"preset",""},{"wind_factor",1},{"precipitation_factor",1}}},
+    {"terrain",{{"document","terrain/vector-course.json"},{"materials","terrain/cell-materials.json"}}}}}};
+   write(record,level_record.dump(2)+"\n");
+   const auto manifest=content/"database/project.json";
+   auto database=ps::authoring::parse(read(manifest));
+   database["records"].push_back({{"id","level:vector-course"},{"file","records/level-vector-course.json"}});
+   write(manifest,database.dump(2)+"\n");
+  }
+ }
+ terrain["version"]=2;
+ terrain["depth_origin"]={4096,4096};
+ terrain["visual_depth"]={{"pixels",54},{"rear_cap",true},{"parallax",{.2,.1}}};
+ auto& shapes=terrain.at("shapes");
+ for(auto& shape:shapes)shape.erase("visual_depth");
+ auto node=[](const char* id,int x,int y){
+  return ps::authoring::Json{{"id",id},{"position",{x,y}},{"curve",false},{"in",{0,0}},{"out",{0,0}}};
+ };
+ auto hole=ps::authoring::Json{{"id","depth-hole"},{"closed",true},{"hole",true},{"width",32},
+  {"nodes",ps::authoring::Json::array({node("ha",84,14),node("hb",166,14),node("hc",166,50),node("hd",84,50)})},
+  {"samples",ps::authoring::Json::array()}};
+ shapes.at(0).at("contours").push_back(std::move(hole));
+ auto prop=shapes.at(1);
+ prop["id"]="depth-foreground";prop["name"]="Foreground silhouette";
+ prop["position"]={3952,4116};prop["scale"]={.24,.24};prop["collision"]=false;prop["z"]=.8;
+ prop["depth_enabled"]=false;
+ shapes.push_back(std::move(prop));
+ fs::create_directories(content/"images/decoration/placeholder");
+ // Shared alpha silhouette for the stamp and card examples.
+ static const unsigned char silhouette[]={137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,12,0,0,0,12,8,6,0,0,0,86,117,92,231,0,0,0,63,73,68,65,84,120,156,99,176,155,237,204,64,0,255,71,230,227,149,132,242,255,35,139,227,147,252,143,5,51,96,83,140,23,147,164,152,84,27,240,250,1,221,47,72,161,84,232,140,140,255,35,209,255,209,228,192,24,67,96,8,106,0,0,14,11,210,172,86,151,88,193,0,0,0,0,73,69,78,68,174,66,96,130};
+ write(content/"images/decoration/placeholder/graphite-leaf.png",
+        std::string(reinterpret_cast<const char*>(silhouette),sizeof silhouette));
+ const auto theme=content/"themes/presentation.brk";
+ write(content/"themes/graphite-depth.brk",read(theme)+R"BRICK(
+brick 15301
+{
+ role decoration
+ category "Depth markers"
+ definition "decoration:graphite-depth-probe"
+ type PASSABLE
+ behavior DEFAULT
+ sprite
+ {
+  source_file "images/decoration/placeholder/graphite-leaf.png"
+  source_rect 0 0 12 12
+  frame_size 12 12
+  animation
+  {
+   repeat FALSE
+   fps 1
+   data 0
+  }
+ }
+}
+)BRICK");
+ const auto scene_path=content/"levels/vector-course.lev";
+ auto scene=read(scene_path);
+ const std::string scene_theme="themes/presentation.brk";
+ const auto theme_token=scene.find(scene_theme);
+ if(theme_token==std::string::npos)throw std::runtime_error("Terrain depth lab theme unavailable");
+ scene.replace(theme_token,scene_theme.size(),"themes/graphite-depth.brk");
+ scene+="\nbrick 15301 4070 4096 z:0\nbrick 15301 4070 4096 z:25\nbrick 15301 4070 4096 z:50\nbrick 15301 4140 4096 z:75\n";
+ write(scene_path,scene);
+ const auto manifest=ps::authoring::parse(read(content/"database/project.json"));
+ for(const auto& record:manifest.at("records")){
+  const auto id=record.at("id").get<std::string>();
+  if(id.rfind("material-library:",0)!=0)continue;
+  const auto path=content/"database"/fs::u8path(record.at("file").get<std::string>());
+  auto library=ps::authoring::parse(read(path));
+  library["depth_presets"]=Json::array({{{"name","Lab depth preset"},{"pixels",42},{"angle_degrees",-120},
+                                          {"parallax_x",.25},{"parallax_y",.125},{"rear_cap",false}}});
+  write(path,library.dump(2)+"\n");
+  break;
+ }
+ if(lighting){
+  const auto records=content/"database/records";
+  auto index=ps::authoring::parse(read(content/"database/project.json"));
+  auto register_record=[&](const char* file,const Json& value){
+   write(records/file,value.dump(2)+"\n");
+   index.at("records").push_back({{"id",value.at("id")},{"file",std::string("records/")+file}});
+  };
+  auto params=Json::object();
+  for(auto entry:std::array<std::pair<const char*,double>,5>{{{"normal_strength",1},{"roughness",.72},{"metallic",0},{"ambient_occlusion",1},{"emission_energy",0}}}){
+   const auto name=std::string(entry.first);
+   params[name]={{"type","float"},{"minimum",0},{"maximum",name=="normal_strength"?16:name=="emission_energy"?100:1},{"default",entry.second}};
+  }
+  register_record("graphite-pbr.json",{{"version",1},{"kind","shader_profile"},{"id","shader:graphite-pbr"},
+    {"name","Vector PBR test"},{"program","builtin:surface-pbr"},{"source",nullptr},{"parameters",params}});
+  register_record("graphite-canvas.json",{{"version",1},{"kind","shader_profile"},{"id","shader:graphite-canvas"},
+    {"name","Canvas tint test"},{"program","builtin:canvas-tint"},{"source",nullptr},
+    {"parameters",{{"tint",{{"type","color"},{"default",{.4,.8,1}}}},
+      {"strength",{{"type","float"},{"minimum",0},{"maximum",1},{"default",1}}},
+      {"weather_response",{{"type","float"},{"minimum",0},{"maximum",1},{"default",0}}}}}});
+  register_record("graphite-grade.json",{{"version",1},{"kind","world_grade"},{"id","world-grade:graphite"},
+    {"name","World render test"},{"mode","forced"},{"daylight_exposure",0},{"night_exposure",-2},{"forced_exposure",-1},
+    {"saturation",1},{"tint_amount",0},{"weather_haze",0},{"tint",{1,1,1}},{"haze_color",{1,1,1}}});
+  fs::create_directories(content/"models");
+  write(content/"models/graphite-probe.obj",R"OBJ(v -1 0 0
+v 1 0 0
+v 1 1 0
+v -1 1 0
+v 0 .3 .9
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+vt .5 .5
+f 1/1 2/2 5/5
+f 2/2 3/3 5/5
+f 3/3 4/4 5/5
+f 4/4 1/1 5/5
+f -2/4 -3/3 -4/2 -5/1
+)OBJ");
+  register_record("graphite-obj.json",{{"version",1},{"kind","visual_model"},{"id","visual-model:graphite-obj"},
+    {"name","OBJ test"},{"geometry","obj"},{"source","models/graphite-probe.obj"},{"texture",nullptr},
+    {"material","material:stone"},{"width_m",1},{"height_m",1},{"alpha_cutoff",.5}});
+  register_record("graphite-card.json",{{"version",1},{"kind","visual_model"},{"id","visual-model:graphite-card"},
+    {"name","Card test"},{"geometry","card"},{"source",nullptr},{"texture","images/decoration/placeholder/graphite-leaf.png"},
+    {"material",nullptr},{"width_m",2},{"height_m",2},{"alpha_cutoff",.5}});
+  fs::create_directories(content/"images/decoration/placeholder");
+  write(content/"database/project.json",index.dump(2)+"\n");
+  auto level=ps::authoring::parse(read(records/"level-vector-course.json"));
+  level["properties"]["lighting"]={{"profile","lighting:terrain-static"}};
+  level["properties"]["world_grade"]={{"profile","world-grade:graphite"}};
+  level["properties"]["canvas_effects"]=Json::array({
+   {{"target","terrain"},{"id","floor"},{"profile","shader:graphite-canvas"}}
+  });
+  level["properties"]["visual_props"]=Json::array({
+   {{"id","visual-placement:graphite-obj"},{"model","visual-model:graphite-obj"},{"material",nullptr},
+    {"position",{4168,4148}},{"rotation",{0,28,12}},{"scale",{1.25,1.3,1}},{"shear",{.3,.15,0}},{"z",.65}},
+   {{"id","visual-placement:graphite-card"},{"model","visual-model:graphite-card"},{"material",nullptr},
+    {"position",{4020,4150}},{"rotation",{0,-20,0}},{"scale",{1,1,1}},{"shear",{.3,0,0}},{"z",.65}}
+  });
+  write(records/"level-vector-course.json",level.dump(2)+"\n");
+  auto library=ps::authoring::parse(read(records/"terrain-materials.json",1024*1024));
+  for(auto& material:library.at("materials"))if(material.at("id")=="material:stone"){
+   material["shader"]="shader:graphite-pbr";
+   material["lighting"]={{"receive",true},{"block",false},{"transmission",0}};
+  }
+  write(records/"terrain-materials.json",library.dump(2)+"\n");
+ }
+ write(file,terrain.dump(2)+"\n");
+}
 void configure_run(const Profile& profile,std::string entry){
  const std::string identity=profile.id;arguments.clear();pointers.clear();arguments.push_back(run.exe.u8string());run.frames=run.code=0;run.completed=false;run.result.clear();run.error.clear();
   auto local=run.project?run.folder/".powersurge":run.folder;fs::create_directories(local/"user");
@@ -249,8 +432,8 @@ void configure_run(const Profile& profile,std::string entry){
   if(identity=="ui-pilot"||identity=="ui-pilot-check"||identity=="database-check"||identity=="database-check-play")env("PS_UI_PILOT","1");
   if(identity=="ui-pilot-check")fs::remove(run.folder/"content/editor-ui.ini");
   if(identity=="environment-check"||identity=="background-check")env("BSL_ENVIRONMENT_TEST","1");
-  if(run.automatic&&identity!="walls-check"&&identity!="editor-entry-check"&&identity!="background-setup-check"&&identity!="background-setup-play"&&identity!="background-check"&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="vector-geometry-check"&&identity!="vector-editor-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
-  auto content=run_content(run);fs::current_path(content);arguments.insert(arguments.end(),{"--game-folder",content.u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check"||identity=="editor-entry-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="walls"||identity=="walls-check")arguments.insert(arguments.end(),{"--level","levels/wall-tool.lev"});else if(identity=="vector-course"||identity=="vector-editor-check")arguments.insert(arguments.end(),{"--level","levels/vector-course.lev"});else if(identity=="vector-geometry-check"||identity=="background-setup-check"||identity=="background-setup-play")arguments.insert(arguments.end(),{"--level","levels/cell-plain.lev"});else if(identity=="backgrounds"||identity=="background-check")arguments.insert(arguments.end(),{"--level","levels/background-study.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
+  if(run.automatic&&identity!="terrain-depth-check"&&identity!="terrain-render-check"&&identity!="walls-check"&&identity!="editor-entry-check"&&identity!="background-setup-check"&&identity!="background-setup-play"&&identity!="background-check"&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="vector-geometry-check"&&identity!="vector-editor-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
+  auto content=run_content(run);fs::current_path(content);arguments.insert(arguments.end(),{"--game-folder",content.u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check"||identity=="editor-entry-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="walls"||identity=="walls-check")arguments.insert(arguments.end(),{"--level","levels/wall-tool.lev"});else if(identity=="vector-course"||identity=="vector-editor-check"||identity=="terrain-depth"||identity=="terrain-depth-check"||identity=="terrain-render"||identity=="terrain-render-check")arguments.insert(arguments.end(),{"--level","levels/vector-course.lev"});else if(identity=="vector-geometry-check"||identity=="background-setup-check"||identity=="background-setup-play")arguments.insert(arguments.end(),{"--level","levels/cell-plain.lev"});else if(identity=="backgrounds"||identity=="background-check")arguments.insert(arguments.end(),{"--level","levels/background-study.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
   for(auto& a:arguments)pointers.push_back(a.data());pointers.push_back(nullptr);
 }
 int storage_check(){
@@ -331,6 +514,7 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
   copy_content(seed,run.folder/"content");seed_override.clear();fs::create_directory(run.folder/"user");
   if(selected=="editor-entry-check"&&!editor_entry_check)editor_entry_begin();
   if(selected=="render-record-check")render_check_begin();
+  if(selected=="terrain-depth"||selected=="terrain-depth-check"||selected=="terrain-render"||selected=="terrain-render-check")terrain_depth_course(run_content(run),selected=="terrain-render"||selected=="terrain-render-check");
   if(selected=="project-session-check")project_check_begin();
   if(selected=="test-session-check"){owned_check=true;++owned_check_epoch;}
   configure_run(*profile,std::move(entry_override));entry_override.clear();*argc=int(arguments.size());*argv=pointers.data();
@@ -399,6 +583,31 @@ extern "C" void ps_lab_tick(){
  if(run.id=="vector-editor-check"){
   if(run.frames==30){char error[512]="";int checks=ps_vector_editor_check(error,sizeof error);run.code=checks<0?1:0;run.error=error;run.result=ps::authoring::Json{{"passed",checks>0},{"checks",checks},{"scope","native authoring and save in disposable course; manual UI review pending"}}.dump();std::printf("Vector editor checks: %d; %s\n",checks,error);run.completed=true;}
   if(run.completed){if(!run.embedded)engine_quit();else bsl_shell_note("test",run.code?run.error.c_str():"Vector editor journey passed",run.code?2:0);}return;
+ }
+ if(run.id=="terrain-depth-check"||run.id=="terrain-render-check"){
+  if(run.frames==30){
+   char error[512]{};double metrics[4]{};
+   int checks=ps_vector_depth_check(run.id=="terrain-render-check",metrics,error,sizeof error);
+   int authoring=checks<0?-1:ps_vector_depth_authoring_check(error,sizeof error);
+   run.code=(checks<0||authoring<0)?1:0;run.error=error;
+   run.result=ps::authoring::Json{{"passed",run.code==0},{"checks",run.code?-1:checks+authoring},{"depth_authoring_checks",authoring},
+      {"timing",{{"viewport",{1920,1080}},{"sample_shapes",1},{"samples_per_mode",12},
+      {"flat_submit_ms",metrics[0]},{"flat_gpu_synchronized_ms",metrics[1]},
+      {"depth_submit_ms",metrics[2]},{"depth_gpu_synchronized_ms",metrics[3]}}}}.dump();
+   if(!run.code)ps::ui::native_capture((run.folder/"terrain-depth.png").u8string().c_str());
+  }
+  const bool inspect=run.id=="terrain-depth-check"&&!run.code;
+  if(inspect&&run.frames==36)ps_editor_depth_ui_check(true);
+  if(inspect&&run.frames==45){
+   if(ps_editor_depth_ui_check(false)){
+    ps::ui::native_capture((run.folder/"terrain-depth-inspector.png").u8string().c_str());
+    auto outcome=ps::authoring::parse(run.result);
+    outcome["f12_inspector_drawn"]=true;
+    run.result=outcome.dump();
+   }else{run.code=1;run.error="The F12 level depth inspector did not draw";}
+  }
+  if(run.frames>=54||(!inspect&&run.frames>=36)){run.completed=true;if(!run.embedded)engine_quit();}
+  return;
  }
  if(run.id=="vector-geometry-check"){
   if(run.frames==30){char error[512]="";int checks=ps_vector_geometry_check(error,sizeof error);int obstacles=checks<0?-1:ps_vector_obstacle_check(error,sizeof error);run.code=(checks<0||obstacles<0)?1:0;run.error=error;run.result=ps::authoring::Json{{"passed",run.code==0},{"checks",checks},{"obstacle_checks",obstacles},{"scope","vector geometry, prefab scene replacement and isolated obstacle maps; character integration pending"}}.dump();std::printf("Vector geometry checks: %d; %s\n",checks,error);run.completed=true;}

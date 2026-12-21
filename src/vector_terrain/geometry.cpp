@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <stdexcept>
 namespace ps::vector_terrain {
@@ -15,6 +16,23 @@ void require(bool ok,const char* message){if(!ok)throw std::runtime_error(messag
 bool finite(Point p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::abs(p.x)<=1e9&&std::abs(p.y)<=1e9;}
 Json point(Point p){return Json::array({p.x,p.y});}
 Point parse_point(const Json& j){require(j.is_array()&&j.size()==2&&j[0].is_number()&&j[1].is_number(),"Expected a coordinate pair");return {j[0].get<double>(),j[1].get<double>()};}
+bool in_range(double value,double low,double high){return std::isfinite(value)&&value>=low&&value<=high;}
+void validate_depth(const VisualDepth& depth){
+ require(in_range(depth.pixels,0,1024)&&in_range(depth.angle_degrees,-180,180)&&
+         in_range(depth.parallax.x,-1,1)&&in_range(depth.parallax.y,-1,1)&&
+         depth.side_material.size()<=128,"Invalid terrain visual depth");
+}
+VisualDepth parse_depth(const Json& value){
+ require(value.is_object(),"Terrain visual depth requires an object");
+ VisualDepth depth;
+ if(value.contains("pixels"))depth.pixels=value.at("pixels").get<double>();
+ if(value.contains("angle_degrees"))depth.angle_degrees=value.at("angle_degrees").get<double>();
+ if(value.contains("parallax"))depth.parallax=parse_point(value.at("parallax"));
+ if(value.contains("side_material"))depth.side_material=value.at("side_material").get<std::string>();
+ if(value.contains("rear_cap"))depth.rear_cap=value.at("rear_cap").get<bool>();
+ validate_depth(depth);
+ return depth;
+}
 Point apply(Point p,const Transform& t){double a=t.rotation*3.14159265358979323846/180.,x=p.x*t.scale_x,y=p.y*t.scale_y;return {t.position.x+x*std::cos(a)-y*std::sin(a),t.position.y+x*std::sin(a)+y*std::cos(a)};}
 Point add(Point a,Point b){return {a.x+b.x,a.y+b.y};}
 Point midpoint(Point a,Point b){return {(a.x+b.x)*.5,(a.y+b.y)*.5};}
@@ -23,9 +41,66 @@ void cubic(Point a,Point b,Point c,Point d,double tolerance,int depth,std::vecto
 PathsD native(const Region& r){PathsD out;for(const auto& ring:r.rings){PathD p;for(auto v:ring)p.push_back(PointD(v.x,v.y));out.push_back(std::move(p));}return out;}
 Region region(const PathsD& paths){Region r;for(const auto& path:paths){Ring ring;for(auto p:path)ring.push_back({p.x,p.y});r.rings.push_back(std::move(ring));}return r;}
 }
-void validate(const Document& d){std::set<std::string> ids;for(const auto& s:d.shapes){require(!s.id.empty()&&ids.insert(s.id).second,"Duplicate or empty shape ID");require(!s.material.empty(),"Material ID required");require(finite(s.transform.position)&&std::isfinite(s.transform.rotation)&&std::isfinite(s.transform.scale_x)&&std::isfinite(s.transform.scale_y)&&std::abs(s.transform.scale_x)>1e-9&&std::abs(s.transform.scale_y)>1e-9&&std::isfinite(s.z),"Invalid shape transform");require(s.frame.empty()||s.frame.size()==4,"Invalid deformation frame");for(auto p:s.frame)require(finite(p),"Invalid deformation frame point");require(ps::authoring::brightness_valid(s.brightness)&&s.route>=0&&s.route<=2&&s.blend_cells>=0&&std::isfinite(s.outline_width)&&s.outline_width>0,"Invalid shape properties");std::set<std::string> contours,nodes;for(const auto& c:s.contours){require(!c.id.empty()&&contours.insert(c.id).second,"Duplicate or empty contour ID");require(c.nodes.size()>=(c.closed?3u:2u)&&(!c.hole||c.closed)&&std::isfinite(c.width)&&c.width>0,"Invalid contour");for(const auto& n:c.nodes)require(!n.id.empty()&&nodes.insert(n.id).second&&finite(n.position)&&finite(n.in)&&finite(n.out),"Invalid or duplicate point");for(auto p:c.samples)require(finite(p),"Invalid brush sample");}}}
-std::string encode(const Document& d){validate(d);Json root={{"format","powersurge-vector-terrain"},{"version",1},{"shapes",Json::array()}};for(const auto& s:d.shapes){Json j={{"id",s.id},{"name",s.name},{"material",s.material},{"position",point(s.transform.position)},{"rotation",s.transform.rotation},{"scale",Json::array({s.transform.scale_x,s.transform.scale_y})},{"collision",s.collision},{"route",s.route},{"z",s.z},{"brightness_factor",s.brightness},{"blend",s.blend},{"blend_cells",s.blend_cells},{"filled",s.filled},{"outline_width",s.outline_width},{"contours",Json::array()}};if(!s.frame.empty()){j["frame"]=Json::array();for(auto p:s.frame)j["frame"].push_back(point(p));}for(const auto& c:s.contours){Json k={{"id",c.id},{"closed",c.closed},{"hole",c.hole},{"width",c.width},{"nodes",Json::array()},{"samples",Json::array()}};for(const auto& n:c.nodes)k["nodes"].push_back({{"id",n.id},{"position",point(n.position)},{"curve",n.curve},{"in",point(n.in)},{"out",point(n.out)}});for(auto p:c.samples)k["samples"].push_back(point(p));j["contours"].push_back(std::move(k));}root["shapes"].push_back(std::move(j));}return root.dump(2)+"\n";}
-Document decode(const std::string& source){auto root=Json::parse(source);require(root.value("format","")=="powersurge-vector-terrain"&&root.value("version",0)==1&&root.contains("shapes")&&root["shapes"].is_array(),"Unsupported vector terrain document");Document d;for(const auto& j:root.at("shapes")){Shape s;s.id=j.at("id");s.name=j.at("name");s.material=j.at("material");s.transform.position=parse_point(j.at("position"));s.transform.rotation=j.at("rotation");auto scale=parse_point(j.at("scale"));s.transform.scale_x=scale.x;s.transform.scale_y=scale.y;s.collision=j.at("collision");s.route=j.at("route");s.z=j.at("z");s.brightness=ps::authoring::brightness_read(j);s.blend=j.at("blend");s.blend_cells=j.at("blend_cells");s.filled=j.at("filled");s.outline_width=j.at("outline_width");if(j.contains("frame")){require(j["frame"].is_array(),"Invalid deformation frame");for(const auto& p:j["frame"])s.frame.push_back(parse_point(p));}for(const auto& k:j.at("contours")){Contour c;c.id=k.at("id");c.closed=k.at("closed");c.hole=k.at("hole");c.width=k.at("width");for(const auto& n:k.at("nodes"))c.nodes.push_back({n.at("id"),parse_point(n.at("position")),parse_point(n.at("in")),parse_point(n.at("out")),n.at("curve")});for(const auto& p:k.at("samples"))c.samples.push_back(parse_point(p));s.contours.push_back(std::move(c));}d.shapes.push_back(std::move(s));}validate(d);return d;}
+VisualDepth level_depth(const Document& document){
+ if(document.shared_depth)return *document.shared_depth;
+ const Shape* reference=nullptr;
+ for(const auto& shape:document.shapes){
+  if(!shape.visual_depth.pixels)continue;
+  if(!reference || (shape.collision&&!reference->collision) ||
+     (shape.collision==reference->collision&&shape.visual_depth.pixels>reference->visual_depth.pixels))
+   reference=&shape;
+ }
+ return reference?reference->visual_depth:VisualDepth{};
+}
+VisualDepth& enable_shared_depth(Document& document){
+ if(!document.shared_depth){
+  const auto legacy=level_depth(document);
+  const bool had_depth=legacy.pixels>0;
+  document.shared_depth=legacy;
+  for(auto& shape:document.shapes){
+   if(had_depth)shape.depth_enabled=shape.depth_enabled&&shape.visual_depth.pixels>0;
+   shape.visual_depth={};
+  }
+ }
+ return *document.shared_depth;
+}
+void validate(const Document& d){require(finite(d.depth_origin),"Invalid level depth origin");if(d.shared_depth)validate_depth(*d.shared_depth);std::set<std::string> ids;for(const auto& s:d.shapes){validate_depth(s.visual_depth);
+ require(s.depth_step==0||!s.collision,"Shifted depth layers are visual only");
+ if(s.wall_z)require(in_range(*s.wall_z,0,1),"Wall Z must be between 0 and 1");require((s.hidden_faces&~all_face_bits)==0,"Invalid hidden terrain face");require(!s.id.empty()&&ids.insert(s.id).second,"Duplicate or empty shape ID");require(!s.material.empty(),"Material ID required");require(finite(s.transform.position)&&std::isfinite(s.transform.rotation)&&std::isfinite(s.transform.scale_x)&&std::isfinite(s.transform.scale_y)&&std::abs(s.transform.scale_x)>1e-9&&std::abs(s.transform.scale_y)>1e-9&&std::isfinite(s.z),"Invalid shape transform");require(s.frame.empty()||s.frame.size()==4,"Invalid deformation frame");for(auto p:s.frame)require(finite(p),"Invalid deformation frame point");require(ps::authoring::brightness_valid(s.brightness)&&s.route>=0&&s.route<=2&&s.blend_cells>=0&&std::isfinite(s.outline_width)&&s.outline_width>0,"Invalid shape properties");std::set<std::string> contours,nodes;for(const auto& c:s.contours){require(!c.id.empty()&&contours.insert(c.id).second,"Duplicate or empty contour ID");require(c.nodes.size()>=(c.closed?3u:2u)&&(!c.hole||c.closed)&&std::isfinite(c.width)&&c.width>0,"Invalid contour");for(const auto& n:c.nodes)require(!n.id.empty()&&nodes.insert(n.id).second&&finite(n.position)&&finite(n.in)&&finite(n.out),"Invalid or duplicate point");for(auto p:c.samples)require(finite(p),"Invalid brush sample");}}}
+std::string encode(const Document& d){validate(d);const bool has_depth_layers=std::any_of(d.shapes.begin(),d.shapes.end(),[](const auto& shape){return shape.depth_step!=0||shape.wall_z.has_value();});
+ const bool has_face_masks=std::any_of(d.shapes.begin(),d.shapes.end(),[](const auto& shape){return shape.hidden_faces!=0;});
+ Json root={{"format","powersurge-vector-terrain"},{"version",has_depth_layers?3:(d.shared_depth||has_face_masks?2:1)},{"shapes",Json::array()}};if(d.depth_origin.x||d.depth_origin.y)root["depth_origin"]=point(d.depth_origin);
+ auto depth_json=[](const VisualDepth& depth){return Json{{"pixels",depth.pixels},{"angle_degrees",depth.angle_degrees},{"parallax",point(depth.parallax)},{"side_material",depth.side_material},{"rear_cap",depth.rear_cap}};};
+ if(d.shared_depth)root["visual_depth"]=depth_json(*d.shared_depth);
+ for(const auto& s:d.shapes){Json j={{"id",s.id},{"name",s.name},{"material",s.material},{"position",point(s.transform.position)},{"rotation",s.transform.rotation},{"scale",Json::array({s.transform.scale_x,s.transform.scale_y})},{"collision",s.collision},{"route",s.route},{"z",s.z},{"brightness_factor",s.brightness},{"blend",s.blend},{"blend_cells",s.blend_cells},{"filled",s.filled},{"outline_width",s.outline_width},{"contours",Json::array()}};const auto& depth=s.visual_depth;if(!s.depth_enabled)j["depth_enabled"]=false;
+ if(s.depth_step)j["depth_step"]=s.depth_step;
+ if(s.wall_z)j["wall_z"]=*s.wall_z;
+ if(s.hidden_faces){
+  j["hidden_faces"]=Json::array();
+  for(size_t face=0;face<face_group_ids.size();++face)
+   if(s.hidden_faces&face_bit(FaceGroup(face)))j["hidden_faces"].push_back(face_group_ids[face]);
+ }
+ if(!d.shared_depth&&(depth.pixels||depth.angle_degrees!=VisualDepth::default_angle_degrees||depth.parallax.x||depth.parallax.y||!depth.side_material.empty()||depth.rear_cap))j["visual_depth"]=depth_json(depth);if(!s.frame.empty()){j["frame"]=Json::array();for(auto p:s.frame)j["frame"].push_back(point(p));}for(const auto& c:s.contours){Json k={{"id",c.id},{"closed",c.closed},{"hole",c.hole},{"width",c.width},{"nodes",Json::array()},{"samples",Json::array()}};for(const auto& n:c.nodes)k["nodes"].push_back({{"id",n.id},{"position",point(n.position)},{"curve",n.curve},{"in",point(n.in)},{"out",point(n.out)}});for(auto p:c.samples)k["samples"].push_back(point(p));j["contours"].push_back(std::move(k));}root["shapes"].push_back(std::move(j));}return root.dump(2)+"\n";}
+Document decode(const std::string& source){auto root=Json::parse(source);const int version=root.value("version",0);require(root.value("format","")=="powersurge-vector-terrain"&&(version>=1&&version<=3)&&root.contains("shapes")&&root["shapes"].is_array(),"Unsupported vector terrain document");Document d;if(root.contains("depth_origin"))d.depth_origin=parse_point(root.at("depth_origin"));if(root.contains("visual_depth"))d.shared_depth=parse_depth(root.at("visual_depth"));for(const auto& j:root.at("shapes")){Shape s;s.id=j.at("id");s.name=j.at("name");s.material=j.at("material");s.transform.position=parse_point(j.at("position"));s.transform.rotation=j.at("rotation");auto scale=parse_point(j.at("scale"));s.transform.scale_x=scale.x;s.transform.scale_y=scale.y;s.collision=j.at("collision");s.route=j.at("route");s.z=j.value("z",Shape::default_z);s.brightness=ps::authoring::brightness_read(j);s.blend=j.at("blend");s.blend_cells=j.at("blend_cells");s.filled=j.at("filled");s.outline_width=j.at("outline_width");s.depth_enabled=j.value("depth_enabled",true);
+ if(j.contains("depth_step")){
+  const auto& value=j.at("depth_step");
+  require(value.is_number_integer(),"Depth step must be an integer");
+  const auto number=value.get<double>();
+  require(in_range(number,std::numeric_limits<int>::min(),std::numeric_limits<int>::max()),"Depth step is out of range");
+  s.depth_step=int(number);
+ }
+ if(j.contains("wall_z"))s.wall_z=j.at("wall_z").get<double>();if(j.contains("hidden_faces")){
+ const auto& faces=j.at("hidden_faces");
+ require(faces.is_array()&&faces.size()<=face_group_ids.size(),"Invalid hidden face list");
+ for(const auto& value:faces){
+  require(value.is_string(),"Expected a terrain face name");
+  const auto name=value.get<std::string>();
+  auto found=std::find(face_group_ids.begin(),face_group_ids.end(),name);
+  require(found!=face_group_ids.end(),"Unknown hidden terrain face");
+  const auto bit=face_bit(FaceGroup(found-face_group_ids.begin()));
+  require(!(s.hidden_faces&bit),"Duplicate hidden terrain face");
+  s.hidden_faces|=bit;
+ }}if(!d.shared_depth&&j.contains("visual_depth"))s.visual_depth=parse_depth(j.at("visual_depth"));if(j.contains("frame")){require(j["frame"].is_array(),"Invalid deformation frame");for(const auto& p:j["frame"])s.frame.push_back(parse_point(p));}for(const auto& k:j.at("contours")){Contour c;c.id=k.at("id");c.closed=k.at("closed");c.hole=k.at("hole");c.width=k.at("width");for(const auto& n:k.at("nodes"))c.nodes.push_back({n.at("id"),parse_point(n.at("position")),parse_point(n.at("in")),parse_point(n.at("out")),n.at("curve")});for(const auto& p:k.at("samples"))c.samples.push_back(parse_point(p));s.contours.push_back(std::move(c));}d.shapes.push_back(std::move(s));}validate(d);return d;}
 std::vector<Point> flatten(const Contour& c,const Transform& t,double tolerance){require(std::isfinite(tolerance)&&tolerance>0,"Invalid curve tolerance");std::vector<Point> out;if(c.nodes.empty())return out;out.push_back(apply(c.nodes.front().position,t));size_t segments=c.closed?c.nodes.size():c.nodes.size()-1;for(size_t i=0;i<segments;i++){const auto& a=c.nodes[i];const auto& b=c.nodes[(i+1)%c.nodes.size()];auto start=apply(a.position,t),end=apply(b.position,t);if(a.curve||b.curve)cubic(start,apply(add(a.position,a.curve?a.out:Point{}),t),apply(add(b.position,b.curve?b.in:Point{}),t),end,tolerance,0,out);else out.push_back(end);}if(c.closed&&!out.empty())out.pop_back();return out;}
 Region normalize(const Shape& s,double tolerance){
  validate(Document{{s}});PathsD outer,holes,strokes;
@@ -53,6 +128,13 @@ std::vector<TopologyIssue> inspect_topology(const Shape& shape,double tolerance)
 }
 Region coverage(const Shape& s,double tolerance){auto issues=inspect_topology(s,tolerance);if(!issues.empty())throw std::runtime_error("Invalid contour topology: "+issues.front().code);return normalize(s,tolerance);}
 Region unite(const Region& a,const Region& b){return region(Union(native(a),native(b),FillRule::NonZero,3));}
+Region unite(const std::vector<const Region*>& regions){
+ ClipperD clipper(3);
+ for(const auto* item:regions)clipper.AddSubject(native(*item));
+ PathsD result;
+ require(clipper.Execute(ClipType::Union,FillRule::NonZero,result),"Could not join terrain outlines");
+ return region(result);
+}
 Region subtract(const Region& a,const Region& b){return region(Difference(native(a),native(b),FillRule::NonZero,3));}
 Region intersect(const Region& a,const Region& b){return region(Intersect(native(a),native(b),FillRule::NonZero,3));}
 std::vector<Triangle> triangulate(const Region& region_data){

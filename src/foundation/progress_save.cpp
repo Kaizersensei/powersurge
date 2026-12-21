@@ -1,5 +1,7 @@
 // Original bounded selected-progress codec and atomic native storage. Signed: Atlas.
 #include "progress_save.hpp"
+#include "progress_save_check.h"
+#include <cstdio>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -159,4 +161,55 @@ void ProgressSaveStore::recover(const std::filesystem::path& p) const {
  if(std::filesystem::exists(p)){auto current=bytes(p);if(current.size()>=16&&current.compare(0,8,"BSLPROG\n")==0){Reader r{current};r.at=8;need(r.number()<=3,"Newer primary preserved; recovery refused.");}if(current==previous)return;auto original=suffix(p,".recovery-original");unsigned n=0;while(std::filesystem::exists(original)){need(++n<=1024,"Recovery copy limit reached.");original=suffix(p,".recovery-original."+std::to_string(n));}write_bytes(original,current);}
  auto temp=suffix(p,".pending");write_bytes(temp,previous);auto written=bytes(temp);need(written==previous,"Recovery temporary slot failed read-back; active save unchanged.");decode(written);replace(temp,p);
 }
+}
+
+
+/* In-memory diagnostic; deliberately does not access the current session or files. Signed: Codec. */
+extern "C" int bsl_progress_codec_check(char* error, unsigned capacity){
+ if(error && capacity) error[0]='\0';
+ try {
+  int count=0;
+  auto check=[&](bool ok,const char* message){++count;if(!ok)throw std::runtime_error(message);};
+  bsl::Catalog catalog({}, {}, {}, {});
+  bsl::GameplayProfile profile{"mode:test","save:test","player:test","a",{{"a","A","model:a",100}}, {}};
+  bsl::StatCatalog stats{{{"stat:test","Test",0,0,100,1,{}}},{},{{"a",{"stat:test"},{}}}};
+  bsl::LearningCatalog learning{{},{},{},{{"a",{},{}}}};
+  bsl::ProgressSavePolicy policy{"revision:test",{},false};
+  bsl::CheckpointDef checkpoint{"checkpoint:test","level:test",0,bsl::CheckpointKind::permanent};
+  bsl::ProgressSaveStore store(catalog,profile,stats,learning,policy,{checkpoint});
+  bsl::ProgressDocument document;
+  document.revision=policy.revision;document.checkpoint=checkpoint.id;
+  document.values.mode=profile.mode;document.values.save=profile.save;document.values.player=profile.player;document.values.selected=profile.initial;
+  document.values.health["a"]=37;
+  document.values.inventory.catalog_signature=catalog.signature();document.values.events.catalog_signature=catalog.signature();
+  auto encoded=store.encode(document);auto decoded=store.decode(encoded);
+  check(decoded.values.health.at("a")==37 && decoded.values.selected=="a","health and selection round trip");
+  check(decoded.revision==policy.revision && decoded.checkpoint==checkpoint.id,"revision and checkpoint round trip");
+  check(store.reconstruct(decoded,12,-8).progress.health.at("a")==37,"reconstruction retains selected HP");
+  auto rejects=[&](const std::string& value){try{store.decode(value);return false;}catch(const std::invalid_argument&){return true;}};
+  check(rejects(encoded.substr(0,encoded.size()-1)),"truncated data rejected");
+  auto corrupt=encoded;corrupt.back()^=1;check(rejects(corrupt),"checksum corruption rejected");
+  auto unsupported=encoded;unsupported[8]=4;check(rejects(unsupported),"unsupported version rejected");
+  auto extra=encoded;extra.push_back('\0');check(rejects(extra),"appended data rejected");
+  auto invalid=document;invalid.values.health["a"]=1000001;
+  bool denied=false;try{store.encode(invalid);}catch(const std::invalid_argument&){denied=true;}check(denied,"out-of-range HP rejected before encoding");
+  check(store.decode(encoded).values.health.at("a")==37,"failed operations leave input unchanged");
+  /* Current encoder versions only: these are not historical golden fixtures. Signed: Codec-check. */
+  auto bounded=document;bounded.values.inventory.bags[profile.player].slot_limit=8;
+  auto version2=store.encode(bounded);auto decoded2=store.decode(version2);
+  check(version2.size()>8&&static_cast<unsigned char>(version2[8])==2,"bounded inventory selects version 2");
+  check(decoded2.values.inventory.bags.at(profile.player).slot_limit==8,"version 2 retains inventory capacity");
+  auto invalid_capacity=bounded;invalid_capacity.values.inventory.bags.at(profile.player).slot_limit=129;
+  denied=false;try{store.encode(invalid_capacity);}catch(const std::invalid_argument&){denied=true;}check(denied,"invalid inventory capacity rejected");
+  bsl::LearningCatalog learning3{{{"ability:test","Test","idle","test",{{"stat:test",0}}}},{},{},{{"a",{"ability:test"},{}}}};
+  bsl::ProgressSaveStore store3(catalog,profile,stats,learning3,policy,{checkpoint});
+  auto revoked=bounded;revoked.values.learning.revoked[profile.player+"/a"].insert("ability:test");
+  auto version3=store3.encode(revoked);auto decoded3=store3.decode(version3);
+  check(version3.size()>8&&static_cast<unsigned char>(version3[8])==3,"revoked ability selects version 3");
+  check(decoded3.values.learning.revoked.at(profile.player+"/a").count("ability:test")==1&&decoded3.values.inventory.bags.at(profile.player).slot_limit==8,"version 3 retains revocation and capacity");
+  auto restored3=store3.reconstruct(decoded3,12,-8);
+  check(restored3.progress.learning.revoked.at(profile.player+"/a").count("ability:test")==1&&restored3.progress.learning.earned.at(profile.player+"/a").count("ability:test")==0,"reconstruction preserves revocation");
+  return count;
+ }catch(const std::exception& e){if(error&&capacity)std::snprintf(error,capacity,"%s",e.what());return -1;}
+ catch(...){if(error&&capacity)std::snprintf(error,capacity,"%s","Unknown progress codec check failure");return -1;}
 }

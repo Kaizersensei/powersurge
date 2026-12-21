@@ -81,6 +81,9 @@ extern void scripting_prepare_bsl_level(void); /* After-header service defaults.
 #include "../entities/waterfx.h"
 #include "../entities/background.h"
 #include "../entities/renderqueue.h"
+#include "../environment/world_grade.h"
+#include "../environment/scene_props.h"
+#include "../environment/canvas_effect.h"
 #include "../cell_terrain/native.h"
 #include "../vector_terrain/obstacle.h"
 #include "../vector_terrain/api.h"
@@ -185,6 +188,7 @@ static void clear_level_state(levelstate_t* state);
 
 /* region of interest */
 static rect_t create_roi(v2d_t camera, int margin);
+static rect_t create_brick_render_roi(v2d_t camera, rect_t visible);
 static const int ROI_MARGIN_UPDATE_ENTITY = 256;
 static const int ROI_MARGIN_UPDATE_BRICK = ROI_MARGIN_UPDATE_ENTITY + 64; /* bricks should use a larger margin than entities */
 static const int ROI_MARGIN_UPDATE_PLAYER = ROI_MARGIN_UPDATE_ENTITY;
@@ -1512,6 +1516,9 @@ void level_init(void *path_to_lev_file)
  */
 void level_release()
 {
+    ps_world_grade_release();
+    ps_scene_props_release();
+    ps_canvas_effects_end_level();
     bsl_shell_detach();
     logfile_message("level_release()");
 
@@ -1932,7 +1939,7 @@ void level_render()
        entitymanager_set_active_region() was called (i.e., via scripting).
        Let's make sure that we keep our active region updated. */
     v2d_t cam = camera_get_position(); /* we're not in editor mode */
-    rect_t brick_roi = create_roi(cam, ROI_MARGIN_RENDER_BRICK);
+    rect_t brick_roi = create_brick_render_roi(cam, create_roi(cam, ROI_MARGIN_RENDER_BRICK));
     rect_t entity_roi = create_roi(cam, ROI_MARGIN_RENDER_ENTITY);
 
     brickmanager_set_roi(brick_manager, brick_roi); /* this call is cheap */
@@ -1948,6 +1955,11 @@ void level_render()
 
     /* render level */
     render_level(major_items, major_enemies);
+
+    if(!level_is_setup_object("BSL Presentation Only")) {
+        bsl_host_render_world();
+        ps_world_grade_render();
+    }
 
     /* render the built-in HUD */
     render_hud();
@@ -2843,12 +2855,14 @@ void render_level(const item_list_t *major_items, const enemy_list_t *major_enem
 {
     background_editor_mode(backgroundtheme,editor_is_enabled());
     /* starting up the render queue... */
+    ps_canvas_effects_begin_frame();
     renderqueue_begin( editor_is_enabled() ? editor_camera : camera_get_position() );
 
         /* render the background */
         renderqueue_enqueue_background(backgroundtheme);
         renderqueue_enqueue_walls();
         renderqueue_enqueue_vector_terrain();
+        renderqueue_enqueue_visual_props();
 
         /* render the background of the water */
         if(!editor_is_enabled())
@@ -3235,6 +3249,15 @@ rect_t create_roi(v2d_t camera, int margin)
         2*dx,
         2*dy
     );
+}
+
+
+/* Include the authored anchors of all visible positions along the depth plane. */
+static rect_t create_brick_render_roi(v2d_t camera, rect_t visible)
+{
+    v2d_t rear = brick_decoration_offset(0, camera);
+    return rect_new(visible.x - max(0, (int)rear.x), visible.y - max(0, (int)rear.y),
+                    visible.width + abs((int)rear.x), visible.height + abs((int)rear.y));
 }
 
 
@@ -3768,9 +3791,26 @@ void editor_brush_reset()
     darray_clear(editor_brush_cells);
 }
 
+static v2d_t editor_stamp_offset(void)
+{
+    if(editor_selected_entity_type != EDT_BRICK || !brick_exists(editor_selected_entity_id) ||
+       brick_role_preview(editor_selected_entity_id) != BRR_DECORATION)
+        return v2d_new(0, 0);
+    float z = editor_stamp_z < 0 ? brick_zindex_preview(editor_selected_entity_id) : editor_stamp_z / 100.0f;
+    return brick_decoration_offset(z, editor_camera);
+}
+
+static v2d_t editor_stamp_position(v2d_t offset)
+{
+    if(offset.x == 0 && offset.y == 0)
+        return editor_cursor.world_grid_position;
+    v2d_t anchor = v2d_subtract(editor_cursor.world_position, offset);
+    return editor_grid_snap(anchor);
+}
+
 void editor_brush_paint(bool clicked)
 {
-    v2d_t position = editor_cursor.world_grid_position;
+    v2d_t position = editor_stamp_position(editor_stamp_offset());
     if(clicked)
         editor_brush_reset();
     if(!editor_brush_active) {
@@ -3833,7 +3873,7 @@ void editor_update()
     if(!editor_is_enabled())return;
     editor_scroll();
     rect_t view_roi=create_roi(editor_camera,ROI_MARGIN_EDITOR);
-    brickmanager_set_roi(brick_manager,view_roi);
+    brickmanager_set_roi(brick_manager,create_brick_render_roi(editor_camera,view_roi));
     set_entitymanager_roi(view_roi);entitymanager_set_active_region(view_roi);
     editor_cursor_update();
     if(captured){bsl_cell_input_observe();return;}
@@ -3981,10 +4021,9 @@ void editor_update()
 
     /* set the region of interest */
     v2d_t cam = editor_camera;
-    rect_t brick_roi = create_roi(cam, ROI_MARGIN_EDITOR);
-    rect_t entity_roi = brick_roi;
+    rect_t entity_roi = create_roi(cam, ROI_MARGIN_EDITOR);
 
-    brickmanager_set_roi(brick_manager, brick_roi);
+    brickmanager_set_roi(brick_manager, create_brick_render_roi(cam, entity_roi));
     set_entitymanager_roi(entity_roi);
     entitymanager_set_active_region(entity_roi); /* legacy */
 
@@ -4074,7 +4113,7 @@ void editor_update()
             editor_brush_paint(editorcmd_is_triggered(editor_cmd, "put-item"));
     }
     else if(editorcmd_is_triggered(editor_cmd, "put-item")) {
-        v2d_t position = editor_cursor.world_grid_position;
+        v2d_t position = editor_stamp_position(editor_stamp_offset());
         editor_action_t eda = editor_action_entity_new(TRUE, editor_selected_entity_type == EDT_EVENTS ? EDT_SSOBJ : editor_selected_entity_type, editor_selected_entity_id, position);
         eda = editor_action_commit(eda);
         editor_action_register(eda);
@@ -4095,7 +4134,7 @@ void editor_update()
                 while(iterator_has_next(it)) {
                     const brick_t* brick = iterator_next(it);
                     if(!editor_brick_matches_filter(brick)) continue;
-                    v2d_t brk_topleft = brick_position(brick);
+                    v2d_t brk_topleft = brick_render_position(brick, editor_camera);
                     v2d_t brk_bottomright = v2d_add(brk_topleft, brick_size(brick));
                     float a[4] = { brk_topleft.x, brk_topleft.y, brk_bottomright.x, brk_bottomright.y };
                     float b[4] = { editor_cursor.world_position.x, editor_cursor.world_position.y, editor_cursor.world_position.x, editor_cursor.world_position.y };
@@ -4296,7 +4335,10 @@ void editor_render()
     video_set_world_view_size(view);editor_rendering=true;
     al_use_projection_transform(&projection);
     /* render the level */
+    brickmanager_set_roi(brick_manager, create_brick_render_roi(editor_camera, create_roi(editor_camera, ROI_MARGIN_EDITOR)));
     render_level(major_items, major_enemies);
+
+    ps_world_grade_render();
 
     /* render the grid */
     editor_grid_render();
@@ -4310,7 +4352,11 @@ void editor_render()
     /* Unified shell owns if(editor_selected_entity_type != EDT_INSPECT) editor_tooltip_render(); */
 
     /* mouse cursor */
-    if(!bsl_cell_painting() && !bsl_shell_block_editor() && editor_selected_entity_type!=EDT_INSPECT) editor_draw_object(editor_selected_entity_type,editor_selected_entity_id,editor_world2screen(editor_cursor.world_grid_position));
+    if(!bsl_cell_painting() && !bsl_shell_block_editor() && editor_selected_entity_type!=EDT_INSPECT) {
+        v2d_t offset = editor_stamp_offset();
+        v2d_t projected = v2d_add(editor_stamp_position(offset), offset);
+        editor_draw_object(editor_selected_entity_type,editor_selected_entity_id,editor_world2screen(projected));
+    }
 
     /* status bar */
     /* Unified shell owns editor_status_render(); */
@@ -6321,7 +6367,7 @@ static bool bsl_brick_style_input(void){
  if(editor_selected_entity_type!=EDT_BRICK||al_key_down(&keys,ALLEGRO_KEY_LCTRL)||al_key_down(&keys,ALLEGRO_KEY_RCTRL))return false;
  if(!pressed[0]&&!pressed[1]&&!pressed[2])return false;
  brick_t* selected=NULL;iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);
- while(iterator_has_next(it)){brick_t* brick=iterator_next(it);if(!editor_brick_matches_filter(brick))continue;v2d_t p=brick_position(brick),size=brick_size(brick);if(editor_cursor.world_position.x>=p.x&&editor_cursor.world_position.x<p.x+size.x&&editor_cursor.world_position.y>=p.y&&editor_cursor.world_position.y<p.y+size.y&&(!selected||brick_zindex(brick)>=brick_zindex(selected)))selected=brick;}
+ while(iterator_has_next(it)){brick_t* brick=iterator_next(it);if(!editor_brick_matches_filter(brick))continue;v2d_t p=brick_render_position(brick,editor_camera),size=brick_size(brick);if(editor_cursor.world_position.x>=p.x&&editor_cursor.world_position.x<p.x+size.x&&editor_cursor.world_position.y>=p.y&&editor_cursor.world_position.y<p.y+size.y&&(!selected||brick_zindex(brick)>=brick_zindex(selected)))selected=brick;}
  iterator_destroy(it);
  brickrole_t role=selected?brick_role_preview(brick_id(selected)):brick_role_preview(editor_selected_entity_id);
  if(pressed[0]&&role==BRR_COLLISION){

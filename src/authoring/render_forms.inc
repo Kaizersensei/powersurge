@@ -46,8 +46,54 @@ void shader_form(Json& j) {
  if(j["source"].is_string())text_field(j,"source","Registered shader source:");
  for(auto it=j["parameters"].begin();it!=j["parameters"].end();++it){RenderFormId parameter_id(it.key().c_str());ImGui::SeparatorText(it.key().c_str());auto type=render_text(it.value(),"type");disabled_text("Type",type.c_str(),"A program's parameter ABI is protected; the default value is editable.");if(type=="float"||type=="int"){double value=it.value()["default"].get<double>();if(ImGui::InputDouble("Default",&value,.05,1,"%.4f")&&std::isfinite(value)){if(type=="int")it.value()["default"]=int64_t(std::clamp(value,-1000000.,1000000.));else it.value()["default"]=value;}}else if(type=="bool")render_bool_field(it.value(),"default","Default");else if(type=="color")render_color_field(it.value(),"default","Default");else ImGui::TextWrapped("Vector defaults are editable in Source data.");}
 }
+void depth_preset_number(Json& row,const char* key,const char* label,double low,double high,double step,const char* format){
+ auto value=row.at(key).get<double>();
+ ImGui::TextUnformatted(label);
+ ImGui::SetNextItemWidth(-1);
+ if(ImGui::InputDouble(("##"+std::string(key)).c_str(),&value,step,step*10,format,ImGuiInputTextFlags_EnterReturnsTrue)&&
+    std::isfinite(value)&&value>=low&&value<=high)
+  row[key]=value;
+}
+void depth_presets_form(Json& library){
+ if(!ImGui::CollapsingHeader("Level depth presets"))return;
+ auto presets=library.value("depth_presets",Json::array());
+ int removed=-1;
+ for(int i=0;i<int(presets.size());++i){
+  ImGui::PushID(i);
+  auto& preset=presets[i];
+  const auto label=preset.at("name").get<std::string>()+"###depth_preset";
+  if(ImGui::TreeNode(label.c_str())){
+   auto name=preset.at("name").get<std::string>();
+   if(input("Name",name)&&!name.empty()&&name.size()<=256&&
+      std::none_of(name.begin(),name.end(),[](unsigned char ch){return ch<32;}))
+    preset["name"]=std::move(name);
+   depth_preset_number(preset,"pixels","Depth (px)",0,1024,1,"%.0f");
+   depth_preset_number(preset,"angle_degrees","Angle (degrees)",-180,180,1,"%.1f");
+   depth_preset_number(preset,"parallax_x","Parallax X",-1,1,.05,"%.2f");
+   depth_preset_number(preset,"parallax_y","Parallax Y",-1,1,.05,"%.2f");
+   render_bool_field(preset,"rear_cap","Draw rear face");
+   BslTerrainDepthState current{};
+   if(bsl_shell_terrain_depth_state(&current)&&ImGui::Button("Copy current level values")){
+    preset["pixels"]=current.pixels;preset["angle_degrees"]=current.angle;
+    preset["parallax_x"]=current.parallax_x;preset["parallax_y"]=current.parallax_y;
+    preset["rear_cap"]=current.rear_cap;
+   }
+   if(ImGui::Button("Remove preset"))removed=i;
+   ImGui::TreePop();
+  }
+  ImGui::PopID();
+ }
+ if(removed>=0)presets.erase(presets.begin()+removed);
+ ImGui::BeginDisabled(presets.size()>=64);
+ if(ImGui::Button("Add depth preset"))
+  presets.push_back({{"name","New depth preset"},{"pixels",32},{"angle_degrees",ps::vector_terrain::VisualDepth::default_angle_degrees},
+                     {"parallax_x",0},{"parallax_y",0},{"rear_cap",false}});
+ ImGui::EndDisabled();
+ if(!presets.empty()||library.contains("depth_presets"))library["depth_presets"]=std::move(presets);
+}
 void material_form(Json& library) {
  text_field(library,"name","Library name:");disabled_text("Compatibility attachment",library.at("legacy_path").get<std::string>().c_str(),"This indexed library is authoritative; the old file is used only by projects without the indexed adapter. Attachment changes require migration.");
+ depth_presets_form(library);
  auto& materials=library.at("materials");render_require(materials.is_array()&&!materials.empty()&&materials.size()<=4096,"Invalid material list; use Source data or Undo");auto& at=material_selection[library.at("id").get<std::string>()];at=std::clamp(at,0,int(materials.size())-1);
  if(ImGui::BeginCombo("Material",materials.at(at).at("name").get<std::string>().c_str())){RenderFormCombo close_combo;for(size_t i=0;i<materials.size();++i)if(ImGui::Selectable(materials[i]["name"].get<std::string>().c_str(),int(i)==at))at=int(i);}else ps::ui::wheel_selection(at,int(materials.size()));
  if(ImGui::CollapsingHeader("Add material")){

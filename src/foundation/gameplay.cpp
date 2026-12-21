@@ -1,5 +1,7 @@
 // Original gameplay lifecycle service. No physics or duplicated combat loop. Signed: Atlas.
 #include "gameplay.hpp"
+#include "gameplay_check.h"
+#include <cstdio>
 #include <algorithm>
 #include <stdexcept>
 namespace bsl {
@@ -37,4 +39,33 @@ Code PlayerRoster::restore_progress(const std::string& selected,const std::map<s
  characters_.swap(prepared);selected_.swap(next);started_=true;return Code::ok;
 }
 
+}
+
+/* Synthetic, in-memory checks of the existing roster contract; no live session is touched. Signed: Mech. */
+extern "C" int bsl_gameplay_roster_check(char* error,unsigned capacity){
+ if(error&&capacity)error[0]='\0';
+ try{
+  int count=0;auto check=[&](bool ok,const char* message){++count;if(!ok)throw std::runtime_error(message);};
+  bsl::GameplayProfile profile{"mode:test","save:test","player:test","a",{{"a","A","model:a",100},{"b","B","model:b",200}}, {}};
+  bsl::PlayerRoster bounds(profile);
+  check(bounds.restore_progress("a",{{"a",1},{"b",1000000}})==bsl::Code::ok,"restore valid HP boundaries");
+  check(bounds.selected().definition=="a"&&bounds.character("a")->detached_health==1&&bounds.character("b")->detached_health==1000000,"restored values retained");
+  check(bounds.restore_progress("a",{{"a",1},{"b",1000001}})==bsl::Code::invalid,"reject HP above legacy limit");
+  check(bounds.selected().definition=="a"&&bounds.character("a")->detached_health==1&&bounds.character("b")->detached_health==1000000,"over-limit refusal is atomic");
+  check(bounds.restore_progress("a",{{"a",-1},{"b",1}})==bsl::Code::invalid,"reject negative HP");
+  check(bounds.selected().definition=="a"&&bounds.character("a")->detached_health==1&&bounds.character("b")->detached_health==1000000,"negative refusal is atomic");
+  check(bounds.restore_progress("a",{{"a",0},{"b",1}})==bsl::Code::denied,"reject zero-HP selected character");
+  check(bounds.selected().definition=="a"&&bounds.character("a")->detached_health==1&&bounds.character("b")->detached_health==1000000,"zero-HP refusal is atomic");
+  check(bounds.restore_progress("a",{{"a",1},{"b",0}})==bsl::Code::ok&&bounds.character("b")->detached_health==0,"allow zero-HP inactive character");
+  bsl::PlayerRoster roster(profile);
+  check(roster.attach("a",11,"model:a",99)==bsl::Code::invalid&&!roster.character("a")->actor,"reject capacity below authored HP");
+  check(roster.attach("a",11,"model:a",100)==bsl::Code::ok&&roster.controls(11),"accept capacity at authored HP");
+  check(roster.attach("b",11,"model:b",200)==bsl::Code::conflict&&roster.character("b")->actor==0,"reject duplicate actor binding");
+  check(roster.attach("a",12,"model:a",100)==bsl::Code::conflict&&roster.character("a")->actor==11,"reject replacing attached actor");
+  roster.detach(11,37);check(roster.character("a")->actor==0&&roster.character("a")->detached_health==37,"detach retains HP");
+  check(roster.attach("a",12,"model:a",100)==bsl::Code::ok&&roster.character("a")->detached_health==37,"rebind retains detached HP");
+  check(roster.attach("a",12,"model:a",100)==bsl::Code::ok&&roster.character("a")->detached_health==37,"repeat bind does not reset HP");
+  return count;
+ }catch(const std::exception& e){if(error&&capacity)std::snprintf(error,capacity,"%s",e.what());return -1;}
+ catch(...){if(error&&capacity)std::snprintf(error,capacity,"%s","Unknown roster check failure");return -1;}
 }

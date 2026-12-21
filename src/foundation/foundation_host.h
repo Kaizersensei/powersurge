@@ -122,11 +122,18 @@ bool bsl_host_begin_lab_run(void);
 void bsl_host_reset(void);
 void bsl_host_bind(uint64_t lifetime,BorActor* actor);
 void bsl_host_unbind(uint64_t lifetime);
+/* Last-chance pointer retirement; does not perform roster or full service cleanup. Signed: Retire. */
+#ifdef __cplusplus
+void bsl_host_retire_actor_pointer(uint64_t lifetime,const BorActor* actor) noexcept;
+#else
+void bsl_host_retire_actor_pointer(uint64_t lifetime,const BorActor* actor);
+#endif
 void bsl_host_hit(uint64_t lifetime);
 void bsl_host_use_assigned(uint64_t lifetime,uint64_t action);
 bool bsl_host_input_locked(uint64_t lifetime);
 bool bsl_host_preupdate(void);
 bool bsl_host_captures_commands(void);
+void bsl_host_render_world(void);
 void bsl_host_render(void);
 void bsl_host_simulation_tick(void);
 typedef struct BslCommerceProbe {bool enabled;int balance,stock;} BslCommerceProbe;

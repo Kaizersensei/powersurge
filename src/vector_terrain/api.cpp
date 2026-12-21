@@ -1,6 +1,7 @@
 // C-facing access to staged vector data; no scene or graphics ownership. Signed: President.
 #include "api.h"
 #include "world.hpp"
+#include "visual.hpp"
 #include "../authoring/prefab_records.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 struct PsVectorWorld { explicit PsVectorWorld(double t):world(t){} ps::vector_terrain::World world; };
+const ps::vector_terrain::World& ps::vector_terrain::visual_world(const PsVectorWorld* world){return world->world;}
 namespace {
 void clear_error(char* error,size_t capacity){if(error&&capacity)error[0]='\0';}
 void report(char* error,size_t capacity,const char* message){if(error&&capacity)std::snprintf(error,capacity,"%s",message);}
@@ -35,7 +37,7 @@ extern "C" uint64_t ps_vector_world_revision(const PsVectorWorld* world){return 
 extern "C" int ps_vector_world_publication_stats(const PsVectorWorld* world,size_t* built,size_t* reused){if(!world||!built||!reused)return 0;*built=world->world.built();*reused=world->world.reused();return 1;}
 extern "C" size_t ps_vector_world_shape_count(const PsVectorWorld* world){return world?world->world.shapes().size():0;}
 extern "C" int ps_vector_world_query(const PsVectorWorld* world,double left,double top,double right,double bottom,size_t* indices,size_t capacity,size_t* required,char* error,size_t error_capacity){clear_error(error,error_capacity);if(required)*required=0;try{if(!world||!required||(!indices&&capacity))throw std::runtime_error("Invalid vector query output");auto found=world->world.query(left,top,right,bottom);*required=found.size();if(!indices&&capacity==0)return 1;if(capacity<found.size())throw std::runtime_error("Vector query output buffer too small");std::copy(found.begin(),found.end(),indices);return 1;}catch(const std::exception& e){report(error,error_capacity,e.what());}catch(...){report(error,error_capacity,"Unknown vector query error");}return 0;}
-extern "C" int ps_vector_world_shape(const PsVectorWorld* world,size_t index,PsVectorShapeInfo* info){auto* s=shape_at(world,index);if(!s||!info)return 0;*info={s->definition.id.c_str(),s->definition.material.c_str(),s->definition.z,s->definition.route,s->definition.collision?1:0,s->triangles.size(),s->definition.brightness};return 1;}
+extern "C" int ps_vector_world_shape(const PsVectorWorld* world,size_t index,PsVectorShapeInfo* info){auto* s=shape_at(world,index);if(!s||!info)return 0;*info={s->definition.id.c_str(),s->definition.material.c_str(),s->definition.z,s->definition.route,s->definition.collision?1:0,s->triangles.size(),s->definition.brightness,s->definition.depth_step};return 1;}
 extern "C" int ps_vector_world_triangle(const PsVectorWorld* world,size_t shape,size_t index,PsVectorTriangle* out){auto* s=shape_at(world,shape);if(!s||!out||index>=s->triangles.size())return 0;for(size_t i=0;i<3;++i){out->xy[i*2]=s->triangles[index][i].x;out->xy[i*2+1]=s->triangles[index][i].y;}return 1;}
 extern "C" size_t ps_vector_world_contour_count(const PsVectorWorld* world,size_t shape){auto* s=shape_at(world,shape);return s?s->region.rings.size():0;}
 extern "C" size_t ps_vector_world_contour_points(const PsVectorWorld* world,size_t shape,size_t contour){auto* s=shape_at(world,shape);return s&&contour<s->region.rings.size()?s->region.rings[contour].size():0;}

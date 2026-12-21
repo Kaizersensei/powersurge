@@ -16,6 +16,9 @@ bool ps_hub_has_drafts(void);
 void ps_hub_prefab_tree(bool readonly);
 /* Prefab placement tool palette and cancellation. */
 void ps_hub_prefab_palette(bool readonly);
+typedef struct PsPrefabPalettePrefs { char project[32], category[256], filter[256], last[257]; float scroll; bool snap; } PsPrefabPalettePrefs;
+void ps_hub_prefab_preferences_restore(const PsPrefabPalettePrefs* prefs);
+void ps_hub_prefab_preferences(PsPrefabPalettePrefs* prefs);
 void ps_hub_prefab_place_cancel(void);
 bool ps_hub_prefab_palette_drag_active(void);
 void ps_hub_scene_hierarchy(bool readonly);
@@ -55,8 +58,12 @@ void ps_hub_open_category(const char* category);
 void ps_hub_frame(void);
 void ps_hub_refresh_asset_lists(void);
 bool ps_hub_wall_display_properties(float* z,double* brightness);
+/* Restore and read the last explicitly chosen wall texture; borrowed return. */
+void ps_hub_wall_preference_restore(const char* source);
+const char* ps_hub_wall_preference(void);
 void ps_hub_wall_toggle(void);
 void ps_hub_wall_frame(void);
+void ps_hub_wall_controls(void);
 void ps_hub_wall_tick(void);
 void ps_hub_wall_thumbs_collect(void);
 void ps_hub_wall_detach(void);
@@ -69,6 +76,10 @@ int ps_hub_wall_check(int phase,char* error,unsigned capacity);
 bool ps_hub_wall_test_handle_point(float* x,float* y);
 void bsl_shell_wall_test_pointer(int type,float x,float y);
 void bsl_shell_wall_test_show(void);
+/* Remembered background image picker values; returned pointers are borrowed. */
+void ps_hub_background_picker_restore(const char* source,const char* filter);
+const char* ps_hub_background_picker_source(void);
+const char* ps_hub_background_picker_filter(void);
 void ps_hub_background_frame(void);
 void ps_hub_background_tick(void);
 /* Returns pointer capture; hotkeys_handled prevents editor commands leaking through. */

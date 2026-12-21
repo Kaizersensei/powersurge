@@ -3,6 +3,7 @@
 #include "bor_models.h"
 #include <assert.h>
 #include <math.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 static int checks,enters,activations,movement;static uint64_t last_epoch;
@@ -25,6 +26,23 @@ static void recursive_entry(BorActor* a,const BorFrame* f,bool entering,void* st
 }
 static void damage_on_entry(BorActor* a,const BorFrame* f,bool entering,void* target){if(entering)bor_damage(a,target,0);}
 int main(void){
+ BorActor health_probe={0};BorHitResult health_result={0};
+ CHECK(bor_health_maximum(NULL)==0&&bor_health_maximum(&health_probe)==0);
+ health_probe.model=bor_models;CHECK(bor_health_maximum(&health_probe)==bor_models[0].health);
+ health_probe.health=10;CHECK(bor_legacy_health_resolve(&health_probe,12,BOR_HEALTH_LEGACY_COMBAT,&health_result)&&health_probe.health==0&&health_result.actual==10&&health_result.defeated);
+ health_probe.health=10;CHECK(bor_legacy_health_resolve(&health_probe,12,BOR_HEALTH_LEGACY_LANDING,&health_result)&&health_probe.health==-2&&health_result.actual==12&&health_result.defeated);
+ health_probe.health=10;CHECK(bor_legacy_health_resolve(&health_probe,-15,BOR_HEALTH_LEGACY_COMBAT,&health_result)&&health_probe.health==25&&health_result.actual==0&&!health_result.defeated);
+ health_probe.health=INT_MAX;CHECK(bor_legacy_health_resolve(&health_probe,-1,BOR_HEALTH_LEGACY_COMBAT,&health_result)&&health_probe.health==INT_MAX&&health_result.actual==0);
+ health_probe.health=1;CHECK(bor_legacy_health_resolve(&health_probe,INT64_MAX,BOR_HEALTH_LEGACY_LANDING,&health_result)&&health_probe.health==INT_MIN&&health_result.actual==INT_MAX&&health_result.defeated);
+ health_probe.health=7;CHECK(!bor_legacy_health_resolve(&health_probe,1,(BorLegacyHealthOrigin)99,&health_result)&&health_probe.health==7&&health_result.actual==0&&!health_result.defeated);
+ CHECK(!bor_legacy_health_resolve(NULL,1,BOR_HEALTH_LEGACY_COMBAT,NULL));
+ /* Arithmetic only: the effect adapter, not this helper, decides eligibility. Signed: Health-tests. */
+ BorModel heal_model=*bor_models;heal_model.health=100;health_probe.model=&heal_model;
+ health_probe.health=40;bor_legacy_health_heal(&health_probe,25);CHECK(health_probe.health==65);
+ health_probe.health=95;bor_legacy_health_heal(&health_probe,25);CHECK(health_probe.health==100);
+ health_probe.health=100;bor_legacy_health_heal(&health_probe,1);CHECK(health_probe.health==100);
+ heal_model.health=INT_MAX;health_probe.health=INT_MAX-1;bor_legacy_health_heal(&health_probe,INT_MAX);CHECK(health_probe.health==INT_MAX);
+ health_probe.health=0;health_probe.state=BOR_DEAD;bor_legacy_health_heal(&health_probe,5);CHECK(health_probe.health==5&&health_probe.state==BOR_DEAD);
  BorActor a,b;bor_init(&a,bor_models,0);bor_init(&b,bor_models+2,2);a.serial=0;b.serial=1;
  CHECK(a.health==100&&b.health==30);CHECK(bor_models[1].speed==50&&bor_models[3].speed==50&&bor_models[2].speed==120);
  const double durations[]={.30,.28,.27,.18,.43};

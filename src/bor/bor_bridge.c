@@ -3,6 +3,7 @@
 /* Minimal native bindings for stock Surge hosting source-defined BOR actors.
  * Does not modify terrain, editor, renderer or level format. Signed: Atlas. */
 #include "bor_core.h"
+#include "actor_debug.h"
 #include "bor_editor.h"
 #include "bor_models.h"
 #include <surgescript.h>
@@ -50,10 +51,33 @@ typedef struct {
  bool listening,investigating,hearing_pending;double hearing_threshold,search_until,provoked_until;v2d_t hearing_at,pending_hearing;
  unsigned char agency; /* 0 legacy,1 passive,2 model AI. Signed: Mech. */
  char template_id[129]; /* Definition identity belongs to the body, not a save session. */
+ bool destroying; /* Guards direct recursive destruction while userdata remains bound. Signed: Reentry. */
  bool suspended;bool enemy_awake;double wake_distance;int training_hits;double training_damage;int motion_step,motion_facing,motion_deadline,motion_octant;bool armed_motion,armed_up,armed_down;int armed_direction;double region_distance;double roll_entry_speed,roll_angle;v2d_t ledge,hang_start;uint64_t ledge_id;point2d_t support_position;v2d_t support_velocity;bool support_solid;int support_sample_tick;uint64_t region_id;int climb_direction,climb_ready_tick;bool climb_needs_release;v2d_t region_position;
 } HostActor;
 static HostActor* slots[64];
 static bool controlled(const HostActor* h){return h&&(bsl_gameplay_enabled()?bsl_host_controlled(h->lifetime):bor_is_player(&h->a));}
+/* Copy adapter facts only: no actor state, movement or presentation is changed. Signed: Mech. */
+int ps_bor_actor_debug_snapshot(PsBorActorDebug* output,int capacity){
+ static const char* const names[]={"free","action","pain","fall","rise","grab","grabbed","dead","dash","wall-jump","ledge","climb","roll","guard","pole","ladder","barclimb","evade"};
+ int total=0;
+ for(int i=0;i<64;i++){
+  const HostActor* h=slots[i];if(!h)continue;
+  if(output&&capacity>0&&total<capacity){
+   PsBorActorDebug* out=&output[total];const BorActor* a=&h->a;memset(out,0,sizeof(*out));
+   out->lifetime=h->lifetime;
+   snprintf(out->model,sizeof out->model,"%s",a->model&&a->model->name?a->model->name:"");
+   snprintf(out->template_id,sizeof out->template_id,"%s",h->template_id);
+   snprintf(out->state,sizeof out->state,"%s",a->state>=0&&(size_t)a->state<sizeof names/sizeof names[0]?names[a->state]:"unknown");
+   snprintf(out->animation,sizeof out->animation,"%s",a->animation&&a->animation->name?a->animation->name:"");
+   out->health=a->health;out->initial_health=a->model?a->model->health:0;out->has_health_maximum=a->model!=NULL;out->health_maximum=bor_health_maximum(a);out->legacy_training_dummy=a->model&&a->model->training_dummy;out->frame=a->frame;
+   out->x=a->x;out->y=a->y;out->vx=a->vx;out->vy=a->vy;
+   out->controlled=controlled(h);out->placed=h->placed;out->suspended=h->suspended;out->grounded=a->grounded;
+   out->visible=h->visual&&h->visual->visible;out->has_platform_body=h->body!=NULL;
+  }
+  ++total;
+ }
+ return total;
+}
 static void gameplay_test_tick(void);
 static void registry_character_test_tick(void);
 static void registry_lifecycle_test_tick(void);
@@ -565,7 +589,7 @@ static void move_actor(HostActor* h){
  if(h->actor_support){HostActor* support=contact_actor(h->actor_support);if(support&&fabs(a->y-(support->a.y-support->a.model->soft_height))<1&&fabs(a->x-support->a.x)<a->model->soft_radius+support->a.model->soft_radius-.5){a->grounded=true;physicsactor_set_ysp(h->body,0);}else{h->ignored_support=h->actor_support;h->actor_support=0;}}
  motion_query(h);
  if(a->grounded&&!h->was_ground&&h->landing_damage>0){
-  if(a->model->training_dummy)a->health=2147483647;else a->health-=h->landing_damage;h->landing_damage=0;if(a->health<=0)die(h);
+  if(a->model->training_dummy)a->health=2147483647;else bor_legacy_health_resolve(a,h->landing_damage,BOR_HEALTH_LEGACY_LANDING,NULL);h->landing_damage=0;if(a->health<=0)die(h);
  }
  if(a->grounded&&!h->was_ground&&a->state==BOR_ACTION&&(a->animation->flags&BOR_ANIM_JUMP_LAND)){
   if(!start(h,"jumpland",BOR_ACTION))start(h,"idle",BOR_FREE);
@@ -1196,7 +1220,7 @@ BslRewindPlan* bsl_bor_rewind_prepare(const BslActorRewind* actors,unsigned coun
  for(int i=0;i<64;i++)if(slots[i]){
   ++actual;HostActor* h=slots[i];unsigned matches=0;
   if(h->a.action_id==UINT64_MAX||h->a.epoch==UINT64_MAX||!bor_animation(h->a.model,"idle"))return NULL;
-  for(unsigned j=0;j<count;j++)if(actors[j].lifetime==h->lifetime){if(actors[j].health<0||actors[j].health>h->a.model->health||!isfinite(actors[j].x)||!isfinite(actors[j].y))return NULL;++matches;if(h->lifetime==selected)selected_found=actors[j].health>0;}
+  for(unsigned j=0;j<count;j++)if(actors[j].lifetime==h->lifetime){if(actors[j].health<0||actors[j].health>bor_health_maximum(&h->a)||!isfinite(actors[j].x)||!isfinite(actors[j].y))return NULL;++matches;if(h->lifetime==selected)selected_found=actors[j].health>0;}
   if(matches!=1)return NULL;
  }
  if(actual!=count||!selected_found)return NULL;
@@ -1258,7 +1282,7 @@ static surgescript_var_t* controller_ability(surgescript_object_t* obj,const sur
 static surgescript_var_t* controller_wakerange(surgescript_object_t* obj,const surgescript_var_t** args,int n){HostActor* h=surgescript_object_userdata(obj);double distance=surgescript_var_get_number(args[0]);if(h&&isfinite(distance)&&distance>=0&&distance<=4096){h->wake_distance=distance;h->enemy_awake=distance==0;}return NULL;}
 static surgescript_var_t* controller_rebase(surgescript_object_t* obj,const surgescript_var_t** p,int n){HostActor* h=surgescript_object_userdata(obj);if(h){bool attached=h->a.state>=BOR_DASH;traversal_clear(h);rebase(h);if(attached){physicsactor_detach_from_ground(h->body);h->a.grounded=false;motion_apply(h,BOR_MOTION_STOP,3,0,0);start(h,"walkoff",BOR_FREE);}}return NULL;}
 static surgescript_var_t* controller_destroy(surgescript_object_t* obj,const surgescript_var_t** p,int n){
- HostActor* h=surgescript_object_userdata(obj);if(h){bsl_host_unbind(h->lifetime);unlink_actor(h);if(h->a.serial<64&&slots[h->a.serial]==h){slots[h->a.serial]=NULL;}input_destroy(h->drive_input);physicsactor_destroy(h->body);free(h);surgescript_object_set_userdata(obj,NULL);}return NULL;
+ HostActor* h=surgescript_object_userdata(obj);if(h&&!h->destroying){h->destroying=true;uint64_t lifetime=h->lifetime;const BorActor* actor=&h->a;bsl_host_unbind(lifetime);bsl_host_retire_actor_pointer(lifetime,actor);unlink_actor(h);if(h->a.serial<64&&slots[h->a.serial]==h){slots[h->a.serial]=NULL;}input_destroy(h->drive_input);physicsactor_destroy(h->body);free(h);surgescript_object_set_userdata(obj,NULL);}return NULL;
 }
 bool scripting_bor_tick_pending(void){return bor_tick_requested&&!level_editmode();}
 void scripting_update_bor(void){if(bor_tick_requested){bor_tick_requested=false;tick_world();}}
@@ -1271,7 +1295,7 @@ static surgescript_var_t* bridge_destroy(surgescript_object_t* obj,const surgesc
 static surgescript_var_t* bridge_status(surgescript_object_t* obj,const surgescript_var_t** p,int n){
  if(audio_enabled())return surgescript_var_set_string(surgescript_var_create(),"Audio Propagation Demo | WASD move H sword J unarmed K ranged L/Space jump | Ctrl/LT guard | F12 level editor");
  char text[1024];int used=snprintf(text,sizeof(text),"BOR actors / Surge terrain | C2 movement profile | depth OFF\nArrows/WASD move; L/Space jump; double-tap direction or Shift dash\nH/X sword; J/Y unarmed; K/B ranged; Ctrl/LT + attack: guard; Ctrl/LT + double-tap: evade\nUp/Down pole/ladder; Down duck/roll; press against actor to hold; Up/L climb; Down/away drop; R reset\nF12 level editor | F3 body %s F4 hurt %s F5 hit %s F6 origin %s | F2 ledge sensors / F7 soft contacts\n",debug_mask&1?"ON":"OFF",debug_mask&2?"ON":"OFF",debug_mask&4?"ON":"OFF",debug_mask&8?"ON":"OFF");
- for(int i=0;i<64;i++)if(slots[i]){BorActor* a=&slots[i]->a;if(a->model->training_dummy)used+=snprintf(text+used,sizeof(text)-used,"TRAINING LOG: HP INF | hits %d | damage %.0f  ",slots[i]->training_hits,slots[i]->training_damage);else used+=snprintf(text+used,sizeof(text)-used,"%s %d/%d [%s:%d]  ",a->model->name,a->health,a->model->health,a->animation->name,a->frame);if(used>800)break;}
+ for(int i=0;i<64;i++)if(slots[i]){BorActor* a=&slots[i]->a;if(a->model->training_dummy)used+=snprintf(text+used,sizeof(text)-used,"TRAINING LOG: HP INF | hits %d | damage %.0f  ",slots[i]->training_hits,slots[i]->training_damage);else used+=snprintf(text+used,sizeof(text)-used,"%s %d/%d [%s:%d]  ",a->model->name,a->health,bor_health_maximum(a),a->animation->name,a->frame);if(used>800)break;}
  bsl_shell_status("actors",text);
  return surgescript_var_set_string(surgescript_var_create(),"");
 }
@@ -1317,6 +1341,30 @@ static surgescript_var_t* bridge_ui_captures(surgescript_object_t* obj,const sur
 extern void scripting_register_spatial_audio(surgescript_vm_t* vm);
 static surgescript_var_t* controller_hearing(surgescript_object_t* obj,const surgescript_var_t** p,int n){HostActor* h=surgescript_object_userdata(obj);if(h){h->listening=surgescript_var_get_bool(p[0]);h->hearing_threshold=fmax(.001,surgescript_var_get_number(p[1]));}return NULL;}
 #include "../physics_lab/prop_controller.inc"
+/* Curated subset: keep names and arities synchronized with BORController bindings below.
+ * Names and arities are runtime bindings; descriptions are guidance, not type metadata. Signed: Script-map. */
+#include "actor_operations.h"
+static const PsBorOperation actor_operations[]={
+ {"applyMotion",4,"Request actor motion."},
+ {"get_velocityX",0,"Read adapter horizontal velocity; refreshes cached motion."},
+ {"get_velocityY",0,"Read adapter vertical velocity; refreshes cached motion."},
+ {"bindCharacter",1,"Bind a character to this actor."},
+ {"characterModel",1,"Look up a character model."},
+ {"characterAt",1,"Look up a character definition by index."},
+ {"selectedCharacter",0,"Look up the selected character."},
+ {"actorModel",1,"Look up an actor template model."},
+ {"actorAt",1,"Look up an actor template by index."},
+ {"setInteraction",1,"Set an interaction binding."},
+ {"interactionDefinition",0,"Look up the interaction binding."},
+ {"awardReward",2,"Request a configured reward."},
+ {"useAbility",1,"Request an ability."}
+};
+bool ps_bor_operation_at(unsigned index,PsBorOperation* out){
+ if(!out)return false;
+ *out=(PsBorOperation){0};
+ if(index>=sizeof actor_operations/sizeof actor_operations[0])return false;
+ *out=actor_operations[index];return true;
+}
 void scripting_register_bor(surgescript_vm_t* vm){
  surgescript_vm_bind(vm,"BSLPhysicsPropController","state:main",controller_main,0);
  surgescript_vm_bind(vm,"BSLPhysicsPropController","update",bsl_lab_prop_update,1);

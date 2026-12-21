@@ -3,6 +3,7 @@
 #include "obstacle.h"
 #include "visual.hpp"
 #include "../authoring/prefab_decoration_visuals.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -20,6 +21,7 @@ using WorldPtr=std::unique_ptr<PsVectorWorld,decltype(&ps_vector_world_destroy)>
 using RegionPtr=std::unique_ptr<PsVectorObstacleRegion,decltype(&ps_vector_obstacle_region_destroy)>;
 WorldPtr world(nullptr,ps_vector_world_destroy);RegionPtr live(nullptr,ps_vector_obstacle_region_destroy);
 std::unique_ptr<ps::vector_terrain::Visuals> visuals;
+std::vector<ps::vector_terrain::RenderLayer> render_layers;
 std::unique_ptr<ps::authoring::PrefabDecorationVisuals> prefab_decorations;
 int32_t bx=0,by=0,ex=0,ey=0;bool live_valid=false;
 std::string prefab_snapshot;bool prefab_snapshot_active=false;
@@ -59,15 +61,97 @@ extern "C" int ps_vector_scene_refresh_textures(const char* materials,size_t len
  if(error&&capacity)error[0]=0;try{if(!world||!materials)throw std::runtime_error("Vector scene or material definitions missing");auto next=ps::vector_terrain::Visuals::prepare(world.get(),std::string(materials,length));std::unique_ptr<ps::authoring::PrefabDecorationVisuals> next_decorations;if(prefab_snapshot_active)next_decorations=ps::authoring::PrefabDecorationVisuals::prepare(ps::authoring::Json::parse(prefab_snapshot));visuals.swap(next);prefab_decorations.swap(next_decorations);return 1;}catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown vector material refresh error");}return 0;
 }
 extern "C" int ps_vector_scene_render(double x,double y,double width,double height,char* error,size_t capacity){if(error&&capacity)error[0]=0;if(!visuals)return 1;try{visuals->draw(world.get(),x,y,width,height);return 1;}catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown vector drawing error");}return 0;}
-extern "C" int ps_vector_scene_render_shape(size_t index,double x,double y,double width,double height,char* error,size_t capacity){if(error&&capacity)error[0]=0;if(!visuals)return 1;try{visuals->draw_shape(world.get(),index,x,y,width,height);return 1;}catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown vector shape drawing error");}return 0;}
+extern "C" int ps_vector_scene_prepare_render(double x,double y,double width,double height,size_t* count,char* error,size_t capacity){
+ if(error&&capacity)error[0]=0;
+ render_layers.clear();
+ if(!count){report(error,capacity,"Missing terrain render layer count");return 0;}
+ *count=0;
+ if(!visuals)return 1;
+ try{
+  render_layers=visuals->visible_layers(world.get(),x,y,width,height);
+  *count=render_layers.size();
+  return 1;
+ }catch(const std::exception& e){report(error,capacity,e.what());return 0;}
+}
+extern "C" float ps_vector_scene_render_z(size_t layer){
+ return layer<render_layers.size()?render_layers[layer].z:0;
+}
+extern "C" int ps_vector_scene_render_step(size_t layer){
+ return layer<render_layers.size()?render_layers[layer].depth_step:0;
+}
+extern "C" int ps_vector_scene_render_is_wall(size_t layer){
+ return layer<render_layers.size()&&render_layers[layer].walls;
+}
+extern "C" int ps_vector_scene_render_layer(size_t layer,double x,double y,double width,double height,char* error,size_t capacity){
+ if(error&&capacity)error[0]=0;
+ if(!visuals)return 1;
+ try{
+  visuals->draw_layer(world.get(),render_layers.at(layer),x,y,width,height);
+  return 1;
+ }catch(const std::exception& e){report(error,capacity,e.what());return 0;}
+}
 extern "C" size_t ps_vector_scene_decoration_count(){return prefab_decorations?prefab_decorations->count():0;}
 extern "C" double ps_vector_scene_decoration_z(size_t index){try{return prefab_decorations?prefab_decorations->z(index):0;}catch(...){return 0;}}
 extern "C" const char* ps_vector_scene_decoration_instance(size_t index){try{return prefab_decorations?prefab_decorations->instance_id(index).c_str():nullptr;}catch(...){return nullptr;}}
 extern "C" const char* ps_vector_scene_decoration_member(size_t index){try{return prefab_decorations?prefab_decorations->member_id(index).c_str():nullptr;}catch(...){return nullptr;}}
-extern "C" int ps_vector_scene_decoration_quad(size_t index,double points[8]){try{if(!prefab_decorations||!points)return 0;prefab_decorations->quad(index,points);return 1;}catch(...){return 0;}}
-extern "C" int ps_vector_scene_decoration_contains(size_t index,double x,double y){try{return prefab_decorations&&prefab_decorations->contains(index,x,y);}catch(...){return 0;}}
-extern "C" int ps_vector_scene_decoration_visible(size_t index,double left,double top,double right,double bottom){try{return prefab_decorations&&prefab_decorations->visible(index,left,top,right,bottom);}catch(...){return 0;}}
-extern "C" int ps_vector_scene_render_decoration(size_t index,double x,double y,double width,double height,char* error,size_t capacity){if(error&&capacity)error[0]=0;try{if(!prefab_decorations)throw std::runtime_error("Prefab decorations unavailable");prefab_decorations->draw(index,x,y,width,height);return 1;}catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown prefab decoration drawing error");}return 0;}
+extern "C" PsDecorationOffset ps_vector_scene_depth_offset(int step,double camera_x,double camera_y){
+ if(!visuals)return {};
+ const auto point=visuals->depth_offset(step,{camera_x,camera_y});
+ return {point.x,point.y};
+}
+extern "C" int ps_vector_scene_projected_query(double left,double top,double right,double bottom,double x,double y,
+ size_t* indices,size_t capacity,size_t* count,char* error,size_t error_capacity){
+ if(!visuals)return ps_vector_world_query(world.get(),left,top,right,bottom,indices,capacity,count,error,error_capacity);
+ if(error&&error_capacity)error[0]=0;
+ if(!count){report(error,error_capacity,"Missing projected terrain result count");return 0;}
+ *count=0;
+ try{
+  auto visible=visuals->projected_fronts(world.get(),left,top,right,bottom,{x,y});
+  *count=visible.size();
+  if(!indices)return 1;
+  if(capacity<visible.size()){report(error,error_capacity,"Projected terrain result buffer is too small");return 0;}
+  std::copy(visible.begin(),visible.end(),indices);
+  return 1;
+ }catch(const std::exception& e){report(error,error_capacity,e.what());return 0;}
+}
+extern "C" PsDecorationOffset ps_vector_scene_decoration_offset(double z,double camera_x,double camera_y){
+ if(!visuals)return {};
+ const auto point=visuals->decoration_offset(z,{camera_x,camera_y});
+ return {point.x,point.y};
+}
+extern "C" int ps_vector_scene_decoration_quad(size_t index,double camera_x,double camera_y,double points[8]){
+ try{
+  if(!prefab_decorations||!points)return 0;
+  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),camera_x,camera_y);
+  prefab_decorations->quad(index,points);
+  for(int j=0;j<4;++j){points[j*2]+=offset.x;points[j*2+1]+=offset.y;}
+  return 1;
+ }catch(...){return 0;}
+}
+extern "C" int ps_vector_scene_decoration_contains(size_t index,double x,double y,double camera_x,double camera_y){
+ try{
+  if(!prefab_decorations)return 0;
+  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),camera_x,camera_y);
+  return prefab_decorations->contains(index,x-offset.x,y-offset.y);
+ }catch(...){return 0;}
+}
+extern "C" int ps_vector_scene_decoration_visible(size_t index,double left,double top,double right,double bottom,double camera_x,double camera_y){
+ try{
+  if(!prefab_decorations)return 0;
+  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),camera_x,camera_y);
+  return prefab_decorations->visible(index,left-offset.x,top-offset.y,right-offset.x,bottom-offset.y);
+ }catch(...){return 0;}
+}
+extern "C" int ps_vector_scene_render_decoration(size_t index,double x,double y,double width,double height,char* error,size_t capacity){
+ if(error&&capacity)error[0]=0;
+ try{
+  if(!prefab_decorations)throw std::runtime_error("Prefab decorations unavailable");
+  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),x,y);
+  prefab_decorations->draw(index,x-offset.x,y-offset.y,width,height);
+  return 1;
+ }catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown prefab decoration drawing error");}
+ return 0;
+}
 extern "C" const PsVectorWorld* ps_vector_scene_world(){return world.get();}
 extern "C" size_t ps_vector_scene_collision_bounds_count(){return ps_vector_obstacle_region_count(live.get());}
 extern "C" int ps_vector_scene_collision_bounds(size_t index,int* x,int* y,int* w,int* h){return ps_vector_obstacle_region_bounds(live.get(),index,x,y,w,h);}
@@ -78,4 +162,4 @@ extern "C" int ps_vector_scene_add_live(struct obstaclemap_t* map,double x,doubl
   ps_vector_obstacle_region_add(live.get(),map);return 1;
  }catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown vector live-region error");}return 0;
 }
-extern "C" void ps_vector_scene_end(){live.reset();visuals.reset();prefab_decorations.reset();world.reset();live_valid=false;prefab_snapshot.clear();prefab_snapshot_active=false;}
+extern "C" void ps_vector_scene_end(){live.reset();render_layers.clear();visuals.reset();prefab_decorations.reset();world.reset();live_valid=false;prefab_snapshot.clear();prefab_snapshot_active=false;}

@@ -8,10 +8,17 @@
 #include "tools.hpp"
 #include "collision.hpp"
 #include "world.hpp"
+#include "visual.hpp"
+#include "../lighting/render_util.hpp"
+#include "../environment/world_grade.h"
+#include "../environment/scene_props.h"
+#include "../environment/canvas_effect.h"
 #include "api.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
+#include <allegro5/allegro_opengl.h>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 namespace {
 using namespace ps::vector_terrain;
@@ -35,6 +42,215 @@ struct CheckCoordinatedOwner final:ps::editor::SceneMoveParticipant {
 };
 Point cubic_point(const Node& a,const Node& b,double t){double u=1-t;Point p1{a.position.x+(a.curve?a.out.x:0),a.position.y+(a.curve?a.out.y:0)},p2{b.position.x+(b.curve?b.in.x:0),b.position.y+(b.curve?b.in.y:0)};return {u*u*u*a.position.x+3*u*u*t*p1.x+3*u*t*t*p2.x+t*t*t*b.position.x,u*u*u*a.position.y+3*u*u*t*p1.y+3*u*t*t*p2.y+t*t*t*b.position.y};}
 }
+// Shader and framebuffer state use the same guard as the surface lighting study.
+extern "C" int ps_vector_depth_check(int lighting,double metrics[4],char* error,unsigned capacity){
+ int checks=0;
+ try{
+  auto check=[&](bool ok,const char* why){if(!ok)throw std::runtime_error(why);++checks;};
+  Shape shape;
+  shape.id="depth-floor";shape.name="Depth floor";shape.material="material:stone";
+  Contour outline;outline.id="outer";
+  outline.nodes={node("a",8,8),node("b",64,8),node("c",64,56),node("d",8,56)};
+  Contour hole;hole.id="hole";hole.hole=true;
+  hole.nodes={node("e",20,20),node("f",52,20),node("g",52,44),node("h",20,44)};
+  shape.contours={outline,hole};
+  Document base{{shape},{64,64}};
+  check(encode(decode(encode(base)))==encode(base),"Legacy omitted-depth document did not round-trip");
+  auto defaults=base;
+  defaults.shapes[0].visual_depth.pixels=24;
+  auto encoded_defaults=nlohmann::json::parse(encode(defaults));
+  auto& depth_record=encoded_defaults.at("shapes").at(0).at("visual_depth");
+  check(depth_record.at("angle_degrees")==-135,"Default terrain direction was not saved as -135 degrees");
+  depth_record.erase("angle_degrees");
+  defaults=decode(encoded_defaults.dump());
+  check(defaults.shapes[0].visual_depth.angle_degrees==-135,"Omitted direction did not project toward upper left");
+  Document raised=base;
+  raised.shapes[0].visual_depth={24,0,{.5,.25},"",false};
+  const auto saved=encode(raised);
+  check(encode(decode(saved))==saved&&decode(saved).depth_origin.x==64,"Visual depth and projection anchor did not round-trip");
+  auto shared=raised;
+  auto extra=shape;extra.id="shared-depth-disabled";extra.transform.position={100,0};
+  shared.shapes.push_back(extra);
+  auto& projection=enable_shared_depth(shared);
+  check(projection.pixels==24&&shared.shapes[0].depth_enabled&&!shared.shapes[1].depth_enabled,
+        "Adopting shared depth did not preserve legacy participation");
+  auto shared_source=nlohmann::json::parse(encode(shared));
+  check(shared_source.at("version")==2&&shared_source.contains("visual_depth")&&!shared_source["shapes"][0].contains("visual_depth")&&
+        !shared_source["shapes"][1]["depth_enabled"].get<bool>(),
+        "Shared depth serialization emitted shape definitions");
+  Document invalid=raised;invalid.shapes[0].visual_depth.parallax.y=2;
+  bool refused=false;try{encode(invalid);}catch(const std::exception&){refused=true;}
+  check(refused,"Out-of-range parallax was accepted");
+  const auto flat_region=coverage(base.shapes[0],.25),raised_region=coverage(raised.shapes[0],.25);
+  check(sample_collision(prepare_collision(base.shapes[0],flat_region),0,0).cells==
+        sample_collision(prepare_collision(raised.shapes[0],raised_region),0,0).cells,
+        "Visual depth changed terrain collision bytes");
+  using WorldPtr=std::unique_ptr<PsVectorWorld,decltype(&ps_vector_world_destroy)>;
+  auto make_world=[&](const Document& doc){
+   char message[512]{};
+   WorldPtr world(ps_vector_world_create(.25,message,sizeof message),ps_vector_world_destroy);
+   const auto encoded=encode(doc);
+   if(!world||!ps_vector_world_publish(world.get(),encoded.data(),encoded.size(),message,sizeof message))
+    throw std::runtime_error(message);
+   return world;
+  };
+  auto flat=make_world(base),extruded=make_world(raised);
+  constexpr auto materials=R"JSON({"version":1,"materials":[{"id":"material:stone","name":"Stone","texture":"images/textures/material_types/architecture/cobblestone/cobblestone_generic.png","tint":[255,255,255],"shader":null,"physical_profile":null,"acoustic_profile":null,"feedback":{"impact":null,"footstep":null,"damage":null,"destruction":null},"reactions":[]}]})JSON";
+  auto flat_view=Visuals::prepare(flat.get(),materials),depth_view=Visuals::prepare(extruded.get(),materials);
+  check(flat_view->visible_shapes(flat.get(),65,8,90,56).empty()&&
+        depth_view->visible_shapes(extruded.get(),65,8,90,56)==std::vector<size_t>{0},
+        "Visible extrusion was culled with its off-screen front");
+  const auto omitted_angle_world=make_world(defaults);
+  const auto omitted_angle_view=Visuals::prepare(omitted_angle_world.get(),materials);
+  const auto upper_left=omitted_angle_view->decoration_offset(0,{64,64});
+  check(upper_left.x<0&&upper_left.y<0&&std::abs(upper_left.x-upper_left.y)<1e-10,
+        "Rear plane did not move equally up and left at the depth origin");
+  const auto rear=depth_view->decoration_offset(0,{64,64});
+  const auto middle=depth_view->decoration_offset(.25,{64,64});
+  const auto panned_rear=depth_view->decoration_offset(0,{80,80});
+  const auto panned_middle=depth_view->decoration_offset(.25,{80,80});
+  const auto capped=depth_view->decoration_offset(0,{256,64});
+  check(rear.x==24&&rear.y==0&&middle.x==12&&middle.y==0,"Decoration Z did not interpolate the rear and front");
+  check(panned_rear.x==32&&panned_rear.y==4&&panned_middle.x==16&&panned_middle.y==2&&capped.x==48,"Decorations did not share depth parallax and its cap");
+  const auto front_stamp=depth_view->decoration_offset(.5,{80,64});
+  const auto foreground_stamp=depth_view->decoration_offset(.8,{80,64});
+  const auto flat_stamp=flat_view->decoration_offset(0,{80,64});
+  check(!front_stamp.x&&!front_stamp.y&&!foreground_stamp.x&&!foreground_stamp.y&&
+        !flat_stamp.x&&!flat_stamp.y,"Front, foreground or a flat level inherited a depth shift");
+  auto shared_world=make_world(shared);
+  auto shared_view=Visuals::prepare(shared_world.get(),materials);
+  check(shared_view->visible_shapes(shared_world.get(),165,8,183,56).empty()&&
+        shared_view->decoration_offset(.25,{80,80}).x==16,
+        "Shape opt-out affected the shared decoration parallax");
+  shared.shapes[1].depth_enabled=true;
+  shared_world=make_world(shared);
+  shared_view=Visuals::prepare(shared_world.get(),materials);
+  check(shared_view->visible_shapes(shared_world.get(),165,8,183,56)==std::vector<size_t>{1},
+        "Enabling a shape did not apply the level projection");
+  auto make_target=[](){return std::unique_ptr<image_t,decltype(&image_destroy)>(image_create_ex(128,128,IC_DEFAULT),image_destroy);};
+  auto front=make_target(),depth=make_target(),panned=make_target();
+  check(front&&depth&&panned,"Could not create terrain depth test framebuffers");
+  ps::lighting::detail::State render_state;
+  auto draw=[&](image_t* target,const PsVectorWorld* world,const Visuals& visual,double camera_x){
+   image_set_drawing_target(target);
+   ALLEGRO_TRANSFORM identity;al_identity_transform(&identity);al_use_transform(&identity);
+   al_set_clipping_rectangle(0,0,128,128);
+   al_set_blender(ALLEGRO_ADD,ALLEGRO_ONE,ALLEGRO_INVERSE_ALPHA);
+   shader_set_active(shader_get_default());
+   al_clear_to_color(al_map_rgba(0,0,0,0));
+   visual.draw(world,camera_x,64,128,128);
+  };
+  draw(front.get(),flat.get(),*flat_view,64);
+  draw(depth.get(),extruded.get(),*depth_view,64);
+  draw(panned.get(),extruded.get(),*depth_view,80);
+  auto pixel=[](image_t* image,int x,int y){
+   std::array<unsigned char,4> value{};
+   al_unmap_rgba(al_get_pixel(IMAGE2BITMAP(image),x,y),&value[0],&value[1],&value[2],&value[3]);
+   return value;
+  };
+  check(pixel(front.get(),12,12)==pixel(depth.get(),12,12)&&pixel(depth.get(),12,12)[3]>0,
+        "Extrusion changed the front face");
+  check(pixel(front.get(),74,12)[3]==0&&pixel(depth.get(),74,12)[3]>0,
+        "Extrusion side was not drawn");
+  check(pixel(depth.get(),95,12)[3]==0&&pixel(panned.get(),77,12)[3]>0&&pixel(panned.get(),90,12)[3]==0,
+        "Rear face did not pan at the authored rate");
+  check(pixel(front.get(),24,26)[3]==0&&pixel(depth.get(),24,26)[3]>0&&pixel(depth.get(),46,26)[3]==0,
+        "Hole side winding failed or filled the whole hole");
+  auto ledge=[&](const char* id,int x,float brightness){
+   auto piece=shape;
+   piece.id=id;
+   piece.brightness=brightness;
+   auto cap=outline;
+   cap.nodes={node("a",x,56),node("b",x+48,56),node("c",x+48,96),node("d",x,96)};
+   piece.contours={cap};
+   piece.visual_depth.pixels=std::hypot(24.,24.);
+   return piece;
+  };
+  auto left=ledge("left",16,1),right=ledge("right",64,.35f);
+  right.visual_depth.pixels*=2;
+  auto render_join=[&](image_t* image,const Document& document){
+   auto world=make_world(document);
+   auto visual=Visuals::prepare(world.get(),materials);
+   draw(image,world.get(),*visual,64);
+  };
+  render_join(front.get(),Document{{left}});
+  render_join(depth.get(),Document{{right}});
+  const auto left_top=pixel(front.get(),50,44),left_front=pixel(front.get(),50,62);
+  check(left_top[3]>0&&left_front[3]>0&&pixel(depth.get(),50,44)[3]>0&&
+        pixel(depth.get(),50,44)!=left_top&&pixel(depth.get(),50,62)!=left_front,
+        "Terrain overlap fixture does not distinguish the top, front and generated wall");
+  render_join(depth.get(),Document{{left,right}});
+  render_join(panned.get(),Document{{right,left}});
+  check(pixel(depth.get(),50,44)==left_top&&pixel(panned.get(),50,44)==left_top,
+        "A farther generated wall obscured the nearer top face");
+  check(pixel(depth.get(),50,62)==left_front&&pixel(panned.get(),50,62)==left_front,
+        "An adjoining extrusion obscured a front on the same Z layer");
+  right.z=.75;
+  render_join(depth.get(),Document{{left,right}});
+  check(pixel(depth.get(),50,62)!=left_front,"An independent foreground Z layer did not retain its priority");
+  if(metrics){
+   std::unique_ptr<image_t,decltype(&image_destroy)> full(image_create_ex(1920,1080,IC_DEFAULT),image_destroy);
+   check(bool(full),"Could not allocate the 1080p depth measurement buffer");
+   {
+    ps::lighting::detail::State sample_state;
+    image_set_drawing_target(full.get());
+    ALLEGRO_TRANSFORM identity;al_identity_transform(&identity);al_use_transform(&identity);
+    shader_set_active(shader_get_default());
+    al_set_clipping_rectangle(0,0,1920,1080);
+    al_set_blender(ALLEGRO_ADD,ALLEGRO_ONE,ALLEGRO_INVERSE_ALPHA);
+    std::array<std::array<std::array<double,12>,2>,2> samples{};
+    const auto finish=reinterpret_cast<void (APIENTRY*)()>(al_get_opengl_proc_address("glFinish"));
+    auto synchronize=[&]{
+     if(finish)finish();
+     else (void)al_get_pixel(IMAGE2BITMAP(full.get()),960,540);
+    };
+    for(int trial=-2;trial<12;++trial)for(int mode=0;mode<2;++mode){
+     al_clear_to_color(al_map_rgba(0,0,0,0));synchronize();
+     const double begin=al_get_time();
+     if(mode==0)flat_view->draw(flat.get(),64,64,1920,1080);
+     else depth_view->draw(extruded.get(),64,64,1920,1080);
+     const double submitted=al_get_time();
+     synchronize();
+     if(trial>=0){
+      samples[mode][0][trial]=(submitted-begin)*1000;
+      samples[mode][1][trial]=(al_get_time()-begin)*1000;
+     }
+    }
+    for(int mode=0;mode<2;++mode)for(int timer=0;timer<2;++timer){
+     auto& values=samples[mode][timer];std::sort(values.begin(),values.end());
+     metrics[mode*2+timer]=(values[5]+values[6])*.5;
+    }
+   }
+  }
+  if(lighting){
+   check(shader_exists("__ps_vector_surface_v1"),"Registered vector PBR program did not compile");
+   check(ps_scene_props_count()==2&&ps_scene_props_layers()==1&&shader_exists("__ps_visual_prop_v1"),
+         "OBJ and cutout card did not reach their shared depth layer");
+   image_set_drawing_target(panned.get());
+   al_clear_to_color(al_map_rgba(0,0,0,0));
+   ps_scene_props_draw(0,4120,4110,128,128);
+   size_t visible=0;for(int y=0;y<128;y+=4)for(int x=0;x<128;x+=4)if(pixel(panned.get(),x,y)[3])++visible;
+   check(visible>8,"Transformed static OBJ did not reach the framebuffer");
+   check(shader_exists("__ps_canvas_tint_v1"),"A bound canvas tint never ran through the render queue");
+   {
+    ps::render::CanvasEffect tint("terrain","floor",1);
+    check(bool(tint),"Terrain canvas binding could not activate");
+    al_draw_bitmap(IMAGE2BITMAP(front.get()),0,0,0);
+   }
+   check(shader_get_active()==shader_get_default(),"Canvas effect leaked its shader");
+   image_set_drawing_target(panned.get());
+   al_clear_to_color(al_map_rgba(255,255,255,255));
+   ps_world_grade_render();
+   auto color=pixel(panned.get(),64,64);
+   check(color[0]>=185&&color[0]<=190&&color[1]==color[0]&&color[2]==color[0]&&color[3]==255,
+         "Forced -1 EV did not reach the world framebuffer in linear light");
+   check(image_drawing_target()==panned.get()&&shader_get_active()==shader_get_default(),
+         "World grade leaked its target or shader");
+  }
+  return checks;
+ }catch(const std::exception& e){if(error&&capacity)std::snprintf(error,capacity,"%s",e.what());return -1;}
+}
+
 extern "C" int ps_vector_geometry_check(char* error,unsigned capacity){int checks=0;try{
  auto check=[&](bool ok,const char* why){if(!ok)throw std::runtime_error(why);++checks;};
  check(bsl_editor_history_choose(false,10,20,10,20)==2&&bsl_editor_history_choose(false,30,20,30,20)==1,"Undo history ordering failed");

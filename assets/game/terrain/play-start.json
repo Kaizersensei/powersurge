@@ -5,7 +5,7 @@
     {
       "id": "starter-floor", "name": "Starter floor", "material": "material:stone",
       "position": [0, 52], "rotation": 0, "scale": [1, 1],
-      "collision": true, "route": 0, "z": 0, "blend": false, "blend_cells": 0,
+      "collision": true, "route": 0, "z": 0.5, "blend": false, "blend_cells": 0,
       "filled": true, "outline_width": 32,
       "contours": [{
         "id": "starter-floor-contour", "closed": true, "hole": false, "width": 32, "samples": [],

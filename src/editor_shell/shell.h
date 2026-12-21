@@ -19,7 +19,7 @@ typedef struct BslShellState {
  int decoration_orientation;bool decoration_random_flip_h,decoration_random_flip_v,decoration_random_rotation;
  bool blend,bevel_override,bevel_enabled,vector_pending,vector_filled,vector_collision,vector_hole,vector_carve,vector_union,vector_open,vector_sampled,vector_nodes,vector_node_selected,vector_node_curve,vector_node_can_insert,vector_node_can_delete,vector_invalid;
  int vector_template,vector_point_count,vector_route,vector_selection_count,mixed_scene_count;
- bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_mixed_brightness,vector_affine;
+ bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_mixed_brightness,vector_affine,vector_has_depth_shift;
  bool status_z_available,status_brightness_available,status_z_mixed,status_brightness_mixed;
  float status_z,status_brightness,vector_brightness;
  int bevel_profile,bevel_contact;float bevel_width,bevel_depth,bevel_smoothness;
@@ -121,12 +121,23 @@ bool bsl_shell_level_preflight(void);
 void bsl_shell_terrain_thumbs_collect(void);
 bool bsl_shell_terrain_preview_fixture(void);
 void bsl_shell_terrain_snapshot(BslShellState*);
+typedef struct BslTerrainDepthState {
+ double pixels, angle, parallax_x, parallax_y, origin_x, origin_y;
+ int side_material;
+ bool rear_cap, selected, participating;
+ uint8_t hidden_faces;
+ int depth_step;
+ double front_z,wall_z;
+ bool wall_z_override;
+} BslTerrainDepthState;
+bool bsl_shell_terrain_depth_state(BslTerrainDepthState*);
+const char* bsl_shell_depth_preset_name(int index);
 void bsl_shell_terrain_tool(bool enabled);
 void bsl_shell_terrain_command(const char*,double);
 bool bsl_shell_terrain_preflight(void);
 bool bsl_shell_terrain_save(void);
 /* Non-mutating vector terrain hit test used for layer-aware selection. */
-bool bsl_shell_terrain_probe(double x,double y,double* z);
+bool bsl_shell_terrain_probe(double x,double y,double* z,int* priority);
 bool bsl_shell_terrain_pick(double x,double y);
 int bsl_shell_vector_select_rect(double x1,double y1,double x2,double y2);
 bool bsl_shell_vector_is_selected(int id);

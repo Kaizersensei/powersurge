@@ -42,6 +42,10 @@ const BorModel* bor_find_model(const BorModel*,int,const char*);
 const BorAnimation* bor_animation(const BorModel*,const char*);
 const BorFrame* bor_frame(const BorActor*);
 bool bor_init(BorActor*,const BorModel*,int);
+/* Current adapter capacity; model initial HP remains a separate authored value. Signed: Mech. */
+int bor_health_maximum(const BorActor*);
+/* Caller retains the existing effect eligibility check. Signed: President. */
+void bor_legacy_health_heal(BorActor*,int);
 bool bor_is_player(const BorActor*);
 bool bor_can_target(const BorActor*,const BorActor*);
 bool bor_can_act(const BorActor*);
@@ -56,6 +60,9 @@ void bor_advance(BorActor*,double,BorEvent,void*);
 bool bor_overlaps(const BorActor*,const BorActor*);
 bool bor_damage(BorActor*,BorActor*,double);
 typedef struct {int actual;bool defeated;} BorHitResult;
+/* Existing BOR adapter arithmetic only; not a general actor damage or kill policy. Signed: Mech. */
+typedef enum {BOR_HEALTH_LEGACY_COMBAT, BOR_HEALTH_LEGACY_LANDING} BorLegacyHealthOrigin;
+bool bor_legacy_health_resolve(BorActor*,int64_t,BorLegacyHealthOrigin,BorHitResult*);
 bool bor_damage_with_bonus(BorActor*,BorActor*,double,int,BorHitResult*);
 bool bor_corners(const BorActor*,bool,double[8]);
 void bor_rect(const BorActor*,bool,double*,double*,double*,double*);

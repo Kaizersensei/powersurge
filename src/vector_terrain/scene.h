@@ -22,7 +22,14 @@ int ps_vector_scene_replace_prefabs(const char* json,size_t length,const char* m
 /* Returns success without drawing when no textured scene is active. */
 int ps_vector_scene_refresh_textures(const char* materials,size_t materials_length,char* error,size_t capacity);
 int ps_vector_scene_render(double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
-int ps_vector_scene_render_shape(size_t index,double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
+/* Collect the visible layer list once before enqueuing terrain for this view. */
+int ps_vector_scene_prepare_render(double camera_x,double camera_y,double width,double height,size_t* layers,char* error,size_t capacity);
+float ps_vector_scene_render_z(size_t layer);
+int ps_vector_scene_render_step(size_t layer);
+int ps_vector_scene_render_is_wall(size_t layer);
+/* Relative to decoration (0) and actor (2) within the same authored Z. */
+static inline int ps_vector_depth_priority(int step){return step>0?-1:step<0?3:1;}
+int ps_vector_scene_render_layer(size_t layer,double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
 const PsVectorWorld* ps_vector_scene_world(void);
 /* Staged prefab decorations participate in the shared level render queue. */
 size_t ps_vector_scene_decoration_count(void);
@@ -30,9 +37,14 @@ double ps_vector_scene_decoration_z(size_t index);
 /* Borrowed identities remain valid until scene replacement, refresh or end. */
 const char* ps_vector_scene_decoration_instance(size_t index);
 const char* ps_vector_scene_decoration_member(size_t index);
-int ps_vector_scene_decoration_quad(size_t index,double points[8]);
-int ps_vector_scene_decoration_contains(size_t index,double x,double y);
-int ps_vector_scene_decoration_visible(size_t index,double left,double top,double right,double bottom);
+typedef struct PsDecorationOffset { double x,y; } PsDecorationOffset;
+PsDecorationOffset ps_vector_scene_depth_offset(int step,double camera_x,double camera_y);
+int ps_vector_scene_projected_query(double left,double top,double right,double bottom,double camera_x,double camera_y,
+                                   size_t* indices,size_t capacity,size_t* count,char* error,size_t error_capacity);
+PsDecorationOffset ps_vector_scene_decoration_offset(double z,double camera_x,double camera_y);
+int ps_vector_scene_decoration_quad(size_t index,double camera_x,double camera_y,double points[8]);
+int ps_vector_scene_decoration_contains(size_t index,double x,double y,double camera_x,double camera_y);
+int ps_vector_scene_decoration_visible(size_t index,double left,double top,double right,double bottom,double camera_x,double camera_y);
 int ps_vector_scene_render_decoration(size_t index,double camera_x,double camera_y,double width,double height,char* error,size_t capacity);
 size_t ps_vector_scene_collision_bounds_count(void);
 int ps_vector_scene_collision_bounds(size_t index,int* x,int* y,int* w,int* h);
