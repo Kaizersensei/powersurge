@@ -34,6 +34,7 @@ const PsVectorWorld* ps_vector_scene_world(void);
 /* Staged prefab decorations participate in the shared level render queue. */
 size_t ps_vector_scene_decoration_count(void);
 double ps_vector_scene_decoration_z(size_t index);
+int ps_vector_scene_decoration_step(size_t index);
 /* Borrowed identities remain valid until scene replacement, refresh or end. */
 const char* ps_vector_scene_decoration_instance(size_t index);
 const char* ps_vector_scene_decoration_member(size_t index);

@@ -146,6 +146,9 @@ const struct image_t* brick_image(const brick_t *brk); /* returns the image of t
 const struct obstacle_t* brick_obstacle(const brick_t* brk); /* returns the obstacle associated with this brick (may be NULL) */
 float brick_zindex(const brick_t* brk); /* brick zindex */
 v2d_t brick_position(const brick_t* brk); /* authored world position */
+int brick_depth_step(const brick_t* brk);
+void brick_set_depth_step(brick_t* brk, int step);
+v2d_t brick_layer_offset(const brick_t* brk, v2d_t camera);
 v2d_t brick_render_position(const brick_t* brk, v2d_t camera);
 v2d_t brick_decoration_offset(float z, v2d_t camera);
 v2d_t brick_spawnpoint(const brick_t* brk); /* brick spawn point */

@@ -98,6 +98,7 @@ struct brick_t { /* a real, concrete brick */
     uint64_t placement_id;
     double brightness;
     int z_override;
+    int depth_step;
     char texture_id[65];
     image_t* surface_image;
     uint64_t surface_revision;
@@ -323,6 +324,7 @@ brick_t* brick_create_with_placement_id(int id, v2d_t position, bricklayer_t lay
     int i;
 
     b->z_override = -1;
+    b->depth_step = 0;
     b->placement_id = uid ? uid : brick_fresh_placement_id();
     brick_reserve_placement_id(b->placement_id);
     b->brick_ref = brickdata_get(id);
@@ -745,11 +747,19 @@ v2d_t brick_decoration_offset(float z, v2d_t camera)
     return v2d_new((float)round(offset.x), (float)round(offset.y));
 }
 
+int brick_depth_step(const brick_t* brk) { return brk->depth_step; }
+void brick_set_depth_step(brick_t* brk, int step) { brk->depth_step = step; }
+v2d_t brick_layer_offset(const brick_t* brk, v2d_t camera)
+{
+    PsDecorationOffset step = ps_vector_scene_depth_offset(brk->depth_step, camera.x, camera.y);
+    return v2d_add(brick_decoration_offset(brick_zindex(brk), camera), v2d_new((float)round(step.x), (float)round(step.y)));
+}
+
 v2d_t brick_render_position(const brick_t* brk, v2d_t camera)
 {
     v2d_t position = brick_position(brk);
     if(brk->brick_ref->role == BRR_DECORATION)
-        position = v2d_add(position, brick_decoration_offset(brick_zindex(brk), camera));
+        position = v2d_add(position, brick_layer_offset(brk, camera));
     return position;
 }
 

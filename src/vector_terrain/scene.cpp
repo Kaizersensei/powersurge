@@ -92,6 +92,7 @@ extern "C" int ps_vector_scene_render_layer(size_t layer,double x,double y,doubl
 }
 extern "C" size_t ps_vector_scene_decoration_count(){return prefab_decorations?prefab_decorations->count():0;}
 extern "C" double ps_vector_scene_decoration_z(size_t index){try{return prefab_decorations?prefab_decorations->z(index):0;}catch(...){return 0;}}
+extern "C" int ps_vector_scene_decoration_step(size_t index){try{return prefab_decorations?prefab_decorations->step(index):0;}catch(...){return 0;}}
 extern "C" const char* ps_vector_scene_decoration_instance(size_t index){try{return prefab_decorations?prefab_decorations->instance_id(index).c_str():nullptr;}catch(...){return nullptr;}}
 extern "C" const char* ps_vector_scene_decoration_member(size_t index){try{return prefab_decorations?prefab_decorations->member_id(index).c_str():nullptr;}catch(...){return nullptr;}}
 extern "C" PsDecorationOffset ps_vector_scene_depth_offset(int step,double camera_x,double camera_y){
@@ -119,10 +120,11 @@ extern "C" PsDecorationOffset ps_vector_scene_decoration_offset(double z,double 
  const auto point=visuals->decoration_offset(z,{camera_x,camera_y});
  return {point.x,point.y};
 }
+static PsDecorationOffset prefab_depth_offset(size_t index,double x,double y){auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),x,y);auto depth=ps_vector_scene_depth_offset(prefab_decorations->step(index),x,y);return {offset.x+depth.x,offset.y+depth.y};}
 extern "C" int ps_vector_scene_decoration_quad(size_t index,double camera_x,double camera_y,double points[8]){
  try{
   if(!prefab_decorations||!points)return 0;
-  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),camera_x,camera_y);
+  auto offset=prefab_depth_offset(index,camera_x,camera_y);
   prefab_decorations->quad(index,points);
   for(int j=0;j<4;++j){points[j*2]+=offset.x;points[j*2+1]+=offset.y;}
   return 1;
@@ -131,14 +133,14 @@ extern "C" int ps_vector_scene_decoration_quad(size_t index,double camera_x,doub
 extern "C" int ps_vector_scene_decoration_contains(size_t index,double x,double y,double camera_x,double camera_y){
  try{
   if(!prefab_decorations)return 0;
-  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),camera_x,camera_y);
+  auto offset=prefab_depth_offset(index,camera_x,camera_y);
   return prefab_decorations->contains(index,x-offset.x,y-offset.y);
  }catch(...){return 0;}
 }
 extern "C" int ps_vector_scene_decoration_visible(size_t index,double left,double top,double right,double bottom,double camera_x,double camera_y){
  try{
   if(!prefab_decorations)return 0;
-  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),camera_x,camera_y);
+  auto offset=prefab_depth_offset(index,camera_x,camera_y);
   return prefab_decorations->visible(index,left-offset.x,top-offset.y,right-offset.x,bottom-offset.y);
  }catch(...){return 0;}
 }
@@ -146,7 +148,7 @@ extern "C" int ps_vector_scene_render_decoration(size_t index,double x,double y,
  if(error&&capacity)error[0]=0;
  try{
   if(!prefab_decorations)throw std::runtime_error("Prefab decorations unavailable");
-  auto offset=ps_vector_scene_decoration_offset(prefab_decorations->z(index),x,y);
+  auto offset=prefab_depth_offset(index,x,y);
   prefab_decorations->draw(index,x-offset.x,y-offset.y,width,height);
   return 1;
  }catch(const std::exception& e){report(error,capacity,e.what());}catch(...){report(error,capacity,"Unknown prefab decoration drawing error");}

@@ -42,6 +42,7 @@ std::unique_ptr<PrefabDecorationVisuals> PrefabDecorationVisuals::prepare(const 
 const std::string& PrefabDecorationVisuals::terrain_snapshot()const{return data_->terrain;}
 size_t PrefabDecorationVisuals::count()const{return data_->entries.size();}
 double PrefabDecorationVisuals::z(size_t index)const{return data_->entries.at(index).member.z;}
+int PrefabDecorationVisuals::step(size_t index)const{return data_->entries.at(index).member.depth_step;}
 void PrefabDecorationVisuals::quad(size_t index,double points[8])const{prefab_require(points,"Decoration quad output required");const auto& entry=data_->entries.at(index);for(size_t i=0;i<4;i++){points[i*2]=entry.quad[i].position.x;points[i*2+1]=entry.quad[i].position.y;}}
 const std::string& PrefabDecorationVisuals::instance_id(size_t index)const{return data_->entries.at(index).member.instance_id;}
 const std::string& PrefabDecorationVisuals::member_id(size_t index)const{return data_->entries.at(index).member.member_id;}

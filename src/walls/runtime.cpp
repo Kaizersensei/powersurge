@@ -96,3 +96,4 @@ static void draw_walls(float cx,float cy,bool foreground,int selected){
 extern "C" void ps_walls_render(float cx,float cy,bool foreground){draw_walls(cx,cy,foreground,-1);}
 extern "C" void ps_walls_render_one(unsigned index,float cx,float cy){draw_walls(cx,cy,false,int(index));}
 extern "C" float ps_walls_z(unsigned index){return ps::walls::state&&index<ps::walls::state->visuals.size()?float(ps::walls::state->visuals[index].definition.z):0.0f;}
+extern "C" int ps_walls_depth_step(unsigned index){return ps::walls::state&&index<ps::walls::state->visuals.size()?ps::walls::state->visuals[index].definition.depth_step:0;}

@@ -32,7 +32,6 @@ void terrain_shape_depth(BslTerrainDepthState& settings){
  if(ImGui::InputInt("##shape_depth_step",&settings.depth_step,1,4,ImGuiInputTextFlags_EnterReturnsTrue))
   submit("terrain.depth.step",settings.depth_step);
  if(ImGui::IsItemHovered())ImGui::SetTooltip("Positive steps move back. Negative steps move forward.");
- ImGui::TextDisabled("Nonzero depth steps disable collision.");
  if(settings.depth_step&&settings.pixels==0)
   ImGui::TextDisabled("Set Level depth to see the offset.");
  if(ImGui::Checkbox("Set Wall Z",&settings.wall_z_override))
@@ -66,6 +65,8 @@ void terrain_depth_properties(){
    ImGui::EndCombo();
   }
  }
+ terrain_depth_input("Action plane offset (px)","terrain.depth.action_plane_pixels",settings.action_plane_pixels,1,16,"%.1f");
+ ImGui::TextDisabled("All solid shapes; collision stays fixed in world space.");
  terrain_depth_input("Depth (px)","terrain.depth.pixels",settings.pixels,1,16,"%.0f");
  terrain_depth_input("Angle (degrees)","terrain.depth.angle",settings.angle,1,15,"%.1f");
  terrain_depth_input("Parallax X","terrain.depth.parallax_x",settings.parallax_x,.05,.25,"%.2f");

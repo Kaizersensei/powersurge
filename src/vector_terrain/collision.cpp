@@ -4,9 +4,9 @@
 #include <cmath>
 #include <stdexcept>
 namespace ps::vector_terrain {
-CollisionSource prepare_collision(const Shape& shape,const Region& region){
+CollisionSource prepare_collision(const Shape& shape,const Region& region,Point offset){
  validate(Document{{shape}});CollisionSource source;source.shape_id=shape.id;source.route=shape.route;source.solid=shape.collision;if(!source.solid)return source;
- for(const auto& ring:region.rings){if(ring.size()<3)throw std::runtime_error("Invalid collision contour");for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];if(!std::isfinite(a.x)||!std::isfinite(a.y)||!std::isfinite(b.x)||!std::isfinite(b.y))throw std::runtime_error("Invalid collision coordinate");if(a.y!=b.y)source.edges.push_back({a,b});}}return source;
+ for(const auto& ring:region.rings){if(ring.size()<3)throw std::runtime_error("Invalid collision contour");for(size_t i=0;i<ring.size();++i){auto a=ring[i],b=ring[(i+1)%ring.size()];a.x+=offset.x;a.y+=offset.y;b.x+=offset.x;b.y+=offset.y;if(!std::isfinite(a.x)||!std::isfinite(a.y)||!std::isfinite(b.x)||!std::isfinite(b.y))throw std::runtime_error("Invalid collision coordinate");if(a.y!=b.y)source.edges.push_back({a,b});}}return source;
 }
 CollisionSource prepare_collision(const Shape& shape,double tolerance){return prepare_collision(shape,coverage(shape,tolerance));}
 

@@ -19,7 +19,7 @@ extern "C" bool bsl_shell_terrain_depth_state(BslTerrainDepthState* output){
  *output={depth.pixels,depth.angle_degrees,depth.parallax.x,depth.parallax.y,
           document.depth_origin.x,document.depth_origin.y,
           depth.side_material.empty()?-1:material_index(depth.side_material),
-          depth.rear_cap,false,false,0,0,0,0,false};
+          depth.rear_cap,false,false,0,0,0,0,false,document.action_plane_pixels};
  if(vector_multi.size()<=1){
   const auto id=vector_authoring->identity(vector_selected);
   for(const auto& shape:document.shapes)if(shape.id==id){
@@ -59,7 +59,11 @@ static void terrain_depth_command(const char* field,double value){
    throw std::runtime_error("Depth step must be an integer");
   auto& shape=selected_depth_shape(document);
   shape.depth_step=int(value);
-  if(shape.depth_step)shape.collision=false;
+  vector_authoring->replace(std::move(document));
+  return;
+ }
+ if(!strcmp(field,"action_plane_pixels")){
+  document.action_plane_pixels=value;
   vector_authoring->replace(std::move(document));
   return;
  }

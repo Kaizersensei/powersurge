@@ -232,6 +232,12 @@ else()
   message(STATUS "Found surgescript.h at ${SURGESCRIPT_INCDIR}")
 endif()
 
+# A previous build may have cached an archive from a temporary directory.
+if(LSURGESCRIPT AND NOT EXISTS "${LSURGESCRIPT}")
+  message(STATUS "Cached SurgeScript library is unavailable; searching again.")
+  unset(LSURGESCRIPT CACHE)
+  unset(LSURGESCRIPT)
+endif()
 find_library(LSURGESCRIPT NAMES "${SURGESCRIPT_LIB}" PATHS ${SURGESCRIPT_LIBRARY_PATH})
 if(NOT LSURGESCRIPT)
   message(FATAL_ERROR "Can't find lib${SURGESCRIPT_LIB}! ${HELP}")

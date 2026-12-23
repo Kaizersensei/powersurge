@@ -1129,9 +1129,19 @@ static int layer_priority(const renderqueue_entry_t* e){
   case TYPE_BACKGROUND:case TYPE_WATERBG:return -2;
   case TYPE_WALL:case TYPE_PREFAB_DECORATION:case TYPE_VISUAL_PROPS:return 0;
   case TYPE_BRICK:return brick_role_preview(brick_id(e->renderable.brick))==BRR_DECORATION?0:1;
-  case TYPE_VECTOR_TERRAIN:return ps_vector_depth_priority(e->cached.ypos);
+  case TYPE_VECTOR_TERRAIN:return 1;
   case TYPE_PLAYER:case TYPE_SSOBJECT:case TYPE_ITEM:case TYPE_OBJECT:return 2;
   default:return 4;
+ }
+}
+/* Depth is secondary to Z; positive steps lie farther behind the action plane. */
+static int depth_step(const renderqueue_entry_t* e){
+ switch(e->cached.type){
+  case TYPE_VECTOR_TERRAIN:return e->cached.ypos;
+  case TYPE_BRICK:return brick_role_preview(brick_id(e->renderable.brick))==BRR_DECORATION?brick_depth_step(e->renderable.brick):0;
+  case TYPE_PREFAB_DECORATION:return ps_vector_scene_decoration_step(e->renderable.index);
+  case TYPE_WALL:return ps_walls_depth_step((unsigned)e->renderable.index);
+  default:return 0;
  }
 }
 /* compares two entries of the render queue */
@@ -1146,6 +1156,8 @@ int cmp_fun(const void* i, const void* j)
 
     /* approximately same z-index? */
     if(fabs(za - zb) * 10.0f < ZINDEX_OFFSET(1)) {
+        int da=depth_step(a),db=depth_step(b);
+        if(da!=db)return (da<db)-(da>db);
         int pa=layer_priority(a),pb=layer_priority(b);
         if(pa!=pb)return (pa>pb)-(pa<pb);
         /* sort by type */

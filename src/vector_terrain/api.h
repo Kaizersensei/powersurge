@@ -25,6 +25,7 @@ size_t ps_vector_world_shape_count(const PsVectorWorld* world);
 /* Reports required indices in document order. Pass NULL/0 to count; insufficient capacity writes none. */
 int ps_vector_world_query(const PsVectorWorld* world, double left, double top, double right, double bottom, size_t* indices, size_t capacity, size_t* required, char* error, size_t error_capacity);
 int ps_vector_world_shape(const PsVectorWorld* world, size_t index, PsVectorShapeInfo* info);
+int ps_vector_world_collision_query(const PsVectorWorld* world,double left,double top,double right,double bottom,size_t* indices,size_t capacity,size_t* required,char* error,size_t error_capacity);
 int ps_vector_world_triangle(const PsVectorWorld* world, size_t shape, size_t index, PsVectorTriangle* triangle);
 /* World-space coverage contours, including hole boundaries. */
 size_t ps_vector_world_contour_count(const PsVectorWorld* world,size_t shape);

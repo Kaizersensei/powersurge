@@ -13,6 +13,7 @@ public:
  const std::string& terrain_snapshot()const;
  size_t count()const;
  double z(size_t index)const;
+ int step(size_t index)const;
  void quad(size_t index,double points[8])const;
  const std::string& instance_id(size_t index)const;
  const std::string& member_id(size_t index)const;

@@ -530,7 +530,7 @@ typedef struct editor_action_t {
     v2d_t move_world_before, move_world_after;
     uint64_t brick_uid;
     double brightness, brightness_before;
-    int z_override, z_before;
+    int z_override, z_before, depth_step, depth_before;
     char texture_id[65],texture_before[65];
     int parameter_field;
     double parameter_before, parameter_after;
@@ -912,7 +912,7 @@ int level_save(const char *filepath)
         brickflip_t flip = brick_flip(brick);
 
         al_fprintf(fp,
-            "brick %d %d %d%s%s%s%s%s%s brightness_factor:%.17g texture:%s z:%d uid:%016llx\n",
+            "brick %d %d %d%s%s%s%s%s%s brightness_factor:%.17g texture:%s z:%d depth:%d uid:%016llx\n",
 
             brick_id(brick),
             (int)(spawn_point.x), (int)(spawn_point.y),
@@ -924,7 +924,7 @@ int level_save(const char *filepath)
             flip != BRF_NOFLIP ? brick_util_flipstr(flip) : "",
             *brick_definition_preview(brick_id(brick)) ? " def:" : "",
             brick_definition_preview(brick_id(brick)),
-            brick_brightness(brick),*brick_texture(brick)?brick_texture(brick):"default",brick_z_override(brick),
+            brick_brightness(brick),*brick_texture(brick)?brick_texture(brick):"default",brick_z_override(brick),brick_depth_step(brick),
             (unsigned long long)brick_placement_id(brick)
         );
         bsl_label_save(fp,brick_placement_id(brick),2);
@@ -1261,7 +1261,7 @@ bool level_interpret_body_line(const char* filepath, int fileline, levparser_com
                     uint64_t uid=bsl_brick_parse_uid(param_count,param);
                     if(uid&&bsl_brick_by_uid(uid))fatal_error("Duplicate brick placement ID: %016llx",(unsigned long long)uid);
                     brick_t* placed=bsl_brick_create(id,v2d_new(x,y),layer,flip,uid);
-                    bool brightness_seen=false,texture_seen=false,z_seen=false;
+                    bool brightness_seen=false,texture_seen=false,z_seen=false,depth_seen=false;
                     for(int j=3;j<param_count;j++){
                         if(!strncmp(param[j],"brightness:",11)){
                             char* end;long value=strtol(param[j]+11,&end,10);
@@ -1275,6 +1275,10 @@ bool level_interpret_body_line(const char* filepath, int fileline, levparser_com
                             char* end;long value=strtol(param[j]+2,&end,10);
                             if(z_seen||end==param[j]+2||*end||value< -1||value>100)fatal_error("Invalid brick Z override");
                             brick_set_z_override(placed,(int)value);z_seen=true;
+                        }else if(!strncmp(param[j],"depth:",6)){
+                            char* end;long value=strtol(param[j]+6,&end,10);
+                            if(depth_seen||end==param[j]+6||*end||value<INT_MIN||value>INT_MAX)fatal_error("Invalid brick depth step");
+                            brick_set_depth_step(placed,(int)value);depth_seen=true;
                         }else if(!strncmp(param[j],"texture:",8)){
                             const char* id=param[j]+8;
                             if(texture_seen||!brick_set_texture(placed,!strcmp(id,"default")?"":id))fatal_error("Invalid/missing brick texture: %s",id);
@@ -3256,8 +3260,11 @@ rect_t create_roi(v2d_t camera, int margin)
 static rect_t create_brick_render_roi(v2d_t camera, rect_t visible)
 {
     v2d_t rear = brick_decoration_offset(0, camera);
-    return rect_new(visible.x - max(0, (int)rear.x), visible.y - max(0, (int)rear.y),
-                    visible.width + abs((int)rear.x), visible.height + abs((int)rear.y));
+    int left=min(0,(int)rear.x), right=max(0,(int)rear.x), top=min(0,(int)rear.y), bottom=max(0,(int)rear.y);
+    iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);
+    while(iterator_has_next(it)){brick_t* b=iterator_next(it);if(brick_is_alive(b)&&brick_role_preview(brick_id(b))==BRR_DECORATION){v2d_t o=brick_layer_offset(b,camera);left=min(left,(int)o.x);right=max(right,(int)o.x);top=min(top,(int)o.y);bottom=max(bottom,(int)o.y);}}
+    iterator_destroy(it);
+    return rect_new(visible.x-right,visible.y-bottom,visible.width+right-left,visible.height+bottom-top);
 }
 
 
@@ -5769,6 +5776,7 @@ editor_action_t editor_action_entity_new(int is_new_object, enum editor_entity_t
     }
     o.brightness=obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_DECORATION?editor_stamp_brightness:1.0;
     o.z_override=obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_DECORATION?editor_stamp_z:-1;
+    o.depth_step=0;
     if(obj_type==EDT_BRICK&&brick_role_preview(obj_id)==BRR_COLLISION)str_cpy(o.texture_id,editor_stamp_texture,sizeof o.texture_id);
     o.ssobj_id = 0;
 
@@ -5781,7 +5789,7 @@ editor_action_t editor_action_entity_new(int is_new_object, enum editor_entity_t
 static editor_action_t editor_action_brick_delete(const brick_t* brick){
     editor_action_t action=editor_action_entity_new(FALSE,EDT_BRICK,brick_id(brick),brick_spawnpoint(brick));
     if(!editor_brick_matches_filter(brick))return action;
-    action.rejected=false;action.brick_uid=brick_placement_id(brick);action.layer=brick_layer(brick);action.flip=brick_flip(brick);action.brightness=brick_brightness(brick);action.z_override=brick_z_override(brick);str_cpy(action.texture_id,brick_texture(brick),sizeof action.texture_id);return action;
+    action.rejected=false;action.brick_uid=brick_placement_id(brick);action.layer=brick_layer(brick);action.flip=brick_flip(brick);action.brightness=brick_brightness(brick);action.z_override=brick_z_override(brick);action.depth_step=brick_depth_step(brick);str_cpy(action.texture_id,brick_texture(brick),sizeof action.texture_id);return action;
 }
 
 /* action: constructor (spawn point) */
@@ -6112,7 +6120,7 @@ editor_action_t editor_action_commit(editor_action_t action)
         if(!brick||!brick_set_texture(brick,restore?action.texture_before:action.texture_id)){action.rejected=true;return action;}
         brickflip_t orientation=restore?action.flip_before:action.flip;
         if(brick_flip(brick)!=orientation && !brickmanager_orient_decoration(brick_manager,brick,orientation)){action.rejected=true;return action;}
-        brick_set_brightness(brick,restore?action.brightness_before:action.brightness);brick_set_z_override(brick,restore?action.z_before:action.z_override);return action;
+        brick_set_brightness(brick,restore?action.brightness_before:action.brightness);brick_set_z_override(brick,restore?action.z_before:action.z_override);brick_set_depth_step(brick,restore?action.depth_before:action.depth_step);return action;
     }
     if(action.type == EDA_EVENTBIND || action.type == EDA_RESTOREEVENTBIND) {
         bsl_event_commit(action, action.type == EDA_RESTOREEVENTBIND);
@@ -6131,7 +6139,7 @@ editor_action_t editor_action_commit(editor_action_t action)
                 /* new brick */
                 if(action.brick_uid&&bsl_brick_by_uid(action.brick_uid)){action.rejected=true;break;}
                 brick_t* created=bsl_brick_create(action.obj_id, action.obj_position, action.layer, action.flip,action.brick_uid);
-                action.brick_uid=brick_placement_id(created);brick_set_brightness(created,action.brightness);brick_set_z_override(created,action.z_override);
+                action.brick_uid=brick_placement_id(created);brick_set_brightness(created,action.brightness);brick_set_z_override(created,action.z_override);brick_set_depth_step(created,action.depth_step);
                 if(!brick_set_texture(created,action.texture_id)){brick_kill(created);action.rejected=true;}
                 break;
             }
@@ -6326,7 +6334,7 @@ void editor_pick_entity(surgescript_object_t* object, surgescript_object_t** bes
 #include "../bor/terrain_test.inc"
 
 static editor_action_t bsl_brick_style_action(brick_t* brick,double brightness,const char* texture){
- editor_action_t action={0};action.type=EDA_BRICKSTYLE;action.obj_type=EDT_BRICK;action.brick_uid=brick_placement_id(brick);action.brightness_before=brick_brightness(brick);action.brightness=brightness;action.flip_before=action.flip=brick_flip(brick);action.z_before=action.z_override=brick_z_override(brick);str_cpy(action.texture_before,brick_texture(brick),sizeof action.texture_before);str_cpy(action.texture_id,texture,sizeof action.texture_id);return action;
+ editor_action_t action={0};action.type=EDA_BRICKSTYLE;action.obj_type=EDT_BRICK;action.brick_uid=brick_placement_id(brick);action.brightness_before=brick_brightness(brick);action.brightness=brightness;action.flip_before=action.flip=brick_flip(brick);action.z_before=action.z_override=brick_z_override(brick);action.depth_before=action.depth_step=brick_depth_step(brick);str_cpy(action.texture_before,brick_texture(brick),sizeof action.texture_before);str_cpy(action.texture_id,texture,sizeof action.texture_id);return action;
 }
 typedef struct bsl_door_nav_t { uint64_t last, next_id, first_id; int direction; v2d_t next_pos, first_pos; } bsl_door_nav_t;
 static bool bsl_door_nav_visit(surgescript_object_t* object,void* arg){

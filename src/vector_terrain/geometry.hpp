@@ -22,10 +22,11 @@ inline constexpr std::array<const char*,static_cast<std::size_t>(FaceGroup::Coun
 constexpr uint8_t face_bit(FaceGroup face){return uint8_t(1u<<static_cast<unsigned>(face));}
 constexpr uint8_t all_face_bits=face_bit(FaceGroup::Count)-1;
 
-struct Shape { static constexpr double default_z=.5; std::string id,name,material; Transform transform; bool collision=true,blend=false,filled=true; int route=0,blend_cells=0; double brightness=1.0,z=default_z,outline_width=32; std::vector<Contour> contours; std::vector<Point> frame; VisualDepth visual_depth; bool depth_enabled=true; uint8_t hidden_faces=0; int depth_step=0; std::optional<double> wall_z={}; };
-struct Document { std::vector<Shape> shapes; Point depth_origin{}; std::optional<VisualDepth> shared_depth={}; };
+struct Shape { static constexpr double default_z=.5; std::string id,name,material; Transform transform; bool collision=true,blend=false,filled=true; int route=0,blend_cells=0; double brightness=1.0,z=default_z,outline_width=32; std::vector<Contour> contours; std::vector<Point> frame; VisualDepth visual_depth; bool depth_enabled=true; uint8_t hidden_faces=0; int depth_step=0,action_step=0; std::optional<double> wall_z={}; };
+struct Document { std::vector<Shape> shapes; Point depth_origin{}; std::optional<VisualDepth> shared_depth={}; double action_plane_pixels=0; };
 VisualDepth level_depth(const Document&);
 VisualDepth& enable_shared_depth(Document&);
+Point action_plane_offset(const Document&,const Shape&);
 using Ring=std::vector<Point>;
 struct Region { std::vector<Ring> rings; };
 using Triangle=std::array<Point,3>;

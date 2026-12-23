@@ -6,7 +6,7 @@
 #include <vector>
 namespace ps::vector_terrain {
 struct Bounds { double left=0,top=0,right=0,bottom=0; bool empty=true; };
-struct PreparedShape { Shape definition; std::string signature; Region region; std::vector<Triangle> triangles; CollisionSource collision; Bounds bounds; };
+struct PreparedShape { Shape definition; std::string signature; Region region; std::vector<Triangle> triangles; CollisionSource collision; Bounds bounds,collision_bounds,index_bounds; Point collision_offset; };
 struct SpatialNode { Bounds bounds; size_t begin=0,end=0,left=0,right=0; bool leaf=true; };
 class World {
 public:
@@ -18,6 +18,7 @@ public:
  const std::vector<std::shared_ptr<const PreparedShape>>& shapes()const{return shapes_;}
  // Results are indices in document order. Bounds use exclusive right/bottom overlap.
  std::vector<size_t> query(double left,double top,double right,double bottom)const;
+ std::vector<size_t> collision_query(double left,double top,double right,double bottom)const;
  std::vector<CollisionChunk> collision_at(int32_t chunk_x,int32_t chunk_y)const;
  double tolerance()const{return tolerance_;}
  uint64_t revision()const{return revision_;}
