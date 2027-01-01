@@ -1,10 +1,8 @@
 <img width="128" height="128" alt="PowerSurge logo" src="https://github.com/user-attachments/assets/90daf393-7ddb-48b7-9a94-bf639e4e528f" /> 
 <img width="600" height="128" alt="PowerSurge logo Label hollow" src="https://github.com/user-attachments/assets/cc270e9a-4540-4dd9-a92d-a83d38252442" />
 
-**Alpha 22 brings depth simulation to level shapes as an optional set of parameters**
-<img height="256" alt="image" src="https://github.com/user-attachments/assets/dee1be1e-55b5-45e5-ad4f-59e1de7f8112" />
-
-
+**Alpha 31 extends depth simulation to decoration and 9-patch walls**
+<img height="256" alt="image" src="https://github.com/user-attachments/assets/45a09d56-5497-4e44-bd84-279d4e23e1f2" />
 
 # Key Features and Design Philosophy
 
