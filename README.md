@@ -1,6 +1,11 @@
 <img width="128" height="128" alt="PowerSurge logo" src="https://github.com/user-attachments/assets/90daf393-7ddb-48b7-9a94-bf639e4e528f" /> 
 <img width="600" height="128" alt="PowerSurge logo Label hollow" src="https://github.com/user-attachments/assets/cc270e9a-4540-4dd9-a92d-a83d38252442" />
 
+**Alpha 22 brings depth simulation to level shapes as an optional set of parameters**
+<img height="256" alt="image" src="https://github.com/user-attachments/assets/dee1be1e-55b5-45e5-ad4f-59e1de7f8112" />
+
+
+
 # Key Features and Design Philosophy
 
 PowerSurge aims to bridge the gap between the immediacy of classic arcade games and the systemic depth of modern action RPGs and Metroidvanias. Built upon Open Surge and incorporating technologies from OpenBOR, EasyRPG, Box2D and SoLoud, it seeks to provide a unified development environment where responsive action gameplay, complex world interactions and RPG progression can coexist without requiring developers to assemble an entirely new engine for each project.
