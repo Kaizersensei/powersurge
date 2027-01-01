@@ -48,8 +48,25 @@ const std::string& PrefabDecorationVisuals::instance_id(size_t index)const{retur
 const std::string& PrefabDecorationVisuals::member_id(size_t index)const{return data_->entries.at(index).member.member_id;}
 bool PrefabDecorationVisuals::contains(size_t index,double x,double y)const{return prefab_decoration_quad_contains(data_->entries.at(index).quad,x,y);}
 bool PrefabDecorationVisuals::visible(size_t index,double l,double t,double r,double b)const{const auto& e=data_->entries.at(index);return e.right>l&&e.left<r&&e.bottom>t&&e.top<b;}
-void PrefabDecorationVisuals::draw(size_t index,double camera_x,double camera_y,double width,double height)const{
- prefab_require(std::isfinite(camera_x)&&std::isfinite(camera_y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid prefab decoration viewport");const auto& e=data_->entries.at(index);double left=camera_x-width*.5,top=camera_y-height*.5;DrawHold hold;const auto identity=e.member.instance_id+"/"+e.member.member_id;float light=float(e.member.brightness);ps::render::CanvasEffect effect("prefab_decoration",identity.c_str(),light);float tint_light=effect?1.f:std::min(light,1.f);auto tint=al_map_rgba_f(tint_light,tint_light,tint_light,1);ALLEGRO_VERTEX vertices[4]{};
- for(size_t i=0;i<4;i++){const auto& v=e.quad[i];vertices[i]={float(v.position.x-left),float(v.position.y-top),0,float(v.u),float(v.v),tint};}ps::render::BrightnessScope brightness(effect?1.f:light);al_draw_prim(vertices,nullptr,IMAGE2BITMAP(e.image.get()),0,4,ALLEGRO_PRIM_TRIANGLE_FAN);
+// Graphite. Apply group transforms and stamp rotation first. All consumers
+// use the same projected quad so selection follows the rendered depth plane.
+bool PrefabDecorationVisuals::depth_card(size_t index)const{return data_->entries.at(index).member.depth_card;}
+std::array<PrefabDecorationVertex,4> PrefabDecorationVisuals::projected(size_t index,double dx,double dy)const{
+ auto quad=data_->entries.at(index).quad;
+ if(depth_card(index)&&(dx||dy)){
+  double anchor=quad.front().position.x;
+  for(const auto& v:quad)anchor=std::min(anchor,v.position.x);
+  for(auto& v:quad){
+   const auto distance=(v.position.x-anchor)/32.;
+   v.position.x=anchor+distance*dx;
+   v.position.y+=distance*dy;
+  }
+ }
+ return quad;
+}
+void PrefabDecorationVisuals::draw(size_t index,double camera_x,double camera_y,double width,double height,double dx,double dy)const{
+ prefab_require(std::isfinite(camera_x)&&std::isfinite(camera_y)&&std::isfinite(width)&&std::isfinite(height)&&width>0&&height>0,"Invalid prefab decoration viewport");const auto& e=data_->entries.at(index);double left=camera_x-width*.5,top=camera_y-height*.5;DrawHold hold;const auto identity=e.member.instance_id+"/"+e.member.member_id;float light=float(e.member.brightness);ps::render::CanvasEffect effect("prefab_decoration",identity.c_str(),light);float tint_light=effect?1.f:std::min(light,1.f);float opacity=float(e.member.opacity);tint_light*=opacity;auto tint=al_map_rgba_f(tint_light,tint_light,tint_light,opacity);ALLEGRO_VERTEX vertices[4]{};
+ const auto points=projected(index,dx,dy);
+ for(size_t i=0;i<4;i++){const auto& v=points[i];vertices[i]={float(v.position.x-left),float(v.position.y-top),0,float(v.u),float(v.v),tint};}ps::render::BrightnessScope brightness(effect?1.f:light);al_draw_prim(vertices,nullptr,IMAGE2BITMAP(e.image.get()),0,4,ALLEGRO_PRIM_TRIANGLE_FAN);
 }
 }

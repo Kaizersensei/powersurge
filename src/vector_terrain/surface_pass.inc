@@ -59,7 +59,8 @@ void main(){
  vec3 normal=normalize(tangent*detail.x+bitangent*detail.y+face*detail.z);
  vec3 lit=pbr?physically_lit(base.rgb/base.a,normal,texture2D(vector_properties,uv*properties_extent)):
               shade_surface(base.rgb/base.a,normal,roughness,specular,emission_energy);
- gl_FragColor=vec4(clamp(lit*brightness,0.,1.)*base.a,base.a);
+ float alpha=base.a*v_color.a;
+ gl_FragColor=vec4(clamp(lit*brightness,0.,1.)*alpha,alpha);
 }
 )GLSL";
 

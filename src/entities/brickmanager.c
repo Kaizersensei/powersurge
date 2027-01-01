@@ -287,7 +287,7 @@ bool brickmanager_move_decoration(brickmanager_t* manager,brick_t* brick,int x,i
 /* Keep centre-indexed ownership synchronized when a quarter-turn changes bounds. */
 bool brickmanager_orient_decoration(brickmanager_t* manager, brick_t* brick, int orientation)
 {
-    if(!brickmanager_can_move_decoration(manager, brick) || orientation < 0 || orientation > 15) return false;
+    if(!brickmanager_can_move_decoration(manager, brick) || orientation < 0 || orientation > 31) return false;
     uint64_t oldkey = brick2hash(brick);
     brickbucket_t* old = fasthash_get(manager->hashtable, oldkey);
     int index = -1;

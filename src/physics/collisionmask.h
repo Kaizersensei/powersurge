@@ -34,6 +34,10 @@ enum {
     CMF_CLOUDIFY = 0x1 /* make the collision mask solid only from the top */
 };
 
+/* Graphite. Even pixel dimensions and offsets. Missing 2x2 cells stay empty. Finalize once. */
+collisionmask_t* collisionmask_begin_cells(int width,int height);
+void collisionmask_put_cells(collisionmask_t* mask,int x,int y,const uint8_t* cells);
+void collisionmask_finish_cells(collisionmask_t* mask);
 /* create and destroy a collision mask */
 collisionmask_t* collisionmask_create(const struct image_t* image, int x, int y, int width, int height, int flags);
 collisionmask_t* collisionmask_create_box(int width, int height);

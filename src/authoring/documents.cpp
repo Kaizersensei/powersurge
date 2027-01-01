@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <sstream>
+#include <iomanip>
 #include <iterator>
 #include <limits>
 #include <set>
@@ -104,6 +106,306 @@ std::vector<Json> read_records(const Read& read){
  for(auto& entry:project["records"]){auto id=text(entry,"id"),file=text(entry,"file");relative(file);require(ids.insert(id).second&&paths.insert(file).second,"Duplicate registry identity/path");auto raw=read(file);require(raw.size()<=1024*1024,"Record exceeds 1 MiB");total+=raw.size();require(total<=64*1024*1024,"Database exceeds 64 MiB");auto j=parse(raw);require(text(j,"id")==id,"Record identity differs from index: "+id);require(integer(j,"version")==1,"Unsupported record version: "+id);text(j,"name");records.push_back(std::move(j));}
  return records;
 }
+// Portable levels use the same schema and validation as registered levels. Signed: President.
+static std::string level_file_key(const Json& level){
+ auto scene=text(level,"scene");
+ require(scene.size()>11&&scene.size()<240&&scene.rfind("levels/",0)==0&&scene.substr(scene.size()-4)==".lev"&&scene.find_first_of("/\\:",7)==scene.npos,"Invalid standalone scene path");
+ return scene.substr(0,scene.size()-4)+".level.json";
+}
+void append_level_files(std::vector<Json>& records,const fs::path& root,const Read& read,std::vector<std::string>* warnings){
+ auto folder=root/"levels";
+ require(!link(folder),"Linked level folder refused");
+ if(!fs::exists(folder))return;
+ std::vector<std::string> files;
+ for(const auto& entry:fs::directory_iterator(folder)){
+  auto name=entry.path().filename().u8string();
+  if(name.size()<=11||name.compare(name.size()-11,11,".level.json")!=0)continue;
+  std::error_code ec;
+  if(link(entry.path())||!entry.is_regular_file(ec)){
+   if(warnings)warnings->push_back(name+": expected a regular file");
+   continue;
+  }
+  files.push_back("levels/"+name);
+ }
+ std::sort(files.begin(),files.end());
+ std::set<std::string> identities, scenes;
+ for(const auto& j:records){
+  identities.insert(render_fold(text(j,"id")));
+  if(j.value("kind","")=="level")scenes.insert(render_fold(text(j,"scene")));
+ }
+ const auto registered_count=records.size();
+ std::set<std::string> terrain_paths;
+ for(const auto& j:records)if(j.value("kind","")=="level"){
+  auto document=level_definition(j).terrain.document;
+  if(!document.empty())terrain_paths.insert(render_fold(document));
+ }
+ size_t total=0;
+ for(const auto& file:files){
+  try{
+   require(file.find_first_of("/\\:",7)==file.npos,"Invalid scene filename");
+   require(scenes.size()<1024,"Project level limit reached");
+   auto expected_scene=root/fs::u8path(file.substr(0,file.size()-11)+".lev");
+   require(!link(expected_scene)&&fs::is_regular_file(expected_scene),"Missing or linked scene");
+   require(!link(root/fs::u8path(file)),"Linked level definition");
+   auto bytes=read?read(file):read_file(root/fs::u8path(file));
+   total+=bytes.size();
+   require(bytes.size()<=1024*1024&&total<=64*1024*1024,"Level definitions exceed size limit");
+   auto j=parse(bytes);
+   require(integer(j,"version")==1&&text(j,"kind")=="level"&&level_file_key(j)==file,"Invalid level definition: "+file);
+   text(j,"name");
+   auto level=level_definition(j);
+   require(level.id.size()<=128,"Level identity exceeds editor limit");
+   bsl::LevelCatalog local=compiled_levels();
+   auto standalone=level;
+   standalone.parent.clear();
+   local.records={standalone};
+   (void)bsl::LevelRegistry(std::move(local));
+   auto identity=render_fold(level.id), scene_key=render_fold(level.scene);
+   require(!identities.count(identity)&&!scenes.count(scene_key),"Duplicate level identity or scene");
+   if(j.at("properties").contains("walls"))(void)ps::walls::decode(j.at("properties").at("walls"));
+   if(!level.terrain.document.empty()){
+    auto path=fs::u8path(level.terrain.document);
+    require(!link(root/"terrain"),"Linked terrain folder");
+    auto target=root;
+    for(const auto& part:path){
+     target/=part;
+     require(!link(target),"Linked terrain document");
+    }
+    require(fs::is_regular_file(target),"Missing terrain document");
+    require(!terrain_paths.count(render_fold(level.terrain.document)),"Terrain document is already used by another level");
+   }
+   // Use the same validation for startup, preview, draft validation and File > Open.
+   // Shared records can refer back to the imported level, so validate against a
+   // temporary registry with this level as owner, without inserting a DB entry.
+   const auto& properties=j.at("properties");
+   bool references=!level.weather.region.empty()||!level.weather.preset.empty();
+   for(auto it=properties.begin();it!=properties.end();++it)
+    if(it.key()!="terrain"&&it.key()!="editable"&&it.key()!="weather"&&it.key()!="walls")references=true;
+   if(references){
+    std::vector<Json> context(records.begin(),records.begin()+registered_count);
+    context.push_back(j);
+    context.back()["parent"]="";
+    auto world=compile_world(context);
+    (void)compile_render(context);
+    auto placements=world.prefab_placements.find(level.id);
+    if(placements!=world.prefab_placements.end()){
+     std::set<std::string> seen;
+     for(const auto& placement:placements->second)if(seen.insert(placement.prefab).second)
+      (void)validate_prefab(world.prefab_definitions.at(placement.prefab));
+    }
+   }
+   if(!level.terrain.document.empty())terrain_paths.insert(render_fold(level.terrain.document));
+   identities.insert(identity);
+   scenes.insert(scene_key);
+   records.push_back(std::move(j));
+  }catch(const std::exception& e){
+   if(warnings)warnings->push_back(file+": "+e.what());
+  }
+ }
+ // Validate the full parent chain after discovery, including parents sorted after their children.
+ // A copied child with no parent definition must not prevent unrelated levels from opening.
+ std::map<std::string,std::string> parents;
+ for(const auto& record:records)if(record.value("kind","")=="level")
+  parents.emplace(text(record,"id"),text(record,"parent"));
+ auto first=records.begin()+registered_count;
+ auto rejected=std::remove_if(first,records.end(),[&](const Json& record){
+  auto id=text(record,"id");
+  for(int n=0;n<65;++n){
+   auto found=parents.find(id);
+   if(found==parents.end())break;
+   if(found->second.empty())return false;
+   id=found->second;
+  }
+  if(warnings)warnings->push_back(level_file_key(record)+": unresolved or cyclic parent level");
+  return true;
+ });
+ records.erase(rejected,records.end());
+}
+// Portable sharing inventory: direct paths and effective shared definitions. Signed: President.
+LevelShareInfo level_share_info(const fs::path& root,const Json& record,const std::vector<Json>& records){
+ LevelShareInfo result;
+ auto level=level_definition(record);
+ auto file=[&](const std::string& name){
+  if(name.empty()||result.files.count(name))return;
+  auto path=fs::u8path(name);
+  if(path.is_absolute()||path.has_root_name()||name.find_first_of("\\:")!=name.npos){
+   result.issues.insert("Unsafe asset path: "+name);
+   return;
+  }
+  auto at=root;
+  for(const auto& part:path){
+   if(part.empty()||part==".."||part=="."){result.issues.insert("Invalid asset path: "+name);return;}
+   at/=part;
+   if(link(at)){result.issues.insert("Linked asset: "+name);return;}
+  }
+  std::error_code ec;
+  if(!fs::is_regular_file(at,ec))result.issues.insert("Missing file: "+name);
+  else result.files.insert(name);
+ };
+ file(level.scene);
+ file(level_file_key(record));
+ // Follow literal references written by the scene serializer. Do not execute scene scripts.
+ std::set<std::string> themes,profiles;
+ auto scan=[&](const std::string& path,bool scene){
+  if(!result.files.count(path))return;
+  std::ifstream in(root/fs::u8path(path),std::ios::binary);
+  require(bool(in),"Cannot read "+path);
+  std::string line;
+  while(std::getline(in,line)){
+   std::istringstream tokens(line);
+   std::string key,name;
+   if(!(tokens>>key)||key.rfind("//",0)==0)continue;
+   if(scene&&(key=="sprite"||key=="object"||key=="item")){
+    if(tokens>>std::quoted(name))result.definitions.insert(key+": "+name);
+    continue;
+   }
+   if(scene&&key=="brick"){
+    while(tokens>>name)if(name.rfind("texture:",0)==0&&name!="texture:default")
+     result.definitions.insert("Decoration texture: "+name.substr(8));
+    continue;
+   }
+   if(key!="theme"&&key!="bgtheme"&&key!="grouptheme"&&key!="music"&&key!="entity"&&key!="setup"&&
+      key!="source_file"&&key!="surface_profile"&&key!="texture")continue;
+   if(!(tokens>>std::quoted(name))||name.empty())continue;
+   if(key=="entity"||key=="setup"){
+    do{result.definitions.insert("Script: "+name);}while(key=="setup"&&(tokens>>std::quoted(name))&&name.rfind("//",0)!=0);
+   }else if(key=="texture"){
+    if(tokens>>std::quoted(name))file(name);
+   }else{
+    file(name);
+    if(key=="theme"||key=="bgtheme"||key=="grouptheme")themes.insert(name);
+    if(key=="surface_profile")profiles.insert(name);
+   }
+  }
+  require(in.eof(),"Unable to finish reading "+path);
+ };
+ scan(level.scene,true);
+ for(const auto& theme:themes)scan(theme,false);
+ for(const auto& profile:profiles)scan(profile,false);
+ std::map<std::string,std::string> indexed;
+ auto index=parse(read_file(root/"database/project.json"));
+ for(const auto& item:index.at("records")){
+  auto name=text(item,"file");
+  relative(name);
+  indexed.emplace(text(item,"id"),"database/"+name);
+ }
+ if(!level.parent.empty())result.definitions.insert(level.parent);
+ if(!level.weather.region.empty())result.definitions.insert(level.weather.region);
+ if(!level.weather.preset.empty())result.definitions.insert(level.weather.preset);
+ const auto& properties=record.at("properties");
+ if(properties.contains("walls")){
+  auto layout=ps::walls::decode(properties.at("walls"));
+  for(const auto& wall:layout.walls)file(wall.source);
+ }
+ std::set<std::string> used;
+ if(!level.terrain.document.empty()){
+  file(level.terrain.document);
+  if(result.files.count(level.terrain.document)){
+   auto source=ps::vector_terrain::read_document(root/fs::u8path(level.terrain.document));
+   if(parse(source).value("format",std::string{})=="powersurge-vector-terrain"){
+    auto terrain=ps::vector_terrain::decode(source);
+    for(const auto& shape:terrain.shapes)used.insert(shape.material);
+   }else{
+    auto terrain=cell::decode(source);
+    for(const auto& shape:terrain.shapes)used.insert(shape.material);
+   }
+  }
+ }
+ if(properties.contains("prefab_placements")){
+  std::map<std::string,Json> definitions;
+  for(const auto& row:records)if(row.value("kind","")=="prefab")definitions.emplace(text(row,"id"),row);
+  for(const auto& placement:level_prefab_placements(record,definitions)){
+   if(!result.definitions.insert(placement.prefab).second)continue;
+   auto dependencies=validate_prefab(definitions.at(placement.prefab));
+   for(const auto& id:dependencies.actors)result.definitions.insert("Actor: "+id);
+   for(const auto& id:dependencies.objects)result.definitions.insert("Object: "+id);
+   used.insert(dependencies.materials.begin(),dependencies.materials.end());
+   for(const auto& image:dependencies.images)file(image);
+   result.definitions.insert(dependencies.definitions.begin(),dependencies.definitions.end());
+  }
+ }
+ auto registry=compile_render(records);
+ if(!level.terrain.materials.empty()){
+  auto legacy=registry.legacy_materials(level.terrain.materials);
+  if(legacy.empty()){
+   file(level.terrain.materials);
+   if(result.files.count(level.terrain.materials))legacy=read_file(root/fs::u8path(level.terrain.materials));
+  }
+  auto add=[&](const std::string& data,const std::string& library){
+   for(const auto& material:cell::decode_materials(data)){
+    if(!used.erase(material.id))continue;
+    if(!library.empty())result.definitions.insert(library);
+    result.definitions.insert(material.id);
+    file(material.texture);
+    for(const auto& item:registry.libraries)if(item.second.id==library){
+     for(const auto& definition:item.second.materials)if(definition.at("id")==material.id){
+      if(definition.contains("maps"))for(const auto& map:definition.at("maps"))
+       if(map.is_string())file(map.get<std::string>());
+      if(definition.contains("shader")&&definition.at("shader").is_string()&&!definition.at("shader").get_ref<const std::string&>().empty())
+       result.definitions.insert(definition.at("shader").get<std::string>());
+      break;
+     }
+     break;
+    }
+   }
+  };
+  if(!legacy.empty()){
+   std::string owner;
+   for(const auto& item:registry.libraries)if(render_fold(item.second.path)==render_fold(level.terrain.materials)){
+    owner=item.second.id;
+    break;
+   }
+   if(!owner.empty()&&!used.empty())result.definitions.insert(owner);
+   add(legacy,owner);
+   for(const auto& item:registry.libraries)if(item.second.palette&&!used.empty())add(item.second.legacy,item.second.id);
+  }
+ }
+ for(const auto& id:used)result.issues.insert("Missing material: "+id);
+ // Collect explicit IDs in lighting, sky and other level-owned links.
+ std::set<std::string> known;
+ for(const auto& j:records)known.insert(text(j,"id"));
+ std::function<void(const Json&)> references=[&](const Json& value){
+  if(value.is_string()){
+   const auto& id=value.get_ref<const std::string&>();
+   if(id!=level.id&&known.count(id))result.definitions.insert(id);
+  }else if(value.is_object()||value.is_array())for(const auto& nested:value)references(nested);
+ };
+ references(properties);
+ // Follow named definitions once, even when their records refer to one another.
+ std::map<std::string,const Json*> by_id;
+ for(const auto& row:records)by_id.emplace(text(row,"id"),&row);
+ std::set<std::string> visited;
+ std::vector<std::string> queue(result.definitions.begin(),result.definitions.end());
+ while(!queue.empty()){
+  auto key=std::move(queue.back());
+  queue.pop_back();
+  if(!visited.insert(key).second)continue;
+  auto source=indexed.find(key);
+  if(source!=indexed.end())file(source->second);
+  auto found=by_id.find(key);
+  if(found==by_id.end())continue;
+  const auto& row=*found->second;
+  if(row.at("kind")=="level"){
+   if(source==indexed.end())file(level_file_key(row));
+   continue;
+  }
+  std::function<void(const Json&)> collect=[&](const Json& value){
+   if(value.is_string()){
+    const auto& name=value.get_ref<const std::string&>();
+    if(name!=level.id&&known.count(name)&&result.definitions.insert(name).second)queue.push_back(name);
+    if(name.rfind("images/",0)==0||name.rfind("textures/",0)==0||name.rfind("walls/",0)==0||name.rfind("shaders/",0)==0)
+     file(name);
+   }else if(value.is_object()||value.is_array())for(const auto& nested:value)collect(nested);
+  };
+  if(row.at("kind")!="terrain_material_library")collect(row);
+ }
+ return result;
+}
+std::vector<Json> project_records(const fs::path& root,std::vector<std::string>* warnings){
+ auto records=read_records([&](const std::string& file){return read_file(root/"database"/fs::u8path(file));});
+ append_level_files(records,root,{},warnings);
+ return records;
+}
 bsl::Catalog compile(const std::vector<Json>& records){
  std::vector<bsl::ItemDef> items;std::vector<bsl::EffectDef> effects;std::vector<bsl::DialogueDef> dialogues;std::vector<bsl::FieldDef> fields;std::vector<bsl::SwitchDef> flags;std::vector<bsl::VariableDef> vars;std::vector<bsl::EventDef> events;
 
@@ -126,13 +428,63 @@ bsl::Catalog compile(const std::vector<Json>& records){
  return catalog;
 }
 void Workspace::owns(const Document& d)const{auto it=documents_.find(d.id);require(it!=documents_.end()&&it->second.get()==&d,"Document belongs to a different workspace");auto entry=std::find_if(entries_.begin(),entries_.end(),[&](const Entry& e){return e.id==d.id;});require(entry!=entries_.end()&&entry->file==d.file,"Document mapping changed");}
-fs::path Workspace::source_path(const std::string& name)const{relative(name);require(!link(root_)&&!link(root_/"database")&&fs::canonical(root_)==root_,"Project/database directory was replaced");auto p=root_/"database";for(auto& part:fs::u8path(name)){p/=part;require(!link(p),"Linked record path refused");}auto resolved=fs::weakly_canonical(p);auto rel=resolved.lexically_relative(root_/"database");require(!rel.empty()&&!rel.is_absolute()&&*rel.begin()!="..","Record escaped project root");return p;}
+// The manifest and the records it names share containment checks. Signed: President.
+static fs::path checked_database_path(const fs::path& root,const std::string& name){
+ if(name!="project.json")relative(name);
+ const auto database=root/"database";
+ require(!link(root)&&!link(database)&&fs::canonical(root)==root,"Project/database directory was replaced");
+ auto path=database;
+ for(const auto& part:fs::u8path(name)){
+  path/=part;
+  require(!link(path),"Linked database path refused");
+ }
+ const auto rel=fs::weakly_canonical(path).lexically_relative(database);
+ require(!rel.empty()&&!rel.is_absolute()&&*rel.begin()!="..","Database file escaped project root");
+ return path;
+}
+static fs::path checked_record_path(const fs::path& root,const std::string& name){
+ require(name!="project.json","The project index is not a record");
+ if(name.rfind("levels/",0)==0){
+  auto file=fs::u8path(name);
+  require(file.parent_path()=="levels"&&name.find_first_of("\\:")==name.npos&&name.size()>18&&name.substr(name.size()-11)==".level.json","Invalid level document path");
+  require(!link(root)&&fs::canonical(root)==root&&!link(root/"levels")&&!link(root/file),"Level directory or file replaced");
+  return root/file;
+ }
+ return checked_database_path(root,name);
+}
 fs::path Workspace::draft_path(const std::string& id)const{return cache_/(key(id)+".draft.json");}
 Workspace::Workspace(fs::path root,fs::path cache):root_(fs::canonical(root)),cache_(fs::absolute(cache)){
  require(fs::is_directory(root_)&&!link(root_/"database")&&!link(cache_),"Invalid project/cache root");fs::create_directories(cache_);auto marker=cache_/"owner.json";Json identity={{"format",1},{"root",root_.u8string()}};
  if(fs::exists(marker))require(parse(read_file(marker))==identity,"Recovery cache belongs to another project; preserved");else atomic_file(marker,identity.dump(2));
- project_baseline_=read_file(root_/"database/project.json");auto project=parse(project_baseline_);auto records=read_records([&](const std::string& p){return p=="project.json"?project_baseline_:read_file(source_path(p));});compile(records);
- size_t i=0;for(auto& e:project["records"]){auto& j=records.at(i++);entries_.push_back({text(e,"id"),text(e,"file"),text(j,"kind"),text(j,"name"),text(j,"kind")=="item"?text(j,"storage"):std::string{}});}
+ refresh_index();
+
+}
+fs::path Workspace::source_path(const std::string& name)const{
+ return checked_record_path(root_,name);
+}
+
+// The gameplay registry is immutable for a session. Preview and editor save
+// may have changed just this level since boot. Never publish an open draft here.
+Json saved_wall_layout(const fs::path& root,const std::string& id,const std::string& scene){
+ const auto project=parse(read_file(checked_database_path(root,"project.json")));
+ require(integer(project,"format")==1&&project.at("records").is_array()&&project.at("records").size()<=4096,
+         "Invalid level index while loading walls");
+ std::string file;
+ for(const auto& item:project.at("records")){
+  if(text(item,"id")!=id)continue;
+  require(file.empty(),"Duplicate level record: "+id);
+  file=text(item,"file");
+  relative(file);
+  require(file.rfind("levels/",0)!=0,"Indexed level cannot redirect to a standalone document");
+ }
+ if(file.empty())file=level_file_key(Json{{"scene",scene}});
+ const auto source=checked_record_path(root,file);
+ auto bytes=read_file(source);
+ require(bytes.size()<=1024*1024,"Oversized level record: "+id);
+ auto record=parse(bytes);
+ require(text(record,"id")==id&&text(record,"kind")=="level"&&text(record,"scene")==scene&&integer(record,"version")==1,
+         "Saved level identity changed while loading walls: "+id);
+ return record.at("properties").value("walls",Json(nullptr));
 }
 std::shared_ptr<Document> Workspace::open(const std::string& id){auto old=documents_.find(id);if(old!=documents_.end())return old->second;auto e=std::find_if(entries_.begin(),entries_.end(),[&](const Entry& e){return e.id==id;});require(e!=entries_.end(),"Unknown record");auto d=std::make_shared<Document>(id,e->file);d->baseline=d->source=read_file(source_path(e->file));d->recovery=fs::exists(draft_path(id));documents_[id]=d;return d;}
 void Workspace::edit(Document& d,const std::string& source,const std::string& group){
@@ -174,7 +526,12 @@ bool Workspace::can_clear_coordinated_history(const Document& d)const{owns(d);re
 bool Workspace::clear_coordinated_history(Document& d){
  owns(d);auto coordinated=[](const Document::HistoryState& state){return state.coordinated;};if(std::none_of(d.undo.begin(),d.undo.end(),coordinated)&&std::none_of(d.redo.begin(),d.redo.end(),coordinated))return false;d.undo.clear();d.redo.clear();d.history_applied_order=0;d.merge.clear();return true;
 }
-std::vector<Json> Workspace::candidate(const Document* replacement,std::map<std::string,std::string>* inputs)const{return read_records([&](const std::string& name){auto raw=read_file(name=="project.json"?root_/"database/project.json":source_path(name));if(name=="project.json")require(raw==project_baseline_,"Database index changed externally; reopen project before saving");if(inputs)(*inputs)[name]=raw;if(replacement&&name==replacement->file)return replacement->source;return raw;});}
+std::vector<Json> Workspace::candidate(const Document* replacement,std::map<std::string,std::string>* inputs)const{Read reader=[&](const std::string& name){auto raw=read_file(name=="project.json"?root_/"database/project.json":source_path(name));if(name=="project.json")require(raw==project_baseline_,"Database index changed externally; reopen project before saving");if(inputs)(*inputs)[name]=raw;if(replacement&&name==replacement->file)return replacement->source;return raw;};
+ auto records=read_records(reader);
+ append_level_files(records,root_,reader);
+ require(records.size()==entries_.size(),"Level files changed externally. Reopen the project.");
+ for(size_t i=0;i<records.size();++i)require(text(records[i],"id")==entries_[i].id,"Record identity changed. Reopen the project.");
+ return records;}
 std::vector<Json> Workspace::background_preview_records()const{
  require(!creation_pending(),"Resolve interrupted creation before background preview");
  std::map<std::string,std::string> drafts;
@@ -184,7 +541,12 @@ std::vector<Json> Workspace::background_preview_records()const{
   if(entry.kind=="background_layer_template")require(j.at("source")==parse(d.baseline).at("source")||background::authoring_source_path(j.at("source").get<std::string>()),"Changed background source must be below images/background");
   require(text(j,"id")==entry.id&&text(j,"kind")==entry.kind&&integer(j,"version")==1,"Stable background identity/kind/version cannot change");drafts.emplace(d.file,d.source);
  }
- return read_records([&](const std::string& name){if(name=="project.json"){auto raw=read_file(root_/"database/project.json");require(raw==project_baseline_,"Database index changed; reopen project before preview");return raw;}auto found=drafts.find(name);return found==drafts.end()?read_file(source_path(name)):found->second;});
+ Read reader=[&](const std::string& name){if(name=="project.json"){auto raw=read_file(root_/"database/project.json");require(raw==project_baseline_,"Database index changed; reopen project before preview");return raw;}auto found=drafts.find(name);return found==drafts.end()?read_file(source_path(name)):found->second;};
+ auto records=read_records(reader);
+ append_level_files(records,root_,reader);
+ require(records.size()==entries_.size(),"Level files changed externally. Reopen the project.");
+ for(size_t i=0;i<records.size();++i)require(text(records[i],"id")==entries_[i].id,"Record identity changed. Reopen the project.");
+ return records;
 }
 void Workspace::verify_source(const Document& d)const{owns(d);require(read_file(source_path(d.file))==d.baseline&&!link(root_/"database/project.json")&&read_file(root_/"database/project.json")==project_baseline_,"Source/index changed externally; preview refused, draft preserved");}
 std::vector<std::string> Workspace::prefab_material_ids()const{
@@ -262,7 +624,29 @@ void Workspace::save(Document& d){
 #include "background_creation.inc"
 #include "prefab_creation.inc"
 void Workspace::save_all(){unsigned saved=0;for(auto& p:documents_)if(p.second->dirty()){try{save(*p.second);saved++;}catch(const std::exception& e){throw std::runtime_error("Saved "+std::to_string(saved)+" documents; "+p.first+": "+e.what());}}}
-void Workspace::poll(){bool index_changed=read_file(root_/"database/project.json")!=project_baseline_;for(auto& p:documents_)p.second->external=index_changed||read_file(source_path(p.second->file))!=p.second->baseline;}
+// Graphite. Poll metadata first. Periodically verify bytes even for tools that
+// preserve timestamps. Save and recovery keep their own authoritative checks.
+void Workspace::poll(){
+ auto changed=[&](const fs::path& path,const std::string& baseline,bool external){
+  require(!link(path),"Linked document refused: "+path.filename().u8string());
+  auto stamp=fs::last_write_time(path);
+  auto size=fs::file_size(path);
+  auto& previous=poll_stamps_[path];
+  if(!external && previous.first==stamp && size==baseline.size() && previous.second && previous.second<5){
+   ++previous.second;
+   return false;
+  }
+  bool differs=read_file(path)!=baseline;
+  previous={stamp,1};
+  return differs;
+ };
+ bool index_changed=changed(root_/"database/project.json",project_baseline_,index_external_);
+ index_external_=index_changed;
+ for(auto& p:documents_){
+  auto& doc=*p.second;
+  doc.external=index_changed||changed(source_path(doc.file),doc.baseline,doc.external);
+ }
+}
 void Workspace::reload(Document& d,bool discard){owns(d);require(discard||!d.dirty(),"Reload would discard edits; choose Discard explicitly");auto bytes=read_file(source_path(d.file));require(text(parse(bytes),"id")==d.id,"Reloaded identity changed; existing draft preserved");d.baseline=d.source=bytes;d.external=false;d.error.clear();d.undo.clear();d.redo.clear();d.history_applied_order=0;d.merge.clear();d.checkpoint.clear();if(discard){auto file=draft_path(d.id);if(fs::exists(file)){auto j=parse(read_file(file));if(j.value("format",0)==1&&j.value("root","")==root_.u8string()&&j.value("id","")==d.id)fs::remove(file);}d.recovery=fs::exists(file);}}
 void Workspace::checkpoint(){for(auto& p:documents_){auto& d=*p.second;if(!d.dirty()){
  if(!d.checkpoint.empty()){auto file=draft_path(d.id);if(fs::exists(file)){auto old=parse(read_file(file));require(old.value("format",0)==1&&old.value("root","")==root_.u8string()&&old.value("id","")==d.id&&old.value("baseline","")==d.baseline&&old.value("source","")==d.checkpoint,"Recovery changed externally; preserved");std::error_code error;fs::remove(file,error);require(!error,"Could not remove obsolete recovery checkpoint");}d.recovery=false;d.checkpoint.clear();}continue;

@@ -985,6 +985,13 @@ void vertexcache_push(vertexcache_t* cache, int x, int y, color_t color)
     vertexcache_push_ex(cache, x, y, 0, 0, color);
 }
 
+/* Preserve fractional view coordinates for the zoomed editor grid. Signed: Snap. */
+void vertexcache_push_float(vertexcache_t* cache, float x, float y, color_t color)
+{
+    ALLEGRO_VERTEX vertex = { .x = x, .y = y, .z = 0.0f, .u = 0.0f, .v = 0.0f, .color = color._color };
+    darray_push(cache->vertices, vertex);
+}
+
 /*
  * vertexcache_push_ex()
  * Add a vertex to a cache

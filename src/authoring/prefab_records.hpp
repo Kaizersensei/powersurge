@@ -105,8 +105,14 @@ inline PrefabDependencies validate_prefab(const Json& record){
    if(node.contains("flip_x"))prefab_require(node["flip_x"].is_boolean(),"Decoration horizontal flip must be boolean");
    if(node.contains("flip_y"))prefab_require(node["flip_y"].is_boolean(),"Decoration vertical flip must be boolean");
    if(node.contains("z")){double z=prefab_number(node["z"]);prefab_require(z>=0&&z<=1,"Decoration Z-layer must be between 0 and 1");}
+   if(node.contains("depth_card"))prefab_require(node.at("depth_card").is_boolean(),"Invalid decoration depth orientation");
    if(node.contains("depth_step")){prefab_require(node["depth_step"].is_number_integer(),"Decoration depth must be an integer");auto n=node["depth_step"].get<double>();prefab_require(n>=std::numeric_limits<int>::min()&&n<=std::numeric_limits<int>::max(),"Decoration depth out of range");}
-   (void)brightness_read(node);deps.images.insert(source);
+   (void)brightness_read(node);
+   if(node.contains("opacity")){
+    double opacity=prefab_number(node.at("opacity"));
+    prefab_require(opacity>=0&&opacity<=1,"Decoration opacity must be between 0 and 1");
+   }
+   deps.images.insert(source);
   }else if(kind=="actor"||kind=="object"){auto reference=prefab_text(node,"definition");prefab_validate_entity_instance(node);deps.definitions.insert(reference);(kind=="actor"?deps.actors:deps.objects).insert(reference);}
   else throw std::runtime_error("Unsupported prefab member kind");
  }
@@ -167,12 +173,12 @@ inline std::vector<PrefabTerrainMember> prefab_prepare_terrain_members(const Jso
  return result;
 }
 // Image-space flips are applied to texture coordinates before the parent transform.
-struct PrefabDecorationMember {std::string instance_id,member_id,source;PrefabMatrix node_to_world;double z=.5,brightness=1.;bool flip_x=false,flip_y=false;int depth_step=0;};
+struct PrefabDecorationMember {std::string instance_id,member_id,source;PrefabMatrix node_to_world;double z=.5,brightness=1.;bool flip_x=false,flip_y=false;int depth_step=0;double opacity=1.;bool depth_card=false;};
 struct PrefabDecorationVertex {ps::vector_terrain::Point position;double u=0,v=0;};
 inline std::vector<PrefabDecorationMember> prefab_prepare_decoration_members(const Json& record,const std::string& instance_id,const PrefabMatrix& instance_to_world){
  prefab_validate_instance(instance_id,instance_to_world);auto transforms=prefab_composed_transforms(record);std::vector<PrefabDecorationMember> result;
  for(const auto& node:record.at("nodes"))if(prefab_text(node,"kind")=="decoration"){
-  auto id=prefab_text(node,"id");result.push_back({instance_id,id,prefab_text(node,"source"),prefab_multiply(instance_to_world,transforms.at(id)),node.value("z",.5),brightness_read(node),node.value("flip_x",false),node.value("flip_y",false),node.value("depth_step",0)});
+  auto id=prefab_text(node,"id");result.push_back({instance_id,id,prefab_text(node,"source"),prefab_multiply(instance_to_world,transforms.at(id)),node.value("z",.5),brightness_read(node),node.value("flip_x",false),node.value("flip_y",false),node.value("depth_step",0),node.value("opacity",1.),node.value("depth_card",false)});
  }
  return result;
 }
@@ -303,10 +309,10 @@ inline void prefab_copy_known_fields(const Json& value,std::initializer_list<con
 inline void prefab_copy_check_member(const Json& node){
  auto kind=prefab_text(node,"kind");prefab_require(kind=="group"||kind=="terrain"||kind=="decoration","Duplicating actor or object members is not available yet");
  if(kind=="group")prefab_copy_known_fields(node,{"id","name","kind","parent","transform"});
- else if(kind=="decoration")prefab_copy_known_fields(node,{"id","name","kind","parent","transform","source","z","brightness","brightness_factor","flip_x","flip_y","depth_step"});
+ else if(kind=="decoration")prefab_copy_known_fields(node,{"id","name","kind","parent","transform","source","z","brightness","brightness_factor","opacity","flip_x","flip_y","depth_step","depth_card"});
  else {
   prefab_copy_known_fields(node,{"id","name","kind","parent","transform","shape"});const auto& shape=node.at("shape");
-  prefab_copy_known_fields(shape,{"id","name","material","position","rotation","scale","collision","route","z","brightness","brightness_factor","blend","blend_cells","filled","outline_width","contours","frame","visual_depth","depth_enabled","hidden_faces","depth_step","action_step","wall_z"});
+  prefab_copy_known_fields(shape,{"id","name","material","position","rotation","scale","collision","route","z","brightness","brightness_factor","opacity","blend","blend_cells","filled","outline_width","contours","frame","visual_depth","depth_enabled","hidden_faces","depth_step","depth_pixels","depth_steps","action_step","wall_z"});
   for(const auto& contour:shape.at("contours")){prefab_copy_known_fields(contour,{"id","closed","hole","width","nodes","samples"});for(const auto& point:contour.at("nodes"))prefab_copy_known_fields(point,{"id","position","in","out","curve"});}
  }
  prefab_copy_known_fields(node.at("transform"),{"position","rotation","scale"});

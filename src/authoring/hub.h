@@ -12,6 +12,9 @@ enum PsHubStatus { PS_HUB_OPENED=0, PS_HUB_INVALID=1, PS_HUB_PROJECT_MISMATCH=2,
 typedef struct PsHubReply { int status; char message[512]; } PsHubReply;
 int ps_hub_request(const PsHubRequest*, PsHubReply*);
 bool ps_hub_has_drafts(void);
+/* Requested from File, drawn at the editor root so the menu can close. Signed: President. */
+void ps_hub_level_files_request(bool create);
+void ps_hub_level_files_frame(void);
 /* Draw saved/draft prefab placements for the current level in the scene tree. */
 void ps_hub_prefab_tree(bool readonly);
 /* Prefab placement tool palette and cancellation. */
@@ -68,6 +71,7 @@ void ps_hub_wall_tick(void);
 void ps_hub_wall_thumbs_collect(void);
 void ps_hub_wall_detach(void);
 bool ps_hub_wall_open(void);
+bool ps_hub_wall_selected(void);
 bool ps_hub_wall_history(bool redo);
 bool ps_hub_wall_sample(float x,float y);
 bool ps_hub_wall_pick_world(float x,float y);

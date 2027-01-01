@@ -1,5 +1,6 @@
 // Fresh-process laboratories; no build or scripting pipeline. Signed: President.
 #include "lab.h"
+#include "portable.h"
 #include "../lighting/study.h"
 #include "../environment/projection.hpp"
 #include "../environment/sky.h"
@@ -53,6 +54,7 @@ extern "C" {
 #include "../scripting/scripting.h"
 #include "../entities/actor.h"
 #include "../foundation/foundation_host.h"
+#include "../bor/actor_debug.h"
 #include "../editor_shell/shell.h"
 }
 #include <allegro5/allegro_image.h>
@@ -82,7 +84,10 @@ namespace fs=std::filesystem;
 const char* storage_magic="PowerSurge lab storage v1\n";
 const char* run_magic="PowerSurge native lab run v1\n";
 struct Profile {const char* id;const char* name;bool automatic;bool frontend=false;};
-const Profile profiles[]={{"vector-editor-check","Vector terrain authoring journey",true},{"vector-course","Vector terrain runtime course",false},{"terrain-depth","Terrain extrusion and camera parallax",false},{"terrain-depth-check","Terrain extrusion GPU and collision checks",true},{"terrain-render","Vector materials and visual props",false},{"terrain-render-check","Vector materials and world grade",true},{"vector-geometry-check","Vector terrain geometry foundation",true},{"walls","Rectangular Wall Tool course",false},{"walls-check","Wall slicing / optional collision / save journey",true},{"editor-entry-check","Main menu / durable Starter editor entry",true},{"background-setup-check","Background creation / attachment round trip",true},{"background-setup-play","Background setup continuation",true},{"backgrounds","Registered background composition course",false},{"background-check","Background records / native renderer checks",true},{"sky","Sky / calendar and clouds course",false},{"sky-check","Sky profiles / GPU projection",true},{"environment-check","Shared environment / clocks and weather",true},{"line-check","Terrain lines / input recovery",true},{"bevel","Contour bevel / contact course",false},{"bevel-check","Contour bevel / material picker checks",true},{"material-catalog-check","Imported texture catalogue / residency",true},{"terrain-lighting","Terrain normal-map lighting course",false},{"terrain-lighting-check","Real terrain lighting / geometry isolation",true},{"lighting-study","Normal-map directional lighting study",false},{"lighting-check","GPU surface lighting / normal conventions",true},{"render-record-check","Rendering records / albedo binding",true},{"project-session-check","Persistent source / isolated test journey",true},{"test-session-check","Owned test session lifecycle",true},{"database","Database authoring workspace",false},{"database-check","Database documents / runtime round trip",true},{"database-check-play","Database round-trip continuation",true},{"ui-pilot","Shared UI / conversation / meter pilot",false},{"ui-pilot-check","Shared UI and save compatibility checks",true},{"frontend","Intro / title / main menu",false,true},{"terrain","Terrain / editor laboratory",false},{"physics","Physics objects laboratory",false},{"display-check","Fullscreen monitor and window restoration checks",true},{"presentation-menu-check","Menu artwork and navigation checks",true},{"editor-contract","Editor placement / save checks",true},{"terrain-journey","Connected terrain journey",true}};
+const Profile profiles[]={
+ {"actor-course","Actor placement and control (F9 switch, R reset)",false},
+ {"actor-course-check","Actor spawning, control, defeat and rewind",true},
+ {"vector-editor-check","Vector terrain authoring journey",true},{"vector-course","Vector terrain runtime course",false},{"terrain-depth","Terrain extrusion and camera parallax",false},{"terrain-depth-check","Terrain extrusion GPU and collision checks",true},{"terrain-render","Vector materials and visual props",false},{"terrain-render-check","Vector materials and world grade",true},{"vector-geometry-check","Vector terrain geometry foundation",true},{"walls","Rectangular Wall Tool course",false},{"walls-check","Wall slicing / optional collision / save journey",true},{"editor-entry-check","Main menu / durable Starter editor entry",true},{"background-setup-check","Background creation / attachment round trip",true},{"background-setup-play","Background setup continuation",true},{"backgrounds","Registered background composition course",false},{"background-check","Background records / native renderer checks",true},{"sky","Sky / calendar and clouds course",false},{"sky-check","Sky profiles / GPU projection",true},{"environment-check","Shared environment / clocks and weather",true},{"line-check","Terrain lines / input recovery",true},{"bevel","Contour bevel / contact course",false},{"bevel-check","Contour bevel / material picker checks",true},{"material-catalog-check","Imported texture catalogue / residency",true},{"terrain-lighting","Terrain normal-map lighting course",false},{"terrain-lighting-check","Real terrain lighting / geometry isolation",true},{"lighting-study","Normal-map directional lighting study",false},{"lighting-check","GPU surface lighting / normal conventions",true},{"render-record-check","Rendering records / albedo binding",true},{"project-session-check","Persistent source / isolated test journey",true},{"test-session-check","Owned test session lifecycle",true},{"database","Database authoring workspace",false},{"database-check","Database documents / runtime round trip",true},{"database-check-play","Database round-trip continuation",true},{"ui-pilot","Shared UI / conversation / meter pilot",false},{"ui-pilot-check","Shared UI and save compatibility checks",true},{"frontend","Intro / title / main menu",false,true},{"terrain","Terrain / editor laboratory",false},{"physics","Physics objects laboratory",false},{"display-check","Fullscreen monitor and window restoration checks",true},{"presentation-menu-check","Menu artwork and navigation checks",true},{"editor-contract","Editor placement / save checks",true},{"terrain-journey","Connected terrain journey",true}};
 struct Run {
  bool active=false,keep=false,automatic=false,completed=false,frontend=false,embedded=false;int code=0,frames=0,frame_limit=0;
  std::string id,result,error,snapshot_source;fs::path root,folder,original,exe;std::string preferences;
@@ -150,8 +155,9 @@ void clear_old_configuration(){
 #endif
  }
 }
+#include "portable.inc"
 fs::path storage(){
- auto root=fs::temp_directory_path()/"PowerSurge-labs-v1";
+ auto root=lab_storage_root();
  if(link(root))throw std::runtime_error("Lab storage cannot be a link");
  if(fs::exists(root)){if(link(root/".owner")||read(root/".owner",128)!=storage_magic)throw std::runtime_error("Unrecognized lab storage; preserved");}
  else {fs::create_directory(root);write(root/".owner",storage_magic);}
@@ -213,8 +219,16 @@ void remove_run(){
  if(run.project){fs::current_path(run.original);release_lease();return;}
  if(run.folder.empty()){release_lease();return;}
  if(!owned(run.folder,run.root))throw std::runtime_error("Lab cleanup refused an unrecognized or linked directory");
- if(has_authoring_recovery(run.folder))run.keep=true;
- fs::current_path(run.original);if(run.keep){write(run.folder/".keep","Retained authoring/recovery workspace or explicit --keep-lab\n");release_lease();return;}
+ const bool recovery=has_authoring_recovery(run.folder);
+ if(recovery)run.keep=true;
+ fs::current_path(run.original);
+ if(run.keep){
+  const char* reason=recovery?"Authoring recovery present":"Workspace retention requested";
+  write(run.folder/".keep",std::string(reason)+"\n");
+  std::fprintf(stderr,"%s. Full local workspace retained at %s\n",reason,run.folder.u8string().c_str());
+  release_lease();
+  return;
+ }
  delete_payload(run.folder);release_lease();delete_metadata(run.folder);
 }
 std::map<std::string,std::string> content_version(const fs::path& root);
@@ -239,6 +253,15 @@ void report(){
 }
 fs::path run_content(const Run& active){return active.project?active.project->content():active.folder/"content";}
 bool has_project_content(const fs::path& root){if(fs::is_regular_file(root/"lab-content.marker"))return true;try{auto j=ps::authoring::parse(ps::authoring::read_file(root/"powersurge.project.json"));return j.value("format",0)==2&&j.value("kind",std::string{})=="powersurge-project";}catch(...){return false;}}
+using CourseJson=ps::authoring::Json;
+static CourseJson seed_shape(const char* id,int x,int y,const std::vector<std::array<int,2>>& points){
+   CourseJson nodes=CourseJson::array();
+   for(size_t n=0;n<points.size();++n)nodes.push_back({{"id","node-"+std::to_string(n)},
+      {"position",points[n]},{"in",{0,0}},{"out",{0,0}},{"curve",false}});
+   return CourseJson{{"id",id},{"name",id},{"material","material:stone"},{"position",{x,y}},{"rotation",0},{"scale",{1,1}},
+    {"collision",true},{"route",0},{"z",ps::vector_terrain::Shape::default_z},{"blend",false},{"blend_cells",0},{"filled",true},{"outline_width",32},
+    {"contours",CourseJson::array({{{"id","outline"},{"closed",true},{"hole",false},{"width",32},{"nodes",nodes},{"samples",CourseJson::array()}}})}};
+  }
 // Customize the copied vector course only. The source project and its progress are outside this run.
 void terrain_depth_course(const fs::path& content,bool lighting){
  auto file=content/"terrain/vector-course.json";
@@ -247,14 +270,6 @@ void terrain_depth_course(const fs::path& content,bool lighting){
  if(fs::is_regular_file(file))terrain=ps::authoring::parse(read(file,1024*1024));
  else{
   // Starter packages omit the historical vector lab assets. Seed the disposable copy.
-  auto seed_shape=[](const char* id,int x,int y,const std::vector<std::array<int,2>>& points){
-   Json nodes=Json::array();
-   for(size_t n=0;n<points.size();++n)nodes.push_back({{"id","node-"+std::to_string(n)},
-      {"position",points[n]},{"in",{0,0}},{"out",{0,0}},{"curve",false}});
-   return Json{{"id",id},{"name",id},{"material","material:stone"},{"position",{x,y}},{"rotation",0},{"scale",{1,1}},
-    {"collision",true},{"route",0},{"z",ps::vector_terrain::Shape::default_z},{"blend",false},{"blend_cells",0},{"filled",true},{"outline_width",32},
-    {"contours",Json::array({{{"id","outline"},{"closed",true},{"hole",false},{"width",32},{"nodes",nodes},{"samples",Json::array()}}})}};
-  };
   terrain={{"format","powersurge-vector-terrain"},{"version",1},{"shapes",Json::array({
    seed_shape("floor",4096,4148,{{-256,0},{256,0},{256,64},{-256,64}}),
    seed_shape("slope",4352,4148,{{0,0},{192,-96},{192,64},{0,64}})})}};
@@ -419,9 +434,12 @@ f -2/4 -3/3 -4/2 -5/1
  }
  write(file,terrain.dump(2)+"\n");
 }
+#include "actor_course.inc"
 void configure_run(const Profile& profile,std::string entry){
  const std::string identity=profile.id;arguments.clear();pointers.clear();arguments.push_back(run.exe.u8string());run.frames=run.code=0;run.completed=false;run.result.clear();run.error.clear();
-  auto local=run.project?run.folder/".powersurge":run.folder;fs::create_directories(local/"user");
+  auto local=run.project?run.folder/".powersurge":run.folder;
+  if(link(local)||link(local/"user"))throw std::runtime_error("Linked session state refused");
+  fs::create_directories(local/"user");
   clear_old_configuration();env("OPENSURGE_USER_PATH",(local/"user").u8string());env("BSL_PROGRESS_PATH",(local/"progress.bsp").u8string());env("BOR_SESSION_DATA_PATH",(local/"session.bsl").u8string());
   // Compatibility adapter to existing native service switches. Owned by this lab process only.
   const char* services[]={"GAMEPLAY","PROGRESSION","LEARNING","CHECKPOINT","PROGRESS_SAVE","PROGRESS_BOOT","PICKUPS","LOOT","EQUIPMENT","TELEPORT","CALENDAR"};
@@ -432,7 +450,7 @@ void configure_run(const Profile& profile,std::string entry){
   if(identity=="ui-pilot"||identity=="ui-pilot-check"||identity=="database-check"||identity=="database-check-play")env("PS_UI_PILOT","1");
   if(identity=="ui-pilot-check")fs::remove(run.folder/"content/editor-ui.ini");
   if(identity=="environment-check"||identity=="background-check")env("BSL_ENVIRONMENT_TEST","1");
-  if(run.automatic&&identity!="terrain-depth-check"&&identity!="terrain-render-check"&&identity!="walls-check"&&identity!="editor-entry-check"&&identity!="background-setup-check"&&identity!="background-setup-play"&&identity!="background-check"&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="vector-geometry-check"&&identity!="vector-editor-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
+  if(run.automatic&&identity!="actor-course-check"&&identity!="terrain-depth-check"&&identity!="terrain-render-check"&&identity!="walls-check"&&identity!="editor-entry-check"&&identity!="background-setup-check"&&identity!="background-setup-play"&&identity!="background-check"&&identity!="sky-check"&&identity!="environment-check"&&identity!="line-check"&&identity!="bevel-check"&&identity!="material-catalog-check"&&identity!="terrain-lighting-check"&&identity!="lighting-check"&&identity!="vector-geometry-check"&&identity!="vector-editor-check"&&identity!="render-record-check"&&identity!="project-session-check"&&identity!="test-session-check"&&identity!="database-check"&&identity!="database-check-play"&&identity!="ui-pilot-check"&&identity!="presentation-menu-check"&&identity!="display-check")env(identity=="editor-contract"?"BSL_SHELL_CHECK":"BSL_CELL_LEVEL_JOURNEY",(run.folder/"result.json").u8string());
   auto content=run_content(run);fs::current_path(content);arguments.insert(arguments.end(),{"--game-folder",content.u8string()});if(!entry.empty()){arguments.insert(arguments.end(),{fs::path(entry).extension()==".qst"?"--quest":"--level",entry});}else if(run.frontend)arguments.insert(arguments.end(),{"--quest","quests/initial.qst"});else if(identity=="presentation-menu-check"||identity=="display-check"||identity=="editor-entry-check")arguments.insert(arguments.end(),{"--level","levels/presentation/mainmenu.lev"});else if(identity=="walls"||identity=="walls-check")arguments.insert(arguments.end(),{"--level","levels/wall-tool.lev"});else if(identity=="vector-course"||identity=="vector-editor-check"||identity=="terrain-depth"||identity=="terrain-depth-check"||identity=="terrain-render"||identity=="terrain-render-check")arguments.insert(arguments.end(),{"--level","levels/vector-course.lev"});else if(identity=="vector-geometry-check"||identity=="background-setup-check"||identity=="background-setup-play")arguments.insert(arguments.end(),{"--level","levels/cell-plain.lev"});else if(identity=="backgrounds"||identity=="background-check")arguments.insert(arguments.end(),{"--level","levels/background-study.lev"});else if(identity=="sky"||identity=="sky-check")arguments.insert(arguments.end(),{"--level","levels/sky-study.lev"});else if(identity=="line-check"||identity=="bevel"||identity=="bevel-check")arguments.insert(arguments.end(),{"--level","levels/bevel-demo.lev"});else if(identity=="terrain-lighting"||identity=="terrain-lighting-check")arguments.insert(arguments.end(),{"--level","levels/terrain-lighting.lev"});else if(identity=="lighting-study"||identity=="lighting-check")arguments.insert(arguments.end(),{"--level","levels/lighting-study.lev"});else if(identity=="physics")arguments.insert(arguments.end(),{"--level","levels/physics-lab.lev"});else arguments.insert(arguments.end(),{"--quest","quests/cell-levels.qst"});arguments.insert(arguments.end(),{"--windowed","--resolution","1"});
   for(auto& a:arguments)pointers.push_back(a.data());pointers.push_back(nullptr);
 }
@@ -456,10 +474,23 @@ int storage_check(){
 }
 #include "owned_test.inc"
 #include "owned_check.inc"
+// Disposable proof runs now live under the install. Stage a sibling source
+// for their project copies so the project store can keep its overlap guard.
+fs::path owned_project_seed(const fs::path& folder){
+ auto seed=folder/"bundle-input";
+ if(!fs::exists(seed))copy_content(run.exe.parent_path(),seed);
+ return seed;
+}
 #include "project_session.inc"
 #include "project_storage_check.inc"
 #include "project_check.inc"
 #include "render_record_check.inc"
+extern "C" const char* ps_terrain_renderer(){return terrain_renderer;}
+extern "C" bool ps_collision_baseline(){return bitmap_collision;}
+extern "C" const char* ps_portable_data(){return portable_data.c_str();}
+extern "C" bool ps_lab_actor_course_check(){
+ return run.active&&run.automatic&&!run.completed&&run.id=="actor-course-check";
+}
 extern "C" bool ps_lab_active(){return run.active;}
 extern "C" bool ps_lab_automatic(){return run.active&&(editor_entry_check||render_check||project_check||owned_check||switch_check||(run.automatic&&!run.completed));}
 extern "C" const char* ps_lab_snapshot_source(){return run.active?run.snapshot_source.c_str():"";}
@@ -468,7 +499,7 @@ extern "C" int ps_lab_exit_code(){return run.code;}
 extern "C" int ps_lab_prepare(int* argc,char*** argv){
  try{
   arguments.clear();pointers.clear();
-  run.exe=executable();std::string selected,project_path;bool list=false,check=false,project_storage=false;
+  run.exe=executable();portable_startup(run.exe.parent_path());std::string selected,project_path;bool list=false,check=false,project_storage=false;
   arguments.push_back((*argv)[0]);
   for(int i=1;i<*argc;++i){std::string a=(*argv)[i];
    if(a=="--lab"){if(++i==*argc)throw std::runtime_error("--lab requires an identity");selected=(*argv)[i];}
@@ -495,7 +526,7 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
   if(check){run.code=storage_check();return -1;}
   if(selected.empty()){
    if(run.keep||run.frame_limit)throw std::runtime_error("Lab options require --lab");
-   auto old=fs::temp_directory_path()/"PowerSurge-labs-v1";
+   auto old=lab_storage_root();
    if(fs::exists(old)){try{clean_stale(storage());}catch(const std::exception& e){std::fprintf(stderr,"Lab maintenance skipped: %s\n",e.what());}}
    return 0;
   }
@@ -512,6 +543,10 @@ extern "C" int ps_lab_prepare(int* argc,char*** argv){
   if(run.keep)write(run.folder/".keep","Explicit retention requested\n");
   run.snapshot_source=seed_override.empty()?std::string{}:fs::canonical(seed).u8string();
   copy_content(seed,run.folder/"content");seed_override.clear();fs::create_directory(run.folder/"user");
+  if(selected=="actor-course"||selected=="actor-course-check"){
+   prepare_actor_course(run_content(run));
+   entry_override="levels/actor-course.lev";
+  }
   if(selected=="editor-entry-check"&&!editor_entry_check)editor_entry_begin();
   if(selected=="render-record-check")render_check_begin();
   if(selected=="terrain-depth"||selected=="terrain-depth-check"||selected=="terrain-render"||selected=="terrain-render-check")terrain_depth_course(run_content(run),selected=="terrain-render"||selected=="terrain-render-check");
@@ -525,6 +560,15 @@ extern "C" void ps_lab_tick(){
  project_tick();owned_tick();if(editor_entry_check){editor_entry_check_tick();return;}if(render_check){render_check_tick();return;}if(project_check){project_check_tick();return;}if(owned_check){owned_check_tick();return;}
  if(run.active&&switch_check)switch_check_tick();
  if(!run.active||run.completed)return;++run.frames;
+ if(run.id=="actor-course"||run.id=="actor-course-check"){
+  actor_course_tick();
+  if(!run.completed&&run.frame_limit&&run.frames>=run.frame_limit){
+   run.completed=true;run.code=run.automatic?1:0;
+   if(run.automatic)run.error="Actor course frame limit reached before completion";
+   if(!run.embedded)engine_quit();
+  }
+  return;
+ }
  if(run.id=="walls-check"){
   static unsigned long long epoch=0;static int phase=0,checks=0,next_frame=30;static bool was_embedded=false,keep=false;
   if(epoch!=generation){epoch=generation;phase=checks=0;next_frame=30;was_embedded=run.embedded;keep=run.keep;}
@@ -803,7 +847,7 @@ void editor_entry_check_tick(){
    if(editor_entry_phase==0){
     editor_entry_suite.root=storage();editor_entry_suite.original=run.original;editor_entry_suite.folder=editor_entry_suite.root/("run-editor-entry-"+ps::project::stamp());
     check(fs::create_directory(editor_entry_suite.folder),"Cannot allocate owned Editor proof suite");write(editor_entry_suite.folder/".owner",std::string(run_magic)+editor_entry_suite.folder.filename().u8string()+"\n");check(take_lease_for(editor_entry_suite,editor_entry_suite.folder),"Cannot lease Editor proof suite");editor_entry_check_root=editor_entry_suite.folder;
-    const char* progress=std::getenv("BSL_PROGRESS_PATH");editor_entry_menu_progress=progress?progress:"";check(!fs::exists(editor_entry_check_root/"Bundled"),"Owned bundled fixture already exists");ps::project::create(run.exe.parent_path(),editor_entry_check_root/"Bundled","Bundled proof","levels/editor-base.lev");check(fs::is_regular_file(editor_entry_check_root/"Bundled/powersurge.project.json"),"Bundled fixture not prepared");
+    const char* progress=std::getenv("BSL_PROGRESS_PATH");editor_entry_menu_progress=progress?progress:"";check(!fs::exists(editor_entry_check_root/"Bundled"),"Owned bundled fixture already exists");ps::project::create(owned_project_seed(editor_entry_check_root),editor_entry_check_root/"Bundled","Bundled proof","levels/editor-base.lev");check(fs::is_regular_file(editor_entry_check_root/"Bundled/powersurge.project.json"),"Bundled fixture not prepared");
    }else check(read(editor_entry_check_root/"Bundled/content/levels/editor-base.lev")==editor_entry_source,"Leaving Editor changed the persistent source");
    auto* direction=surgescript_var_set_number(surgescript_var_create(),3);const surgescript_var_t* args[]={direction};auto* result=surgescript_var_create();surgescript_object_call_function(menu.menu,"moveSelection",args,1,result);int selected=int(surgescript_var_get_number(result));surgescript_var_destroy(result);surgescript_var_destroy(direction);check(selected==3,"Main menu Editor is not the fourth action");
    surgescript_object_call_function(menu.menu,"activate",nullptr,0,nullptr);check(project_next.has_value(),ps_lab_editor_error());run.completed=true;run.code=0;run.result="{\"passed\":true,\"phase\":\"opening_owned_editor\"}";++editor_entry_phase;return;

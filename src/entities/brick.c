@@ -96,7 +96,7 @@ struct brickdata_t {
 struct brick_t { /* a real, concrete brick */
     const brickdata_t *brick_ref; /* brick metadata */
     uint64_t placement_id;
-    double brightness;
+    double brightness, opacity;
     int z_override;
     int depth_step;
     char texture_id[65];
@@ -325,6 +325,7 @@ brick_t* brick_create_with_placement_id(int id, v2d_t position, bricklayer_t lay
 
     b->z_override = -1;
     b->depth_step = 0;
+    b->opacity = 1.0;
     b->placement_id = uid ? uid : brick_fresh_placement_id();
     brick_reserve_placement_id(b->placement_id);
     b->brick_ref = brickdata_get(id);
@@ -733,13 +734,72 @@ void brick_update(brick_t *brk, player_t** team, int team_size)
  * Renders a brick
  */
 /* Coordinates describe the upper-left corner after the quarter-turn. */
-static void bsl_draw_decoration(brick_t* brk, int x, int y,float light)
+/* Graphite. Map the already rotated stamp's width to the shared depth axis.
+ * Its lower left corner is fixed. Each 32 px spans one level step. */
+static v2d_t card_span(v2d_t camera, float width)
+{
+    PsDecorationOffset step = ps_vector_scene_depth_offset(1,camera.x,camera.y);
+    return v2d_new((float)step.x * width / 32.f, (float)step.y * width / 32.f);
+}
+
+void brick_project_card(v2d_t camera, float x, float width)
+{
+    if(width <= 0)return;
+    v2d_t span = card_span(camera,width);
+    if(span.x==0 && span.y==0)return;
+    ALLEGRO_TRANSFORM saved = *al_get_current_transform(), model;
+    al_identity_transform(&model);
+    model.m[0][0] = span.x / width;
+    model.m[0][1] = span.y / width;
+    model.m[3][0] = x - x * model.m[0][0];
+    model.m[3][1] = -x * model.m[0][1];
+    al_compose_transform(&model,&saved);
+    al_use_transform(&model);
+}
+
+void brick_decoration_bounds(const brick_t* brk,v2d_t camera,v2d_t* origin,v2d_t* size)
+{
+    *origin=brick_render_position(brk,camera);
+    *size=brick_size(brk);
+    if(!(brk->flip & BRF_DEPTH_CARD))return;
+    v2d_t span=card_span(camera,size->x);
+    if(span.x==0 && span.y==0)return;
+    origin->x+=fminf(0,span.x);
+    origin->y+=fminf(0,span.y);
+    size->x=fabsf(span.x);
+    size->y+=fabsf(span.y);
+}
+
+bool brick_decoration_hit(const brick_t* brk,v2d_t camera,v2d_t point)
+{
+    v2d_t base=brick_render_position(brk,camera),size=brick_size(brk);
+    float dx=point.x-base.x,dy=point.y-base.y;
+    if(brk->flip & BRF_DEPTH_CARD){
+        v2d_t span=card_span(camera,size.x);
+        if(span.x!=0 || span.y!=0){
+            if(fabsf(span.x)<.001f)return false;
+            float fraction=dx/span.x;
+            if(fraction<0 || fraction>=1)return false;
+            dy-=span.y*fraction;
+            return dy>=0 && dy<size.y;
+        }
+    }
+    return dx>=0 && dx<size.x && dy>=0 && dy<size.y;
+}
+
+static void bsl_draw_decoration(brick_t* brk, int x, int y,float light,v2d_t camera)
 {
     v2d_t bounds = brick_size(brk);
     float angle = (float)((((unsigned)brk->flip & BRF_ROT_MASK) >> 2) * 1.5707963267948966);
     int flags = ((brk->flip & BRF_HFLIP) ? ALLEGRO_FLIP_HORIZONTAL : 0) | ((brk->flip & BRF_VFLIP) ? ALLEGRO_FLIP_VERTICAL : 0);
-    al_draw_tinted_rotated_bitmap(IMAGE2BITMAP(brk->image), al_map_rgba_f(light, light, light, 1), image_width(brk->image) * .5f, image_height(brk->image) * .5f, x + bounds.x * .5f, y + bounds.y * .5f, angle, flags);
+    ALLEGRO_TRANSFORM saved = *al_get_current_transform();
+    if(brk->flip & BRF_DEPTH_CARD)brick_project_card(camera,x,bounds.x);
+    al_draw_tinted_rotated_bitmap(IMAGE2BITMAP(brk->image), al_map_rgba_f(light*(float)brk->opacity, light*(float)brk->opacity, light*(float)brk->opacity, (float)brk->opacity), image_width(brk->image) * .5f, image_height(brk->image) * .5f, x + bounds.x * .5f, y + bounds.y * .5f, angle, flags);
+    if(brk->flip & BRF_DEPTH_CARD)al_use_transform(&saved);
 }
+
+double brick_opacity(const brick_t* brk){return brk?brk->opacity:1.0;}
+void brick_set_opacity(brick_t* brk,double value){if(brk&&isfinite(value)&&value>=0&&value<=1)brk->opacity=value;}
 
 v2d_t brick_decoration_offset(float z, v2d_t camera)
 {
@@ -773,15 +833,15 @@ void brick_render(brick_t *brk, v2d_t camera_position)
 
         v2d_t position = brick_render_position(brk, camera_position);
         int x = (int)position.x - (int)topleft.x, y = (int)position.y - (int)topleft.y;
-        if(!can_be_clipped_out(brk, x, y)) {
+        if((brk->flip & BRF_DEPTH_CARD) || !can_be_clipped_out(brk, x, y)) {
             animate_brick(brk);
             shader_brightness_scope_t scope={0},effect={0};
             char uid[24];snprintf(uid,sizeof uid,"%llx",(unsigned long long)brk->placement_id);
             const bool shaded=brk->brick_ref->role==BRR_DECORATION&&ps_canvas_effect_begin(&effect,"decoration",uid,(float)brk->brightness);
             if(!shaded)shader_brightness_begin(&scope,(float)brk->brightness);
             float tint=shaded?1.0f:fminf((float)brk->brightness,1.0f);
-            if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK)) bsl_draw_decoration(brk, x, y,tint);
-            else image_draw_tinted(brk->image, x, y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
+            if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & (BRF_ROT_MASK|BRF_DEPTH_CARD))) bsl_draw_decoration(brk, x, y,tint,camera_position);
+            else image_draw_tinted(brk->image, x, y, (color_t){al_map_rgba_f(tint*(float)brk->opacity,tint*(float)brk->opacity,tint*(float)brk->opacity,(float)brk->opacity)}, get_image_flags(brk));
             shader_brightness_end(&scope);shader_brightness_end(&effect);
         }
     }
@@ -800,7 +860,7 @@ void brick_render_debug(brick_t *brk, v2d_t camera_position)
 
     v2d_t position = brick_render_position(brk, camera_position);
     int x = (int)position.x - (int)topleft.x, y = (int)position.y - (int)topleft.y;
-    if(!can_be_clipped_out(brk, x, y)) {
+    if((brk->flip & BRF_DEPTH_CARD) || !can_be_clipped_out(brk, x, y)) {
         animate_brick(brk);
         shader_brightness_scope_t scope={0},effect={0};
         char uid[24];snprintf(uid,sizeof uid,"%llx",(unsigned long long)brk->placement_id);
@@ -808,12 +868,12 @@ void brick_render_debug(brick_t *brk, v2d_t camera_position)
         if(!shaded)shader_brightness_begin(&scope,(brk->layer==BRL_DEFAULT||brk->brick_ref->role==BRR_DECORATION)?(float)brk->brightness:1.0f);
         float tint=shaded?1.0f:fminf((float)brk->brightness,1.0f);
 
-        if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & BRF_ROT_MASK))
-            bsl_draw_decoration(brk, x, y,tint);
-        else if(!shaded&&brk->layer != BRL_DEFAULT)
+        if(brk->brick_ref->role == BRR_DECORATION && (brk->flip & (BRF_ROT_MASK|BRF_DEPTH_CARD)))
+            bsl_draw_decoration(brk, x, y,tint,camera_position);
+        else if(!shaded&&brk->layer != BRL_DEFAULT && brk->opacity == 1.0)
             image_draw_lit(brk->image, x, y, brick_util_layercolor(brk->layer), get_image_flags(brk));
         else
-            image_draw_tinted(brk->image, x, y, (color_t){al_map_rgba_f(tint,tint,tint,1)}, get_image_flags(brk));
+            image_draw_tinted(brk->image, x, y, (color_t){al_map_rgba_f(tint*(float)brk->opacity,tint*(float)brk->opacity,tint*(float)brk->opacity,(float)brk->opacity)}, get_image_flags(brk));
         shader_brightness_end(&scope);shader_brightness_end(&effect);
     }
 }
@@ -921,7 +981,7 @@ bricklayer_t brick_layer(const brick_t* brk)
  */
 bool brick_set_decoration_orientation(brick_t* brk, brickflip_t orientation)
 {
-    if(!brk || !brk->brick_ref || brk->brick_ref->role != BRR_DECORATION || ((unsigned)orientation & ~15u)) return false;
+    if(!brk || !brk->brick_ref || brk->brick_ref->role != BRR_DECORATION || ((unsigned)orientation & ~31u)) return false;
     brk->flip = orientation;
     return true;
 }
@@ -1133,14 +1193,15 @@ bricklayer_t brick_util_layercode(const char *name)
 
 const char* brick_util_flipstr(brickflip_t flip)
 {
-    static const char* const names[] = {"noflip", "hflip", "vflip", "vhflip", "r90", "r90hflip", "r90vflip", "r90vhflip", "r180", "r180hflip", "r180vflip", "r180vhflip", "r270", "r270hflip", "r270vflip", "r270vhflip"};
+    static const char* const names[] = {"noflip", "hflip", "vflip", "vhflip", "r90", "r90hflip", "r90vflip", "r90vhflip", "r180", "r180hflip", "r180vflip", "r180vhflip", "r270", "r270hflip", "r270vflip", "r270vhflip",
+        "card-noflip", "card-hflip", "card-vflip", "card-vhflip", "card-r90", "card-r90hflip", "card-r90vflip", "card-r90vhflip", "card-r180", "card-r180hflip", "card-r180vflip", "card-r180vhflip", "card-r270", "card-r270hflip", "card-r270vflip", "card-r270vhflip"};
     unsigned code = (unsigned)flip;
-    return code < 16 ? names[code] : "noflip";
+    return code < 32 ? names[code] : "noflip";
 }
 
 brickflip_t brick_util_flipcode(const char* str)
 {
-    for(int i = 1; i < 16; ++i)
+    for(int i = 1; i < 32; ++i)
         if(str_icmp(str, brick_util_flipstr((brickflip_t)i)) == 0) return (brickflip_t)i;
     return BRF_NOFLIP;
 }

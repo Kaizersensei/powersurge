@@ -8,3 +8,17 @@ Public/private rule (user direction, 2026-11-22): keep unapproved source experim
 Documentation policy (project direction, 2026-12-03): The PowerSurge wiki is the sole source of project documentation. For new work, maintain relevant documentation there; when revisiting an already documented area, bring its wiki documentation up to date as part of that work. Coordinate any broader documentation migration with the agent assigned to it. Do not copy private handoffs, test evidence or machine-specific details into the public wiki. Avoid personal, system, infrastructure and other sensitive information unless a license or legal obligation requires it. It is acceptable to identify sources and sign contributions. If attribution requires the project owner's name, use "Kaizer" in third-person documentation; do not address the owner by name in direct conversation. Preserve legally required licenses and attribution in distribution artifacts. Signed: President.
 
 Documentation coordination (2026-12-03): Wiktor is rebuilding the wiki from available documentation. Other agents document their work directly in the wiki, coordinating with Wiktor and respecting existing page claims and user-authored wiki content. Use private handoffs for internal coordination and operational notes. The public privacy and attribution rules above continue to apply. Signed: President.
+
+
+## Mandatory portable storage policy
+
+Standing user directive, signed by Graphite. Applies to every agent, runtime system, editor, launcher, lab, diagnostic, preview and shipped tool. This is a release requirement and a code review rule.
+
+- PowerSurge owns a portable folder. Resolve automatic writes from the executable directory. Use a documented, editable local configuration file for user options. A user must be able to launch normally by double-clicking the executable.
+- Keep automatic application data under the installation, using visible userdata/ for general state and disposable workspaces. Explicitly opened authoring projects own their own edits and .powersurge/ state. Only an explicit user export or project selection can select an external content destination.
+- AppData, Roaming, LocalAppData, profile and home folders, system temp, registry storage, OS cache and OS preferences are forbidden destinations, including fallbacks and third-party defaults. Never require environment variables, registry changes, system settings or a modified working directory for a user-facing option. Pass internal service paths only within the application or its managed project/workspace.
+- A read-only installation must give a clear local error. Reject redirection via links or junctions in managed storage. Keep settings, drafts, saved games, caches and disposable workspaces out of project copies and public staging inputs. Preserve local settings during updates.
+- Document every persistent or substantial temporary write, its lifetime and cleanup. Make retained copies visible. Use owned, isolated disposable directories for experiments. Cleanup must respect leases, ownership, retention markers, drafts and recovery. Never silently relocate or delete earlier data.
+- Review paths at feature design and release checks. Record any breach in HANDOFF.md for the responsible owner. Portability takes precedence over convenience defaults from libraries and examples.
+
+Signed by Graphite.

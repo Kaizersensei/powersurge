@@ -15,13 +15,17 @@ typedef struct BslShellState {
  bool editing,terrain,vector_terrain,terrain_dirty,placements_dirty,readonly,presentation,terrain_history;
  int ready_kind,ready_index;
  BslShellSelectionKind selection_kind;
- int tool,grid,paint_action,selected_shape,preset,mode,blend_cells,material,materials;double brightness;
+ int tool,grid,paint_action,selected_shape,preset,mode,blend_cells,material,materials;double brightness,opacity;
  int decoration_orientation;bool decoration_random_flip_h,decoration_random_flip_v,decoration_random_rotation;
+ // Drawing defaults are independent of inspector values. Signed: President.
+ int vector_default_material;
+ bool vector_default_fill,vector_default_collision;
+ float vector_default_width,vector_default_path_width;
  bool blend,bevel_override,bevel_enabled,vector_pending,vector_filled,vector_collision,vector_hole,vector_carve,vector_union,vector_open,vector_sampled,vector_nodes,vector_node_selected,vector_node_curve,vector_node_can_insert,vector_node_can_delete,vector_invalid;
  int vector_template,vector_point_count,vector_route,vector_selection_count,mixed_scene_count;
- bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_mixed_brightness,vector_affine,vector_has_depth_shift;
+ bool vector_mixed_material,vector_mixed_fill,vector_mixed_collision,vector_mixed_route,vector_mixed_z,vector_mixed_brightness,vector_mixed_opacity,vector_affine,vector_has_depth_shift;
  bool status_z_available,status_brightness_available,status_z_mixed,status_brightness_mixed;
- float status_z,status_brightness,vector_brightness;
+ float status_z,status_brightness,vector_brightness,vector_opacity;
  int decoration_depth_step;
  int bevel_profile,bevel_contact;float bevel_width,bevel_depth,bevel_smoothness;
  float curve,x,y,selected_x,selected_y,zoom,vector_outline_width,vector_path_width,vector_rotation,vector_scale_x,vector_scale_y,vector_z,vector_sample_tolerance,vector_sample_smoothness;
@@ -64,7 +68,7 @@ uint64_t bsl_shell_vector_history_applied(void);
 int bsl_shell_group_move_record(const int* terrain,int terrain_count,const BslSceneSelection* scene,int scene_count,double dx,double dy,char* error,int capacity);
 bool bsl_shell_scene_selection_replace(const int* terrain,int terrain_count,const BslSceneSelection* scene,int scene_count);
 bool bsl_shell_vector_selection_replace(const int* tokens,int count);
-typedef struct BslPrefabDecorationCapture {char source[257],name[257];double z,brightness;bool flip_x,flip_y;int quarter_turns,image_width,image_height,depth_step;double x,y;} BslPrefabDecorationCapture;
+typedef struct BslPrefabDecorationCapture {char source[257],name[257];double z,brightness,opacity;bool flip_x,flip_y;int quarter_turns,image_width,image_height,depth_step;double x,y;bool depth_card;} BslPrefabDecorationCapture;
 bool bsl_shell_capture_decoration(BslPrefabDecorationCapture* out);
 bool bsl_shell_capture_decoration_id(uint64_t id,BslPrefabDecorationCapture* out);
 typedef struct BslPrefabEntityCapture {uint64_t source_id;char script_class[128],name[128],event[257];double x,y;int fields;} BslPrefabEntityCapture;
@@ -131,6 +135,8 @@ typedef struct BslTerrainDepthState {
  double front_z,wall_z;
  bool wall_z_override;
  double action_plane_pixels;
+ int extrusion_mode;
+ double extrusion_value;
 } BslTerrainDepthState;
 bool bsl_shell_terrain_depth_state(BslTerrainDepthState*);
 const char* bsl_shell_depth_preset_name(int index);

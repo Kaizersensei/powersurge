@@ -26,6 +26,8 @@
 #include <string.h>
 #include <time.h>
 #include "asset.h"
+#include "../labs/lab.h"
+#include "../labs/portable.h"
 #include "asset_alias.h"
 #include "modutils.h"
 #include "global.h"
@@ -82,7 +84,6 @@ static char* writedir = NULL;
 
 static ALLEGRO_STATE state;
 static ALLEGRO_PATH* find_exedir();
-static ALLEGRO_PATH* find_homedir();
 static ALLEGRO_PATH* find_shared_datadir();
 static ALLEGRO_PATH* find_user_datadir(const char* dirname);
 
@@ -254,12 +255,13 @@ void asset_init(const char* argv0, const char* optional_gamedir, const char* com
         LOG("Game title: %s", config_game_title("(null)"));
         LOG("Game version: %s", config_game_version("(null)"));
 
-        /* set the write dir to gamedir if possible;
-           otherwise set it to a generated directory */
+        /* Graphite. Only managed project sessions may write into their
+           mounted content. Ordinary game folders are read-only sources. */
         writedir = str_dup(gamedir);
-        if(!(mode & ALLEGRO_FILEMODE_ISDIR) || !is_writable_folder(writedir) || !PHYSFS_setWriteDir(writedir)) {
+        if(!ps_lab_active() || !(mode & ALLEGRO_FILEMODE_ISDIR) ||
+           !is_writable_folder(writedir) || !PHYSFS_setWriteDir(writedir)) {
             /* log */
-            if(mode & ALLEGRO_FILEMODE_ISDIR)
+            if(ps_lab_active() && (mode & ALLEGRO_FILEMODE_ISDIR))
                 LOG("Can't set the write directory to %s. Error: %s", writedir, PHYSFSx_getLastErrorMessage());
 
             /* gamedir either isn't writable or isn't a folder...
@@ -658,57 +660,10 @@ void asset_foreach_read_file(const char* directory, const char* extension_filter
  */
 bool asset_purge_user_data()
 {
-#if (GAME_RUNINPLACE)
-
+    /* A portable root may also contain authored recovery and isolated runs. */
     (void)clear_dir;
-
-    WARN("Unsupported operation when GAME_RUNINPLACE is set");
+    WARN("Bulk removal of portable data is disabled");
     return false;
-
-#elif defined(_WIN32)
-
-    (void)clear_dir;
-
-    WARN("Unsupported operation on this operating system");
-    return false;
-
-#else
-
-    /* fail if the virtual filesystem is initialized */
-    if(PHYSFS_isInit())
-        return false;
-
-    /* fail if a custom gamedir was specified and it is the write folder */
-    if(gamedir != NULL && 0 == strcmp(gamedir, writedir)) {
-        WARN("Unsupported operation when a custom gamedir is specified and it is the user-writable folder");
-        return false;
-    }
-
-    /* uninitialized Allegro? */
-    if(!al_is_system_installed())
-        al_init();
-
-    /* get the user data dir */
-    ALLEGRO_PATH* path = find_user_datadir(user_datadirname);
-    const char* user_datadir = al_path_cstr(path, ALLEGRO_NATIVE_PATH_SEP);
-
-    /* validity check */
-    ALLEGRO_FS_ENTRY* entry = al_create_fs_entry(user_datadir);
-    bool valid = al_fs_entry_exists(entry);
-    if(!valid)
-        WARN("Invalid directory: %s. %s. errno = %d", user_datadir, strerror(al_get_errno()), al_get_errno());
-
-    /* clear & remove folder */
-    bool success = valid && clear_dir(entry) && al_remove_fs_entry(entry);
-
-    /* cleanup */
-    al_destroy_fs_entry(entry); /* it's okay if entry is NULL. Will it ever be? */
-    al_destroy_path(path);
-
-    /* done! */
-    return success;
-
-#endif
 }
 
 /*
@@ -884,20 +839,6 @@ ALLEGRO_PATH* find_exedir()
 
 
 /*
- * find_homedir()
- * User's home directory
- */
-ALLEGRO_PATH* find_homedir()
-{
-    ALLEGRO_PATH* path = al_get_standard_path(ALLEGRO_USER_HOME_PATH);
-    assertx(path != NULL);
-
-    return path;
-}
-
-
-
-/*
  * find_shared_datadir()
  * Finds the path of the directory storing the game assets provided by upstream
  * This function behaves as if no custom gamedir is specified
@@ -949,79 +890,12 @@ ALLEGRO_PATH* find_shared_datadir()
  */
 ALLEGRO_PATH* find_user_datadir(const char* dirname)
 {
-    /* Use custom user path? */
-    const char* env = getenv(ENVIRONMENT_VARIABLE_NAME);
-    if(env != NULL)
-        return al_create_path_for_directory(env);
-
-    /* validate */
-    assertx(*dirname != '\0');
-
-#if (GAME_RUNINPLACE) || defined(_WIN32)
-
-    ALLEGRO_PATH* path = find_exedir();
-
-    /* If a custom gamedir is specified and that directory is
-       not writable, then a new write directory will be created.
-       If the game runs in place, then that write directory will
-       be a subdirectory of the folder of the executable. */
-    if(0 != strcmp(dirname, DEFAULT_USER_DATADIRNAME)) {
-        al_append_path_component(path, ".userdata");
-        al_append_path_component(path, dirname);
-    }
-
-    (void)find_homedir;
-    return path;
-
-#elif defined(__ANDROID__)
-
-    /* ALLEGRO_USER_DATA_PATH relies on getFilesDir() of the Activity */
-    ALLEGRO_PATH* path = al_get_standard_path(ALLEGRO_USER_DATA_PATH);
-    al_append_path_component(path, dirname);
-
-    (void)find_homedir;
-    return path;
-
-#elif defined(__APPLE__) && defined(__MACH__)
-
-    /*
-    Return ~/Library/Application Support/opensurge/<dirname>
-    */
-
-    ALLEGRO_PATH* path = find_homedir();
-
-    al_append_path_component(path, "Library");
-    al_append_path_component(path, "Application Support");
-    al_append_path_component(path, GAME_USERDIRNAME);
-    al_append_path_component(path, dirname);
-
-    return path;
-
-#elif defined(__unix__) || defined(__unix)
-
-    /*
-    Return $XDG_DATA_HOME/opensurge/<dirname>
-    or ~/.local/share/opensurge/<dirname>
-    */
-
-    const char* xdg_data_home = getenv("XDG_DATA_HOME");
-    ALLEGRO_PATH* path;
-
-    if(xdg_data_home == NULL) {
-        path = find_homedir();
-        al_append_path_component(path, ".local");
-        al_append_path_component(path, "share");
-    }
-    else
-        path = al_create_path_for_directory(xdg_data_home);
-
-    al_append_path_component(path, GAME_USERDIRNAME);
-    al_append_path_component(path, dirname);
-    return path;
-
-#else
-#error "Unsupported operating system."
-#endif
+    /* The launch adapter owns each isolated run. Ordinary launches use
+       the writable portable directory even when started from another CWD. */
+    const char* local=ps_lab_active() ? getenv(ENVIRONMENT_VARIABLE_NAME) : ps_portable_data();
+    (void)dirname;
+    assertx(local != NULL && *local != '\0');
+    return al_create_path_for_directory(local);
 }
 
 /*
@@ -1379,7 +1253,31 @@ ALLEGRO_PATH* create_path_at_cache(const char* filename, const char* dirpath)
         dirpath = tmp;
     }
 
-    if(NULL != (cache = al_get_standard_path(ALLEGRO_TEMP_PATH))) {
+    /* Graphite. The cache API accepts relative names only. */
+    const char* relative_path=dirpath ? dirpath : "";
+    if((filename && (strpbrk(filename,":/\\") || !strcmp(filename,".."))) ||
+       strchr(relative_path, ':') || *relative_path=='/' || *relative_path=='\\') {
+        free(tmp);
+        return NULL;
+    }
+    for(const char* part=relative_path; *part; ) {
+        size_t n=strcspn(part, "/\\");
+        if(n==2 && !strncmp(part,"..",2)) {
+            free(tmp);
+            return NULL;
+        }
+        part+=n;
+        if(*part)part++;
+    }
+    /* Graphite. Disposable cache follows the executable, including during labs. */
+    cache = al_create_path_for_directory(ps_portable_data());
+    if(cache != NULL) {
+        al_append_path_component(cache, "cache");
+        if(!create_dir(cache)) {
+            al_destroy_path(cache);
+            free(tmp);
+            return NULL;
+        }
 
         /* set and create the subfolders (if specified) */
         if(dirpath != NULL && *dirpath != '\0') {

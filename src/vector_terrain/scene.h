@@ -39,6 +39,8 @@ int ps_vector_scene_decoration_step(size_t index);
 const char* ps_vector_scene_decoration_instance(size_t index);
 const char* ps_vector_scene_decoration_member(size_t index);
 typedef struct PsDecorationOffset { double x,y; } PsDecorationOffset;
+double ps_vector_scene_step_length(void);
+PsDecorationOffset ps_vector_scene_extrusion(double pixels,double camera_x,double camera_y);
 PsDecorationOffset ps_vector_scene_depth_offset(int step,double camera_x,double camera_y);
 int ps_vector_scene_projected_query(double left,double top,double right,double bottom,double camera_x,double camera_y,
                                    size_t* indices,size_t capacity,size_t* count,char* error,size_t error_capacity);
@@ -53,6 +55,8 @@ int ps_vector_scene_collision_bounds(size_t index,int* x,int* y,int* w,int* h);
 int ps_vector_scene_add_live(struct obstaclemap_t* cleared_map,double camera_x,double camera_y,double width,double height,size_t max_work,char* error,size_t capacity);
 /* Destroy/clear all maps containing live scene obstacles before ending the scene. */
 void ps_vector_scene_end(void);
+/* Graphite. Release resident meshes before Allegro relinquishes the display. */
+void ps_vector_scene_discard_gpu(void);
 #ifdef __cplusplus
 }
 #endif

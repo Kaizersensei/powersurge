@@ -51,9 +51,6 @@ void scripting_prepare_bsl_level(void){
  if(!asset_exists("borsurgelab.runtime"))return;
  const char* names[]={"BSL_GAMEPLAY","BSL_PROGRESSION","BSL_LEARNING","BSL_CHECKPOINT","BSL_PROGRESS_SAVE","BSL_PROGRESS_BOOT","BSL_PICKUPS","BSL_LOOT","BSL_EQUIPMENT","BSL_TELEPORT","BSL_CALENDAR"};
  for(unsigned i=0;i<sizeof names/sizeof names[0];i++)bsl_runtime_default(names[i],"1");
- const char* local=getenv("LOCALAPPDATA");
- if(local){char path[4096];snprintf(path,sizeof path,"%s/BORSurgeLab/progress/static-lab/slot1.bsp",local);bsl_runtime_default("BSL_PROGRESS_PATH",path);
-  snprintf(path,sizeof path,"%s/BORSurgeLab/session-data/static-lab/slot1.bsl",local);bsl_runtime_default("BOR_SESSION_DATA_PATH",path);}
  logfile_message("BSL runtime save paths: progress=%s data=%s",getenv("BSL_PROGRESS_PATH")?getenv("BSL_PROGRESS_PATH"):"unset",getenv("BOR_SESSION_DATA_PATH")?getenv("BOR_SESSION_DATA_PATH"):"unset");
  logfile_message("BSL runtime: project service defaults prepared for level entry");
 }

@@ -1,6 +1,11 @@
 // Draws authored vector triangles with world-aligned repeating material textures. Signed: President.
 #define ALLEGRO_UNSTABLE
 #include "visual.hpp"
+#include "frame_metrics.h"
+#include "../labs/portable.h"
+#include <cstdlib>
+#include <climits>
+#include <cstdint>
 #include "../core/brightness_scope.hpp"
 #include "../cell_terrain/material_images.hpp"
 #include "../lighting/render_util.hpp"
@@ -9,6 +14,7 @@
 #include "../authoring/world_records.hpp"
 extern "C" {
 #include "../core/asset.h"
+#include "../entities/renderqueue.h"
 #include "../core/logfile.h"
 #include "../foundation/foundation_host.h"
 }
@@ -31,6 +37,7 @@ struct BitmapState {int flags=al_get_new_bitmap_flags();ALLEGRO_BITMAP_WRAP u,v;
 struct DrawHold {bool held=al_is_bitmap_drawing_held();DrawHold(){if(held)al_hold_bitmap_drawing(false);}~DrawHold(){if(held)al_hold_bitmap_drawing(true);}};
 }
 struct Texture {
+ bool opaque=false;
  std::string path;
  std::array<int,3> tint{};
  Bitmap image{nullptr,al_destroy_bitmap};
@@ -49,7 +56,9 @@ struct DepthNeighbour {
   return shape==other.shape&&owns_coincident_edge==other.owns_coincident_edge;
  }
 };
+struct TerrainGpuMesh;
 struct DepthMesh {
+ mutable std::shared_ptr<TerrainGpuMesh> gpu;
  std::shared_ptr<const PreparedShape> source;
  std::vector<DepthNeighbour> neighbours;
  std::vector<SideEdge> edges;
@@ -57,6 +66,7 @@ struct DepthMesh {
 struct Projection {
  VisualDepth depth;
  Point offset;
+ double step_pixels;
 };
 struct DepthSurface {
  std::shared_ptr<const DepthMesh> mesh;
@@ -65,17 +75,17 @@ struct DepthSurface {
 
 Projection projection_for(const VisualDepth& depth){
  const double angle=depth.angle_degrees*3.14159265358979323846/180.0;
- return {depth,{depth.pixels*std::cos(angle),depth.pixels*std::sin(angle)}};
+ return {depth,{depth.pixels*std::cos(angle),depth.pixels*std::sin(angle)},depth.pixels};
 }
 
 Point rear_offset(const Projection& projection,Point camera,Point origin){
  const auto& depth=projection.depth;
  Point shift{(camera.x-origin.x)*depth.parallax.x,(camera.y-origin.y)*depth.parallax.y};
  const double length=std::hypot(shift.x,shift.y);
- if(length>depth.pixels){
-  shift.x*=depth.pixels/length;
-  shift.y*=depth.pixels/length;
- }
+ const double cap=projection.step_pixels;
+ const double factor=cap>0?depth.pixels/std::max(cap,length):0.;
+ shift.x*=factor;
+ shift.y*=factor;
  return {projection.offset.x+shift.x,projection.offset.y+shift.y};
 }
 
@@ -90,10 +100,13 @@ constexpr double seam_tolerance=.002; // Two units of the terrain Boolean grid.
 struct BoundaryEdge {Point start,end;};
 struct EdgeSpan {double start,end;};
 
-const VisualDepth* effective_depth(const Document& document,const Shape& shape){
- if(!shape.depth_enabled)return nullptr;
- const auto& depth=document.shared_depth?*document.shared_depth:shape.visual_depth;
- return depth.pixels>0?&depth:nullptr;
+std::optional<VisualDepth> effective_depth(const Document& document,const Shape& shape){
+ if(!shape.depth_enabled)return {};
+ auto depth=shape.extrusion.mode!=Extrusion::Level?level_depth(document):
+            document.shared_depth?*document.shared_depth:shape.visual_depth;
+ depth.pixels=shape.extrusion.length(depth.pixels);
+ if(!depth.pixels)return {};
+ return depth;
 }
 
 float projected_wall_z(const Shape& shape){
@@ -123,7 +136,7 @@ std::vector<DepthNeighbour> depth_neighbours(const World& world,size_t index,con
  for(size_t other:nearby){
   if(other==index)continue;
   const auto& candidate=shapes[other];
-  const auto* neighbour_depth=effective_depth(world.document(),candidate->definition);
+  const auto neighbour_depth=effective_depth(world.document(),candidate->definition);
   if(!neighbour_depth || candidate->definition.depth_step!=shape.definition.depth_step ||
      neighbour_depth->pixels!=depth.pixels || neighbour_depth->angle_degrees!=depth.angle_degrees ||
      neighbour_depth->parallax.x!=depth.parallax.x || neighbour_depth->parallax.y!=depth.parallax.y)
@@ -244,6 +257,9 @@ std::shared_ptr<Texture> upload(const cell::Material& material,const cell::Mater
  al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP);
  al_set_new_bitmap_wrap(ALLEGRO_BITMAP_WRAP_REPEAT,ALLEGRO_BITMAP_WRAP_REPEAT);
  auto result=std::make_shared<Texture>();
+ result->opaque=std::all_of(texture.pixels.begin(),texture.pixels.end(),[](const auto& p){
+  return p.a==255 && !(p.r==255 && p.g==0 && p.b==255);
+ });
  result->path=material.texture;
  result->tint=material.tint;
  result->image.reset(al_create_bitmap(texture.w,texture.h));
@@ -268,6 +284,8 @@ public:
  }
  void flush(){
   if(vertices_.empty())return;
+  ps_perf_count(PS_DRAWS,1);
+  ps_perf_count(PS_VERTICES,vertices_.size());
   al_draw_prim(vertices_.data(),nullptr,texture_,0,int(vertices_.size()),ALLEGRO_PRIM_TRIANGLE_LIST);
   vertices_.clear();
  }
@@ -287,6 +305,8 @@ void draw_cap(Triangles& batch,const PreparedShape& shape,Point corner,Point off
 }
 
 constexpr float front_depth=-.8f;
+
+#include "gpu_mesh.inc"
 
 void draw_sides(Triangles& batch,const DepthMesh& mesh,Point corner,Point offset,float rear_depth,float texture_depth,float light,bool lit){
  // Resolved outer and hole loops have opposite winding. In both cases the solid
@@ -322,11 +342,18 @@ struct ProjectedDepth {
 void prepare_depth_target(Bitmap& target,int w,int h){
  if(target&&al_get_bitmap_width(target.get())>=w&&al_get_bitmap_height(target.get())>=h)return;
  ALLEGRO_STATE allocation;al_store_state(&allocation,ALLEGRO_STATE_NEW_BITMAP_PARAMETERS);
- al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP);
+ // Transient color and depth are cleared on every use. Avoid maintaining
+ // a preserved CPU copy and leave room for camera-driven growth.
+ al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP|ALLEGRO_NO_PRESERVE_TEXTURE);
  al_set_new_bitmap_format(ALLEGRO_PIXEL_FORMAT_ANY_WITH_ALPHA);
  al_set_new_bitmap_depth(24);
- const int capacity_w=std::max((w+63)/64*64,target?al_get_bitmap_width(target.get()):0);
- const int capacity_h=std::max((h+63)/64*64,target?al_get_bitmap_height(target.get()):0);
+ auto capacity=[](int requested,int previous){
+  if(previous>=requested)return previous;
+  const int rounded=(requested+63)/64*64;
+  return std::max(rounded,std::min(2048,previous+previous/2));
+ };
+ const int capacity_w=capacity(w,target?al_get_bitmap_width(target.get()):0);
+ const int capacity_h=capacity(h,target?al_get_bitmap_height(target.get()):0);
  Bitmap replacement(al_create_bitmap(capacity_w,capacity_h),al_destroy_bitmap);
  al_restore_state(&allocation);
  require(bool(replacement),"Could not allocate terrain depth target");
@@ -335,6 +362,8 @@ void prepare_depth_target(Bitmap& target,int w,int h){
 }
 
 struct Visuals::Data {
+ mutable TerrainTimers timers;
+ mutable std::map<const PreparedShape*,std::shared_ptr<TerrainGpuMesh>> fronts;
  std::map<std::string,std::shared_ptr<Texture>> images;
  std::map<const PreparedShape*,DepthSurface> depth;
  Projection decoration_plane;
@@ -347,6 +376,13 @@ struct Visuals::Data {
 };
 Visuals::Visuals():data_(std::make_unique<Data>()){}
 Visuals::~Visuals()=default;
+void Visuals::discard_gpu(){
+ ++terrain_generation;
+ data_->timers.discard();
+ data_->fronts.clear();
+ for(auto& entry:data_->depth)entry.second.mesh->gpu.reset();
+ data_->depth_target.reset();
+}
 
 std::unique_ptr<Visuals> Visuals::prepare(const PsVectorWorld* world,const std::string& source,const Visuals* previous){
  require(world,"Missing vector world");
@@ -359,12 +395,17 @@ std::unique_ptr<Visuals> Visuals::prepare(const PsVectorWorld* world,const std::
  visuals->data_->depth_origin=prepared.document().depth_origin;
  const auto& shared=prepared.document().shared_depth;
  const PreparedShape* legacy_plane=nullptr;
+ const auto reference=level_depth(prepared.document());
  if(shared)visuals->data_->decoration_plane=projection_for(*shared);
  for(size_t index=0;index<prepared.shapes().size();++index){
   const auto& shape=prepared.shapes()[index];
+  if(previous){
+   auto old=previous->data_->fronts.find(shape.get());
+   if(old!=previous->data_->fronts.end())visuals->data_->fronts.emplace(shape.get(),old->second);
+  }
   front.insert(shape->definition.material);
   auto& layer_margin=visuals->data_->depth_margins[shape->definition.depth_step];
-  const auto* shape_depth=effective_depth(prepared.document(),shape->definition);
+  const auto shape_depth=effective_depth(prepared.document(),shape->definition);
   if(!shape_depth)continue;
   const auto& depth=*shape_depth;
   if(!depth.side_material.empty())optional.insert(depth.side_material);
@@ -373,12 +414,14 @@ std::unique_ptr<Visuals> Visuals::prepare(const PsVectorWorld* world,const std::
   const auto mesh=previous&&found!=previous->data_->depth.end()&&found->second.mesh->neighbours==neighbours?
                   found->second.mesh:prepare_depth(shape,std::move(neighbours));
   auto projection=projection_for(depth);
+  if(shared)projection.step_pixels=shared->pixels;
+  else if(shape->definition.extrusion.mode!=Extrusion::Level)projection.step_pixels=reference.pixels;
   if(!shared && (!legacy_plane ||
      (shape->definition.collision && !legacy_plane->definition.collision) ||
      (shape->definition.collision==legacy_plane->definition.collision &&
-      depth.pixels>legacy_plane->definition.visual_depth.pixels))){
+      shape->definition.visual_depth.pixels>legacy_plane->definition.visual_depth.pixels))){
    legacy_plane=shape.get();
-   visuals->data_->decoration_plane=projection;
+   visuals->data_->decoration_plane=projection_for(shape->definition.visual_depth);
   }
   visuals->data_->depth.emplace(shape.get(),DepthSurface{mesh,std::move(projection)});
   const double margin=depth.pixels*(depth.parallax.x||depth.parallax.y?2:1);
@@ -424,6 +467,18 @@ Point Visuals::decoration_offset(double z,Point camera) const{
  const double fraction=1-2*std::max(0.,z);
  const auto rear=rear_offset(data_->decoration_plane,camera,data_->depth_origin);
  return {rear.x*fraction,rear.y*fraction};
+}
+
+// Graphite. Wall UVs use authored length. Camera parallax only changes the shear.
+double Visuals::step_length()const{return data_->decoration_plane.depth.pixels;}
+
+Point Visuals::extrusion_offset(double pixels,Point camera)const{
+ auto projection=data_->decoration_plane;
+ if(pixels<0)return rear_offset(projection,camera,data_->depth_origin);
+ projection.depth.pixels=pixels;
+ const double a=projection.depth.angle_degrees*3.14159265358979323846/180.;
+ projection.offset={pixels*std::cos(a),pixels*std::sin(a)};
+ return rear_offset(projection,camera,data_->depth_origin);
 }
 
 Point Visuals::depth_offset(int step,Point camera)const{
@@ -475,6 +530,7 @@ std::vector<RenderLayer> Visuals::visible_layers(const PsVectorWorld* world,doub
  for(size_t index:indices){
   const auto& shape=*shapes[index];
   const auto& definition=shape.definition;
+  if(definition.opacity==0)continue;
   if(!(definition.hidden_faces&face_bit(FaceGroup::Front)))
    groups[{float(definition.z),definition.depth_step,false}].push_back(index);
   if(data_->depth.count(&shape))
@@ -482,12 +538,29 @@ std::vector<RenderLayer> Visuals::visible_layers(const PsVectorWorld* world,doub
  }
  std::vector<RenderLayer> layers;
  layers.reserve(groups.size());
- for(auto& [key,indices]:groups)
-  layers.push_back({key.z,key.depth_step,key.walls,std::move(indices)});
+ // Composite relief after resolving its depth. Preserve the usual single opaque batch.
+ for(auto& [key,indices]:groups){
+  if(!key.walls){
+   layers.push_back({key.z,key.depth_step,false,std::move(indices)});
+   continue;
+  }
+  size_t first=0;
+  while(first<indices.size()){
+   const double opacity=shapes[indices[first]]->definition.opacity;
+   size_t end=first+1;
+   while(end<indices.size()&&shapes[indices[end]]->definition.opacity==opacity)++end;
+   if(first==0&&end==indices.size())
+    layers.push_back({key.z,key.depth_step,true,std::move(indices)});
+   else
+    layers.push_back({key.z,key.depth_step,true,std::vector<size_t>(indices.begin()+first,indices.begin()+end)});
+   first=end;
+  }
+ }
  return layers;
 }
 
 void Visuals::draw_layer(const PsVectorWorld* world,const RenderLayer& layer,double x,double y,double width,double height)const{
+ TerrainSubmission timing(data_->timers);
  const auto& prepared=visual_world(world);
  const auto shift=depth_offset(layer.depth_step,{x,y});
  const Point corner{x-width*.5-shift.x,y-height*.5-shift.y};
@@ -508,8 +581,12 @@ void Visuals::draw_layer(const PsVectorWorld* world,const RenderLayer& layer,dou
    SurfacePass material(effect?nullptr:style_for(front->first),brightness);
    ps::render::BrightnessScope boost(effect||material.active()?1.f:brightness);
    Triangles batch(front->second->image.get(),data_->scratch);
-   const auto tint=material.active()?al_map_rgba_f(.5f,.5f,1,1):effect?al_map_rgba_f(1,1,1,1):al_map_rgba_f(light,light,light,1);
-   draw_cap(batch,shape,corner,{},tint);
+   const float opacity=float(definition.opacity);
+   const float value=(effect?1.f:light)*opacity;
+   // Lit meshes encode normals in RGB. The surface pass applies alpha after lighting.
+   const auto tint=material.active()?al_map_rgba_f(.5f,.5f,1,opacity):al_map_rgba_f(value,value,value,opacity);
+   if(!mesh_enabled() || !gpu_front(data_->fronts[&shape],shape,front->second->image.get(),corner,tint))
+    draw_cap(batch,shape,corner,{},tint);
   }
   return;
  }
@@ -521,12 +598,35 @@ void Visuals::draw_layer(const PsVectorWorld* world,const RenderLayer& layer,dou
   if(found==data_->depth.end())continue;
   const auto& surface=found->second;
   const auto offset=rear_offset(surface.projection,{x,y},data_->depth_origin);
-  const auto& b=shape.bounds;
-  relief.push_back({&surface,offset});
-  left=std::min(left,b.left+std::min(0.,offset.x)-corner.x);
-  top=std::min(top,b.top+std::min(0.,offset.y)-corner.y);
-  right=std::max(right,b.right+std::max(0.,offset.x)-corner.x);
-  bottom=std::max(bottom,b.bottom+std::max(0.,offset.y)-corner.y);
+  // Keep the layer depth scale stable even when clipping removes every edge
+  // of one shape. A rear cap still requires its complete projected bounds.
+  const auto& mesh=*surface.mesh;
+  bool contributes=false;
+  auto include=[&](double px,double py){
+   left=std::min(left,px-corner.x);
+   top=std::min(top,py-corner.y);
+   right=std::max(right,px-corner.x);
+   bottom=std::max(bottom,py-corner.y);
+   contributes=true;
+  };
+  if(surface.projection.depth.rear_cap){
+   const auto& b=shape.bounds;
+   include(b.left+offset.x,b.top+offset.y);
+   include(b.right+offset.x,b.bottom+offset.y);
+  }
+  for(const auto& edge:mesh.edges){
+   if(edge.face&shape.definition.hidden_faces)continue;
+   const double facing=(edge.end.y-edge.start.y)*offset.x-(edge.end.x-edge.start.x)*offset.y;
+   if(!(facing>1e-8))continue;
+   const double x0=std::min(edge.start.x,edge.end.x)+std::min(0.,offset.x);
+   const double x1=std::max(edge.start.x,edge.end.x)+std::max(0.,offset.x);
+   const double y0=std::min(edge.start.y,edge.end.y)+std::min(0.,offset.y);
+   const double y1=std::max(edge.start.y,edge.end.y)+std::max(0.,offset.y);
+   if(x1<corner.x-1 || x0>corner.x+width+1 || y1<corner.y-1 || y0>corner.y+height+1)continue;
+   include(x0-1,y0-1);
+   include(x1+1,y1+1);
+  }
+  if(contributes)relief.push_back({&surface,offset});
   max_depth=std::max(max_depth,surface.projection.depth.pixels);
  }
  const double x0=std::max(0.,std::floor(left)),y0=std::max(0.,std::floor(top));
@@ -539,26 +639,41 @@ void Visuals::draw_layer(const PsVectorWorld* world,const RenderLayer& layer,dou
    // At wide editor zoom, the temporary target is bounded by the actual screen pixels.
    const int w=int(std::ceil(span_x*std::min(1.,al_get_bitmap_width(output)/width)));
    const int h=int(std::ceil(span_y*std::min(1.,al_get_bitmap_height(output)/height)));
+   const float opacity=float(relief.front().surface->mesh->source->definition.opacity);
+   const bool direct=opacity==1.f&&direct_terrain_target(output,width,height) &&
+       shader_get_active()==shader_get_default() &&
+       std::all_of(relief.begin(),relief.end(),[&](const ProjectedDepth& item){
+        const auto& d=item.surface->mesh->source->definition;
+        if(d.brightness!=1)return false;
+        auto found=data_->images.find(item.surface->projection.depth.side_material);
+        if(found==data_->images.end())found=data_->images.find(d.material);
+        return found!=data_->images.end() && found->second->opaque && !style_for(found->first);
+       });
    {
     ps::render::DepthTargetState state;
     auto& target=data_->depth_target;
-    prepare_depth_target(target,w,h);
-    al_set_target_bitmap(target.get());
-    ALLEGRO_TRANSFORM identity,projection;
-    al_identity_transform(&identity);al_use_transform(&identity);
-    al_identity_transform(&projection);
-    al_orthographic_transform(&projection,0,0,-1,
-           float(al_get_bitmap_width(target.get())*span_x/w),float(al_get_bitmap_height(target.get())*span_y/h),1);
-    al_use_projection_transform(&projection);
-    al_set_clipping_rectangle(0,0,w,h);
-    al_set_blender(ALLEGRO_ADD,ALLEGRO_ONE,ALLEGRO_ZERO);
+    if(direct)ps_perf_count(PS_DIRECT,1);
+    if(!direct){
+     ps_perf_count(PS_TARGETS,1);
+     ps_perf_count(PS_AREA,double(w)*h);
+     prepare_depth_target(target,w,h);
+     al_set_target_bitmap(target.get());
+     ALLEGRO_TRANSFORM identity,projection;
+     al_identity_transform(&identity);al_use_transform(&identity);
+     al_identity_transform(&projection);
+     al_orthographic_transform(&projection,0,0,-1,
+            float(al_get_bitmap_width(target.get())*span_x/w),float(al_get_bitmap_height(target.get())*span_y/h),1);
+     al_use_projection_transform(&projection);
+     al_set_clipping_rectangle(0,0,w,h);
+     al_set_blender(ALLEGRO_ADD,ALLEGRO_ONE,ALLEGRO_ZERO);
+     al_clear_to_color(al_map_rgba(0,0,0,0));
+    }
     al_set_render_state(ALLEGRO_DEPTH_TEST,1);
     al_set_render_state(ALLEGRO_DEPTH_FUNCTION,ALLEGRO_RENDER_LESS_EQUAL);
     al_set_render_state(ALLEGRO_WRITE_MASK,ALLEGRO_MASK_DEPTH|ALLEGRO_MASK_RGBA);
-    al_clear_to_color(al_map_rgba(0,0,0,0));
     al_clear_depth_buffer(1);
     require(shader_set_active(shader_get("alpha test")),"Could not activate terrain depth drawing");
-    const Point local{corner.x+x0,corner.y+y0};
+    const Point local=direct?corner:Point{corner.x+x0,corner.y+y0};
     for(const auto& item:relief){
      const auto& mesh=*item.surface->mesh;
      const auto& shape=*mesh.source;
@@ -573,6 +688,8 @@ void Visuals::draw_layer(const PsVectorWorld* world,const RenderLayer& layer,dou
      ps::render::BrightnessScope boost(effect||material.active()?1.f:brightness);
      const float light=effect?1.f:std::min(brightness,1.f);
      Triangles batch(texture->second->image.get(),data_->scratch);
+     if(gpu_relief(mesh,texture->second->image.get(),local,item.offset,rear_depth,
+                   float(depth.pixels),light,material.active(),depth.rear_cap))continue;
      if(depth.rear_cap){
       const auto tint=material.active()?al_map_rgba_f(.5f,.5f,1,1):al_map_rgba_f(light*.60f,light*.60f,light*.60f,1);
       draw_cap(batch,shape,local,item.offset,tint,rear_depth);
@@ -580,7 +697,10 @@ void Visuals::draw_layer(const PsVectorWorld* world,const RenderLayer& layer,dou
      draw_sides(batch,mesh,local,item.offset,rear_depth,float(depth.pixels),light,material.active());
     }
    }
-   al_draw_scaled_bitmap(data_->depth_target.get(),0,0,w,h,float(x0),float(y0),float(span_x),float(span_y),0);
+   if(!direct){
+    auto tint=al_map_rgba_f(opacity,opacity,opacity,opacity);
+    al_draw_tinted_scaled_bitmap(data_->depth_target.get(),tint,0,0,w,h,float(x0),float(y0),float(span_x),float(span_y),0);
+   }
   }catch(const std::exception& e){
    if(!data_->depth_failure_reported)logfile_message("Terrain extrusion unavailable: %s. Drawing the front faces.",e.what());
    data_->depth_failure_reported=true;

@@ -53,6 +53,9 @@ typedef struct {
  char template_id[129]; /* Definition identity belongs to the body, not a save session. */
  bool destroying; /* Guards direct recursive destruction while userdata remains bound. Signed: Reentry. */
  bool suspended;bool enemy_awake;double wake_distance;int training_hits;double training_damage;int motion_step,motion_facing,motion_deadline,motion_octant;bool armed_motion,armed_up,armed_down;int armed_direction;double region_distance;double roll_entry_speed,roll_angle;v2d_t ledge,hang_start;uint64_t ledge_id;point2d_t support_position;v2d_t support_velocity;bool support_solid;int support_sample_tick;uint64_t region_id;int climb_direction,climb_ready_tick;bool climb_needs_release;v2d_t region_position;
+ // Runtime displacement must not be baked into an authored placement on drag.
+ bool editor_preview;
+ v2d_t editor_live,editor_origin;
 } HostActor;
 static HostActor* slots[64];
 static bool controlled(const HostActor* h){return h&&(bsl_gameplay_enabled()?bsl_host_controlled(h->lifetime):bor_is_player(&h->a));}
@@ -323,6 +326,19 @@ static void hit_segment(BorActor* a,const BorFrame* f,bool entering,void* contex
  }
 }
 static HostActor* hero(void){for(int i=0;i<64;i++)if(slots[i]&&controlled(slots[i]))return slots[i];return NULL;}
+/* Exercise the existing death and checkpoint paths without a combat reward. Signed: President. */
+extern bool ps_lab_actor_course_check(void);
+extern bool ps_lab_actor_reset_edge(void);
+bool ps_bor_course_defeat(uint64_t lifetime){
+ if(!ps_lab_actor_course_check()||level_editmode())return false;
+ HostActor* h=hero();
+ if(!h||h->lifetime!=lifetime||h->a.health<=0||!h->a.grounded||h->a.state!=BOR_FREE)return false;
+ BorHitResult hit={0};
+ if(!bor_legacy_health_resolve(&h->a,h->a.health,BOR_HEALTH_LEGACY_COMBAT,&hit)||!hit.defeated)return false;
+ die(h);
+ return h->a.state==BOR_DEAD;
+}
+static void checkpoint_rebase_camera(HostActor* player);
 static void reconstruct_actor(HostActor* h,double x,double y,int hp,bool preserve_ids){
  unsigned serial=h->a.serial;int model=h->a.model_index;double sx=h->a.spawn_x,sy=h->a.spawn_y;
  uint64_t action=h->a.action_id,epoch=h->a.epoch;
@@ -335,6 +351,34 @@ static void reconstruct_actor(HostActor* h,double x,double y,int hp,bool preserv
  input_reset(h->drive_input);apply_physics(h);
  if(preserve_ids){bor_start(&h->a,hp>0?"idle":"fall",hp>0?BOR_FREE:BOR_DEAD,NULL,NULL);if(hp<=0){h->a.state=BOR_DEAD;h->a.active=false;}render_frame(h);}
  else start(h,"idle",BOR_FREE);
+}
+/* Signed Graphite. The scene writer persists entity-manager coordinates.
+ * Present those same coordinates to picking, dragging, and undo. On resume,
+ * restore an unmoved actor to its suspended gameplay position before rebase. */
+void bsl_bor_editor_preview(surgescript_object_t* manager,bool entering){
+ if(!manager)return;
+ for(int i=0;i<64;i++){
+  HostActor* h=slots[i];
+  if(!h||!h->entity||h->destroying||surgescript_object_is_killed(h->entity))continue;
+  if(!entering&&!h->editor_preview)continue;
+  const surgescript_objecthandle_t handle=surgescript_object_handle(h->entity);
+  if(!entitymanager_has_entity_info(manager,handle)||!entitymanager_is_entity_persistent(manager,handle))
+   continue;
+  const v2d_t origin=entitymanager_get_entity_spawn_point(manager,handle);
+  if(entering){
+   if(h->editor_preview||surgescript_object_has_tag(h->entity,"detached"))continue;
+   h->editor_live=scripting_util_world_position(h->entity);
+   h->editor_origin=origin;
+   h->editor_preview=true;
+   scripting_util_set_world_position(h->entity,origin);
+  }else{
+   h->editor_preview=false;
+   if(origin.x==h->editor_origin.x&&origin.y==h->editor_origin.y)
+    scripting_util_set_world_position(h->entity,h->editor_live);
+   else
+    scripting_util_set_world_position(h->entity,origin);
+  }
+ }
 }
 void bsl_bor_editor_origin(const surgescript_object_t* entity,float x,float y){
  if(!level_editmode()||!isfinite(x)||!isfinite(y))return;
@@ -853,8 +897,8 @@ static void tick_world(void){
  if(bsl_host_player_assembly_waiting())return;
  if(!controls){controls=input_create_user("bor");test_mode=getenv("BOR_POC_TEST")!=NULL;load_sounds();}
  ALLEGRO_KEYBOARD_STATE keys;if(ps_lab_automatic())memset(&keys,0,sizeof keys);else al_get_keyboard_state(&keys);
- if(pressed(&keys,ALLEGRO_KEY_R)&&!bsl_shell_keyboard())reset_requested=true;
- if(reset_requested){reset_requested=false;reset_all();}
+ if(ps_lab_actor_reset_edge()||(pressed(&keys,ALLEGRO_KEY_R)&&!bsl_shell_keyboard()))reset_requested=true;
+ if(reset_requested){reset_requested=false;reset_all();checkpoint_rebase_camera(hero());}
  world_time+=1.0/60;total_frames++;
  bool ui_waiting=prepare_ledge_ui(&keys);
  for(int i=0;i<64;i++)if(slots[i]){hearing_sense(slots[i]);bsl_acoustic_reaction_move(slots[i]->lifetime,slots[i]->a.x,slots[i]->a.y-slots[i]->a.model->soft_height);}
@@ -1175,7 +1219,6 @@ bool bsl_bor_checkpoint_spot(uint64_t actor,double x,double y,bool require_suppo
  }
  physicsactor_destroy(probe.body);if(query)level_checkpoint_terrain_destroy(query);return found;
 }
-static void checkpoint_rebase_camera(HostActor* player);
 bool bsl_bor_teleport_site(uint64_t id,double* x,double* y){char key[17];snprintf(key,sizeof key,"%016llx",(unsigned long long)id);surgescript_object_t* e=level_get_entity_by_id(key);if(!e||strcmp(surgescript_object_name(e),"BSL Teleporter"))return false;v2d_t p=scripting_util_world_position(e);*x=p.x;*y=p.y;return true;}
 /* A validated snapshot: bad trusted-script values refuse travel instead of changing native geometry. */
 bool bsl_bor_teleport_live(uint64_t id,BslDoorLive* out){

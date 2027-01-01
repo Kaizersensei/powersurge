@@ -443,6 +443,7 @@ static const char* random_path(char prefix);
 
 /* internal data */
 static bool use_depth_buffer = false;
+bool renderqueue_owns_depth(void){ return use_depth_buffer; }
 static shader_t* internal_shader = NULL;
 static renderqueue_entry_t* buffer = NULL; /* storage */
 static int* sorted_indices = NULL; /* a permutation of 0, 1, ... n-1, where n = buffer_size */
@@ -1321,7 +1322,7 @@ int ypos_waterfg(renderable_t r) { return 0; } /* not needed */
 bool is_translucent_player(renderable_t r) { return true; /* invincibility stars, shields, maybe even the sprite itself... */ }
 bool is_translucent_item(renderable_t r) { return false; }
 bool is_translucent_object(renderable_t r) { return false; }
-bool is_translucent_brick(renderable_t r) { return false; }
+bool is_translucent_brick(renderable_t r) { return brick_opacity(r.brick)<1.0; }
 bool is_translucent_brick_mask(renderable_t r) { return false; }
 bool is_translucent_brick_debug(renderable_t r) { return false; }
 bool is_translucent_brick_path(renderable_t r) { return false; }
@@ -1541,7 +1542,7 @@ void render_waterfg(renderable_t r, v2d_t camera_position)
     waterfx_render_fg(camera_position);
 }
 
-void renderqueue_enqueue_walls(void){for(unsigned i=0;i<ps_walls_count();++i){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}}
+void renderqueue_enqueue_walls(void){for(unsigned i=0;i<ps_walls_render_count();++i){renderqueue_entry_t entry={.renderable.index=i,.vtable=&VTABLE[TYPE_WALL]};enqueue(&entry);}}
 void renderqueue_enqueue_visual_props(void){
     const size_t count=ps_scene_props_layers();
     for(size_t i=0;i<count;++i){

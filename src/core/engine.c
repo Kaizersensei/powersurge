@@ -25,6 +25,8 @@
 #include <locale.h>
 #include <time.h>
 #include "engine.h"
+#include <stdlib.h>
+#include "../vector_terrain/frame_metrics.h"
 #include "../presentation/video_presentation.h"
 #include "global.h"
 #include "scene.h"
@@ -226,13 +228,18 @@ void engine_mainloop()
     engine_add_event_listener(ALLEGRO_EVENT_TIMER, &is_ready_to_draw, a5_handle_timer_event);
     al_start_timer(a5_timer);
 
-    /* game loop */
+    ps_perf_reset();
+    unsigned pending_events = 0;
     while(!wants_to_quit && !wants_to_restart && !scenestack_empty()) {
         const scene_t* scene = scenestack_top();
 
         /* handle events & update game logic */
         al_wait_for_event(a5_event_queue, &event);
         if(ps_lab_automatic() && ((event.type >= ALLEGRO_EVENT_JOYSTICK_AXIS && event.type <= ALLEGRO_EVENT_MOUSE_WARPED) || (event.type >= ALLEGRO_EVENT_TOUCH_BEGIN && event.type <= ALLEGRO_EVENT_TOUCH_CANCEL))) continue;
+        ++pending_events;
+        if(event.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN || event.type == ALLEGRO_EVENT_KEY_DOWN ||
+           event.type == ALLEGRO_EVENT_MOUSE_AXES)
+            ps_perf_input(event.any.timestamp);
         bsl_shell_event(&event);
         call_event_listeners(&event);
 
@@ -242,10 +249,15 @@ void engine_mainloop()
             continue;
 
         /* render */
-        if(can_draw && is_ready_to_draw && al_is_event_queue_empty(a5_event_queue)) {
+        /* Graphite. Bound deferral once a timer has produced a drawable state.
+           Leave queued events in order, including button and key transitions. */
+        if(can_draw && is_ready_to_draw && (pending_events >= 64 || al_is_event_queue_empty(a5_event_queue))) {
+            double render_start = al_get_time();
             current_scene->render();
             fadefx_update();
             video_render(render_overlay);
+            ps_perf_end(render_start, pending_events);
+            pending_events = 0;
             screenshot_update();
             is_ready_to_draw = false;
         }
@@ -1059,21 +1071,105 @@ void a5_handle_timer_event(const ALLEGRO_EVENT* event, void* data)
     bool* is_ready_to_draw = (bool*)data;
 
     /* update the managers */
+    double start = al_get_time();
     timer_update();
     audio_update();
     mobilegamepad_update();
     input_update();
+    double gc = al_get_time();
     clean_garbage();
+    double shell = al_get_time();
 
     /* update the current scene */
     scene_t* current_scene = scenestack_top();
     bsl_shell_tick(current_scene == storyboard_get_scene(SCENE_LEVEL));
+    double simulation = al_get_time();
     current_scene->update();
+    ps_perf_tick(start,gc,shell,simulation);
     ps_lab_tick();
     *is_ready_to_draw = true;
 
     /* prevent locking */
     ALLEGRO_EVENT next_event;
     while(al_peek_next_event(a5_event_queue, &next_event) && next_event.type == ALLEGRO_EVENT_TIMER && next_event.timer.source == event->timer.source)
-        al_drop_next_event(a5_event_queue);
+        { al_drop_next_event(a5_event_queue); ps_perf_count(PS_DROPPED,1); }
+}
+
+// Graphite. Fixed frame history. Sorting is confined to the diagnostics reader.
+#define PS_HISTORY 3600
+static double ps_history[PS_HISTORY][PS_COLUMNS], ps_current[PS_COLUMNS];
+static unsigned ps_frames, ps_cursor;
+static double ps_previous, ps_input_time;
+
+void ps_perf_reset(void)
+{
+    ps_frames = ps_cursor = 0;
+    memset(ps_history,0,sizeof ps_history);
+    ps_previous = ps_input_time = 0;
+    for(int i=0;i<PS_COLUMNS;i++) ps_current[i]=0;
+}
+void ps_perf_input(double stamp) { if(!ps_input_time) ps_input_time=stamp; }
+void ps_perf_count(int field,double value) { ps_current[field]+=value; }
+void ps_perf_add(int field,double seconds) { ps_current[field]+=1000*seconds; }
+void ps_perf_tick(double start,double gc,double shell,double simulation)
+{
+    ps_perf_add(PS_MANAGERS,gc-start);
+    ps_perf_add(PS_GC,shell-gc);
+    ps_perf_add(PS_UI,simulation-shell);
+    ps_perf_add(PS_SIM,al_get_time()-simulation);
+}
+void ps_perf_end(double start,unsigned events)
+{
+    double now=al_get_time();
+    ps_perf_add(PS_RENDER,now-start);
+    if(ps_previous) ps_perf_add(PS_FRAME,now-ps_previous);
+    if(ps_input_time) ps_perf_add(PS_INPUT,now-ps_input_time);
+    ps_previous=now;
+    ps_input_time=0;
+    ps_current[PS_EVENTS]=events;
+    for(int i=0;i<PS_COLUMNS;i++) {
+        ps_history[ps_cursor][i]=ps_current[i];
+        ps_current[i]=0;
+    }
+    ps_cursor=(ps_cursor+1)%PS_HISTORY;
+    if(ps_frames<PS_HISTORY) ++ps_frames;
+}
+static int ps_compare_times(const void* a,const void* b)
+{
+    double x=*(const double*)a,y=*(const double*)b;
+    return (x>y)-(x<y);
+}
+void ps_perf_overruns(unsigned* late,unsigned* severe)
+{
+    *late=*severe=0;
+    for(unsigned i=0;i<ps_frames;i++){
+        double ms=ps_history[i][PS_FRAME];
+        *late+=ms>1000./60.;
+        *severe+=ms>1000./30.;
+    }
+}
+unsigned ps_perf_history(double* frames)
+{
+    if(frames) {
+        for(unsigned j=0;j<ps_frames;j++)
+            memcpy(frames+j*PS_COLUMNS,ps_history[(ps_cursor+PS_HISTORY-ps_frames+j)%PS_HISTORY],sizeof(ps_current));
+    }
+    return ps_frames;
+}
+void ps_perf_snapshot(double* latest,double* median,double* p95,double* p99,double* worst)
+{
+    double samples[PS_HISTORY];
+    for(int i=0;i<PS_COLUMNS;i++){
+        unsigned count=0;
+        for(unsigned j=0;j<ps_frames;j++){
+            double v=ps_history[j][i];
+            if(v>0 || (i!=PS_INPUT && i!=PS_GPU && i!=PS_FRAME)) samples[count++]=v;
+        }
+        qsort(samples,count,sizeof(double),ps_compare_times);
+        latest[i]=ps_history[(ps_cursor+PS_HISTORY-1)%PS_HISTORY][i];
+        median[i]=count?samples[(count-1)/2]:0;
+        p95[i]=count?samples[(count-1)*95/100]:0;
+        p99[i]=count?samples[(count-1)*99/100]:0;
+        worst[i]=count?samples[count-1]:0;
+    }
 }

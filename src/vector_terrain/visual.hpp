@@ -16,7 +16,10 @@ class Visuals {
 public:
  static std::unique_ptr<Visuals> prepare(const PsVectorWorld*,const std::string& materials,const Visuals* previous=nullptr);
  ~Visuals();
+ void discard_gpu();
  Point decoration_offset(double z,Point camera) const;
+ double step_length()const;
+ Point extrusion_offset(double pixels,Point camera)const;
  Point depth_offset(int step,Point camera) const;
  std::vector<size_t> projected_fronts(const PsVectorWorld*,double left,double top,double right,double bottom,Point camera) const;
  std::vector<size_t> visible_shapes(const PsVectorWorld*,double left,double top,double right,double bottom) const;

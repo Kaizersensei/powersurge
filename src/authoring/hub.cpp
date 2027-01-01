@@ -13,6 +13,7 @@ extern "C" {
 #include "../ui/icons.hpp"
 // EasyRPG original database layouts adapted to the shared shell. Signed: President.
 #include "hub.h"
+#include "../labs/portable.h"
 #include "documents.hpp"
 #include "asset_migration.hpp"
 #include "dialogue.hpp"
@@ -61,6 +62,17 @@ extern "C" bool ps_lab_test_project(const char*);
 extern "C" void ps_lab_retain_authoring(const char*);
 namespace {
 using namespace ps::authoring;
+// Graphite. Only cache parsed data. Conflict checks still compare the disk bytes.
+const Json& cached_level_document(const Document& doc){
+ static std::string source;
+ static Json record;
+ if(record.is_null() || source!=doc.source){
+  auto next=parse(doc.source);
+  source=doc.source;
+  record=std::move(next);
+ }
+ return record;
+}
 std::optional<ps::asset_migration::Preview> asset_migration_preview;bool asset_migration_open=false;
 bool visible=false,close_request=false,source_view=false,reference_window=false;std::string selected,section="Items",message;std::unique_ptr<Workspace> workspace;
 bool create_popup=false,prefab_create_popup=false;std::string prefab_create_name="New prefab",prefab_create_key="new-prefab";std::string create_name="New level",create_key="new-level",create_parent,open_source_id;unsigned long long open_source_generation=0;
@@ -73,7 +85,11 @@ std::string kind(){return section=="Prefabs"?"prefab":section=="Backgrounds"?"ba
 void guarded(const std::function<void()>& action){try{action();}catch(const std::exception& e){message=e.what();bsl_shell_note("database",e.what(),2);}}
 std::unique_ptr<Workspace> mount(const fs::path& root){
  fs::path cache;if(ps_lab_active())cache=fs::u8path(ps_lab_preferences()).parent_path()/"database-drafts";
- else {const char* local=std::getenv("LOCALAPPDATA");if(!local)throw std::runtime_error("No local recovery folder");uint64_t hash=14695981039346656037ULL;for(unsigned char c:root.u8string()){hash^=c;hash*=1099511628211ULL;}cache=fs::u8path(local)/"PowerSurge/authoring"/std::to_string(hash);}
+ else {
+  uint64_t hash=14695981039346656037ULL;
+  for(unsigned char c:root.u8string()){hash^=c;hash*=1099511628211ULL;}
+  cache=fs::u8path(ps_portable_data())/"authoring"/std::to_string(hash);
+ }
  return std::make_unique<Workspace>(root,cache);
 }
 std::string section_for(const std::string& type){return type=="prefab"?"Prefabs":type=="background_composition"?"Backgrounds":type=="background_layer_template"?"Background Layers":(type=="sky_profile"||type=="sky")?"Skies":(type=="terrain_material_library"||type=="material-library")?"Terrain":type=="light"?"Lights":(type=="lighting_profile"||type=="lighting")?"Lighting":(type=="shader_profile"||type=="shader")?"Shader Profiles":type=="level"?"Levels":type=="sequence"?"Sequences":type=="field"?"Fields":type=="dialogue"?"Dialogue & Choices":type=="effect"?"Effects":type=="switch"?"Switches":type=="variable"?"Variables":type=="event"?"Common Events":type=="item"?"Items":"";}
@@ -81,7 +97,20 @@ void attach(){if(workspace&&fs::exists(workspace->root()/"database/project.json"
 std::string request_text(const char* value,size_t limit,bool required=false){if(!value){if(required)throw std::runtime_error("Required request field missing");return {};}
  size_t n=0;for(;n<=limit&&value[n];++n)if(static_cast<unsigned char>(value[n])<32)throw std::runtime_error("Control character in editor request");if(n>limit||(required&&!n))throw std::runtime_error("Invalid editor request field length");return std::string(value,n);}
 
-bool editing_current(){auto* game=asset_gamedir();return workspace&&game&&fs::canonical(fs::u8path(game))==workspace->root();}
+bool editing_current(){
+ auto* game=asset_gamedir();
+ if(!workspace||!game)return false;
+ static std::string last_path;
+ static fs::path canonical;
+ static double expires=0;
+ const double now=al_get_time();
+ if(last_path!=game || now>=expires || now<expires-.25){
+  canonical=fs::canonical(fs::u8path(game));
+  last_path=game;
+  expires=now+.25;
+ }
+ return canonical==workspace->root();
+}
 void retain(){if(ps_lab_active()&&workspace&&workspace->dirty()&&!ps_lab_retain_project(workspace->root().u8string().c_str(),"Database work and draft recovery retained"))throw std::runtime_error("Cannot retain this authoring project; draft preserved. Reopen its owned source session before saving.");}
 void save(Document& d){retain();workspace->save(d);if(d.error.empty())message="Saved "+d.id+". Start a new test to use saved definitions.";retain();if(editing_current())ps_lab_mark_saved();}
 void disabled_text(const char* label,const char* value,const char* reason){ImGui::BeginDisabled();ImGui::Text("%s: %s",label,value);ImGui::EndDisabled();if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("%s",reason);}
@@ -232,7 +261,7 @@ void prefab_form(Json& record,const Document& document){
  ImGui::BeginDisabled(!capture_ready);if(ps::ui::icon_button("Capture selected terrain"))guarded([&]{std::string parent;for(auto& node:record.at("nodes"))if(node.value("id",std::string{})==selected_member&&node.value("kind",std::string{})=="group")parent=selected_member;const char* capture=bsl_shell_vector_capture();if(!capture)throw std::runtime_error("Terrain capture failed; check the editor log");std::string snapshot=capture;const char* scene=level_file();auto* level=scene?world_snapshot().levels.by_scene(scene):nullptr;if(!level)throw std::runtime_error("Register the current level before capture");Json copy=record;prefab_capture_source_level(copy,level->id);auto id=prefab_capture_terrain(copy,parent,snapshot);workspace->finish_edits();record=std::move(copy);selected_member=id;});ImGui::EndDisabled();
  if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("Select vector shapes with Pick in this project's open level, then open the database. Captures the current terrain draft without changing it.");
  bool decoration_ready=editing_current()&&level_selection.editing&&level_selection.tool==0&&level_selection.selection_kind==BSL_SELECTION_DECORATION;
- ImGui::BeginDisabled(!decoration_ready);if(ps::ui::icon_button("Capture selected decoration"))guarded([&]{std::string parent;for(auto& node:record.at("nodes"))if(node.value("id",std::string{})==selected_member&&node.value("kind",std::string{})=="group")parent=selected_member;BslPrefabDecorationCapture capture{};if(!bsl_shell_capture_decoration(&capture))throw std::runtime_error("Select a folder-based decoration; finish any drag before capture");if(!prefab_decoration_path(capture.source))throw std::runtime_error("Decoration is not a project-folder PNG");auto path=workspace->root();for(const auto& part:fs::u8path(capture.source)){path/=part;if(background_asset_link(path))throw std::runtime_error("Linked image refused");}if(!fs::is_regular_file(path))throw std::runtime_error("Decoration image is not in this project; add it before capture");const char* scene=level_file();auto* level=scene?world_snapshot().levels.by_scene(scene):nullptr;if(!level)throw std::runtime_error("Register the current level before capture");Json copy=record;prefab_capture_source_level(copy,level->id);auto id=prefab_capture_decoration_at(copy,parent,capture.source,capture.name,capture.z,capture.brightness,capture.flip_x,capture.flip_y,{capture.x,capture.y});copy["nodes"].back()["depth_step"]=capture.depth_step;prefab_capture_decoration_orientation(copy["nodes"].back(),capture.quarter_turns,capture.image_width,capture.image_height);workspace->finish_edits();record=std::move(copy);selected_member=id;});ImGui::EndDisabled();
+ ImGui::BeginDisabled(!decoration_ready);if(ps::ui::icon_button("Capture selected decoration"))guarded([&]{std::string parent;for(auto& node:record.at("nodes"))if(node.value("id",std::string{})==selected_member&&node.value("kind",std::string{})=="group")parent=selected_member;BslPrefabDecorationCapture capture{};if(!bsl_shell_capture_decoration(&capture))throw std::runtime_error("Select a folder-based decoration; finish any drag before capture");if(!prefab_decoration_path(capture.source))throw std::runtime_error("Decoration is not a project-folder PNG");auto path=workspace->root();for(const auto& part:fs::u8path(capture.source)){path/=part;if(background_asset_link(path))throw std::runtime_error("Linked image refused");}if(!fs::is_regular_file(path))throw std::runtime_error("Decoration image is not in this project; add it before capture");const char* scene=level_file();auto* level=scene?world_snapshot().levels.by_scene(scene):nullptr;if(!level)throw std::runtime_error("Register the current level before capture");Json copy=record;prefab_capture_source_level(copy,level->id);auto id=prefab_capture_decoration_at(copy,parent,capture.source,capture.name,capture.z,capture.brightness,capture.flip_x,capture.flip_y,{capture.x,capture.y});copy["nodes"].back()["opacity"]=capture.opacity;copy["nodes"].back()["depth_step"]=capture.depth_step;prefab_capture_decoration_orientation(copy["nodes"].back(),capture.quarter_turns,capture.image_width,capture.image_height);workspace->finish_edits();record=std::move(copy);selected_member=id;});ImGui::EndDisabled();
  if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("Select a project-folder decoration with Pick. Captures a copy at its position relative to the prefab capture anchor.");
  struct AnchorRequest {std::string key,level,source;double x=0,y=0;};static AnchorRequest anchor_request;
  if(record.contains("capture_anchor")){const auto& a=record.at("capture_anchor");ImGui::TextDisabled("Capture origin: %.2f, %.2f px | Level: %s",a.at(0).get<double>(),a.at(1).get<double>(),record.value("capture_level",std::string("not assigned")).c_str());}
@@ -381,12 +410,12 @@ void render_smoke_tick(){
 }
 }
 extern "C" bool ps_hub_wall_display_properties(float* z,double* brightness){
- if(!wall_window||!workspace||!z||!brightness)return false;
+ if(!wall_window||!wall_has_selection||!workspace||!z||!brightness)return false;
  try{auto rows=wall_layout(parse(wall_document()->source))["instances"];if(wall_selected<0||wall_selected>=int(rows.size()))return false;auto& row=rows[wall_selected];*z=float(row.value("z",0.0));*brightness=brightness_read(row);return true;}catch(...){return false;}
 }
 extern "C" int ps_hub_wall_tree_count(){try{if(!workspace||!world_snapshot().levels.by_scene(level_file()))return 0;auto d=wall_document();return int(wall_layout(parse(d->source))["instances"].size());}catch(...){return 0;}}
-extern "C" bool ps_hub_wall_tree_info(int index,char* label,int capacity,bool* selected){try{if(!label||capacity<1||!selected)return false;auto rows=wall_layout(parse(wall_document()->source))["instances"];if(index<0||index>=int(rows.size()))return false;auto name=rows[index].value("name",std::string("Wall"));snprintf(label,capacity,"%s",name.c_str());*selected=wall_window&&wall_selected==index;return true;}catch(...){return false;}}
-extern "C" bool ps_hub_wall_tree_action(int index,int operation,int grid){try{auto d=wall_document();auto layout=wall_layout(parse(d->source));auto& rows=layout["instances"];if(index<0||index>=int(rows.size())||operation<0||operation>2)return false;wall_window=true;wall_operation=0;wall_selected=index;wall_remember_texture(rows[index].value("source",std::string()));wall_scan();wall_refresh_thumb=true;if(operation==1){auto copy=rows[index];copy["id"]=wall_id();copy["name"]=copy.value("name",std::string("Wall"))+" copy";copy["rect"][0]=copy["rect"][0].get<int>()+std::max(1,grid);copy["rect"][1]=copy["rect"][1].get<int>()+std::max(1,grid);rows.push_back(copy);wall_selected=int(rows.size())-1;}else if(operation==2){rows.erase(rows.begin()+index);wall_selected=std::max(0,index-1);}if(operation){wall_edit(d,layout);workspace->finish_edits();wall_queue();}bsl_shell_submit("tool",0);return true;}catch(const std::exception& e){bsl_shell_note("walls",e.what(),2);return false;}}
+extern "C" bool ps_hub_wall_tree_info(int index,char* label,int capacity,bool* selected){try{if(!label||capacity<1||!selected)return false;auto rows=wall_layout(parse(wall_document()->source))["instances"];if(index<0||index>=int(rows.size()))return false;auto name=rows[index].value("name",std::string("Wall"));snprintf(label,capacity,"%s",name.c_str());*selected=wall_window&&wall_has_selection&&wall_selected==index;return true;}catch(...){return false;}}
+extern "C" bool ps_hub_wall_tree_action(int index,int operation,int grid){try{auto d=wall_document();auto layout=wall_layout(parse(d->source));auto& rows=layout["instances"];if(index<0||index>=int(rows.size())||operation<0||operation>2)return false;wall_select_for_pick(index);wall_inspected_source=rows[index].value("source",std::string());wall_scan();wall_refresh_thumb=true;if(operation==1){auto copy=rows[index];copy["id"]=wall_id();copy["name"]=copy.value("name",std::string("Wall"))+" copy";copy["rect"][0]=copy["rect"][0].get<int>()+std::max(1,grid);copy["rect"][1]=copy["rect"][1].get<int>()+std::max(1,grid);rows.push_back(copy);wall_selected=int(rows.size())-1;}else if(operation==2){rows.erase(rows.begin()+index);wall_selected=std::max(0,index-1);wall_has_selection=false;}if(operation){wall_edit(d,layout);workspace->finish_edits();wall_queue();}bsl_shell_submit("tool",0);return true;}catch(const std::exception& e){bsl_shell_note("walls",e.what(),2);return false;}}
 extern "C" bool ps_hub_wall_test_handle_point(float* x,float* y){if(!ps_lab_automatic()||!x||!y)return false;try{BgEditorView view{};if(!level_background_editor_view(&view))return false;auto layout=ps::walls::decode(wall_layout(parse(wall_document()->source)));if(wall_selected<0||wall_selected>=int(layout.walls.size()))return false;auto& wall=layout.walls[wall_selected];wall_test_resize_before=wall.rect.w;auto point=wall_handle_points(view,wall.rect)[4];*x=point.x;*y=point.y;return true;}catch(...){return false;}}
 extern "C" int ps_hub_wall_check(int phase,char* error,unsigned capacity){return wall_native_check(phase,error,capacity);}
 extern "C" void ps_hub_background_picker_restore(const char* source,const char* filter){std::string value=source?source:"";if(value.empty()||ps::background::authoring_source_path(value))background_preferred_source=value;background_asset_search=filter?std::string(filter).substr(0,255):std::string{};}
@@ -394,14 +423,20 @@ extern "C" const char* ps_hub_background_picker_source(){return background_prefe
 extern "C" const char* ps_hub_background_picker_filter(){return background_asset_search.c_str();}
 extern "C" void ps_hub_wall_preference_restore(const char* value){std::string source=value?value:"";if(source.empty()||ps::walls::source_path(source)){wall_preferred_texture=source;wall_texture=source;wall_refresh_thumb=true;}}
 extern "C" const char* ps_hub_wall_preference(){return wall_preferred_texture.c_str();}
-extern "C" void ps_hub_wall_toggle(){guarded([&]{wall_window=!wall_window;if(wall_window){bsl_shell_submit("tool",0);wall_document();wall_scan();wall_gesture.reset();wall_auto_mark();}});}
+extern "C" void ps_hub_wall_toggle(){guarded([&]{wall_gesture.reset();
+ if(wall_tool_active){wall_tool_active=false;wall_operation=0;wall_window=wall_has_selection;return;}
+ wall_document();wall_scan();bsl_shell_submit("tool",0);
+ wall_window=wall_tool_active=true;
+ wall_operation=wall_has_selection?0:1;
+ wall_status.clear();});}
 extern "C" void ps_hub_wall_frame(){wall_form();}
 extern "C" void ps_hub_wall_controls(){wall_canvas_controls();}
 extern "C" void ps_hub_wall_maintain(){if(wall_window)guarded(wall_maintain);}
-extern "C" bool ps_hub_wall_open(){return wall_window;}
+extern "C" bool ps_hub_wall_open(){return wall_tool_active;}
+extern "C" bool ps_hub_wall_selected(){return wall_window&&wall_has_selection;}
 extern "C" bool ps_hub_wall_history(bool redo){if(!wall_window)return false;try{wall_gesture.reset();auto d=wall_document();bool changed=redo?workspace->redo(*d):workspace->undo(*d);if(changed)wall_queue();else bsl_shell_note("walls",redo?"Nothing to redo.":"Nothing to undo.",0);}catch(const std::exception& e){bsl_shell_note("walls",e.what(),2);}return true;}
-extern "C" bool ps_hub_wall_sample(float x,float y){if(!wall_window)return false;guarded([&]{BgEditorView view{};if(!level_background_editor_view(&view))return;auto layout=ps::walls::decode(wall_layout(parse(wall_document()->source)));auto point=wall_world(view,{x,y});for(int i=int(layout.walls.size())-1;i>=0;i--)if(ps::walls::contains(layout.walls[i],int(point.x),int(point.y))){wall_selected=i;wall_remember_texture(layout.walls[i].source);wall_refresh_thumb=true;break;}});return true;}
-extern "C" bool ps_hub_wall_pick_world(float x,float y){bool hit=false;guarded([&]{if(!std::isfinite(x)||!std::isfinite(y)||!world_snapshot().levels.by_scene(level_file()))return;auto d=wall_document();auto decoded=ps::walls::decode(wall_layout(parse(d->source)));int best=-1;for(int i=0;i<int(decoded.walls.size());++i){auto& w=decoded.walls[i];if(!ps::walls::contains(w,int(std::floor(x)),int(std::floor(y))))continue;if(best<0||w.z>decoded.walls[best].z||(w.z==decoded.walls[best].z&&w.depth_step<=decoded.walls[best].depth_step))best=i;}if(best<0)return;BgEditorView view{};if(!level_background_editor_view(&view))return;wall_window=true;wall_operation=0;wall_selected=best;wall_remember_texture(decoded.walls[best].source);wall_scan();wall_refresh_thumb=true;BslShellState state{};bsl_shell_snapshot(&state);auto mouse=ImGui::GetIO().MousePos;wall_gesture=WallGesture{workspace->root().u8string(),d->id,d->source,view,mouse,mouse,0,best,-1,std::max(1,state.grid),wall_snap_enabled,decoded.walls[best].rect};hit=true;});return hit;}
+extern "C" bool ps_hub_wall_sample(float x,float y){if(!wall_window)return false;guarded([&]{BgEditorView view{};if(!level_background_editor_view(&view))return;auto layout=ps::walls::decode(wall_layout(parse(wall_document()->source)));auto point=wall_world(view,{x,y});for(int i=int(layout.walls.size())-1;i>=0;i--)if(ps::walls::contains(layout.walls[i],int(point.x),int(point.y))){wall_remember_texture(layout.walls[i].source);wall_refresh_thumb=true;break;}});return true;}
+extern "C" bool ps_hub_wall_pick_world(float x,float y){bool hit=false;guarded([&]{if(!std::isfinite(x)||!std::isfinite(y)||!world_snapshot().levels.by_scene(level_file()))return;auto d=wall_document();auto decoded=ps::walls::decode(wall_layout(parse(d->source)));int best=-1;for(int i=0;i<int(decoded.walls.size());++i){auto& w=decoded.walls[i];if(!ps::walls::contains(w,int(std::floor(x)),int(std::floor(y))))continue;if(best<0||w.z>decoded.walls[best].z||(w.z==decoded.walls[best].z&&w.depth_step<=decoded.walls[best].depth_step))best=i;}if(best<0)return;BgEditorView view{};if(!level_background_editor_view(&view))return;wall_select_for_pick(best);wall_inspected_source=decoded.walls[best].source;wall_scan();wall_refresh_thumb=true;BslShellState state{};bsl_shell_snapshot(&state);auto mouse=ImGui::GetIO().MousePos;wall_gesture=WallGesture{workspace->root().u8string(),d->id,d->source,view,mouse,mouse,0,best,-1,std::max(1,state.grid),wall_snap_enabled,decoded.walls[best].rect};hit=true;});return hit;}
 extern "C" bool ps_hub_wall_view(bool canvas,bool focus,bool navigation,bool* handled){bool hotkeys=false,result=wall_window&&bsl_cell_editor_active();guarded([&]{result=wall_view(canvas,focus,navigation,hotkeys);});if(handled)*handled=hotkeys;return result;}
 namespace { void prefab_refresh_assets(); }
 extern "C" void ps_hub_refresh_asset_lists(){
@@ -417,7 +452,7 @@ extern "C" void ps_hub_refresh_asset_lists(){
 }
 extern "C" void ps_hub_wall_tick(){wall_tick();}
 extern "C" void ps_hub_wall_thumbs_collect(){for(auto* bitmap:wall_retired_thumbs)al_destroy_bitmap(bitmap);wall_retired_thumbs.clear();}
-extern "C" void ps_hub_wall_detach(){wall_window=false;wall_gesture.reset();wall_pending.reset();wall_auto=false;wall_displayed.clear();wall_display_revision=0;wall_retire_thumb();wall_retire_list();wall_thumb_source.clear();wall_images.clear();wall_refresh_thumb=false;}
+extern "C" void ps_hub_wall_detach(){wall_window=wall_tool_active=wall_has_selection=false;wall_inspected_source.clear();wall_operation=0;wall_gesture.reset();wall_pending.reset();wall_auto=false;wall_displayed.clear();wall_display_revision=0;wall_retire_thumb();wall_retire_list();wall_thumb_source.clear();wall_images.clear();wall_refresh_thumb=false;}
 extern "C" void ps_hub_background_tick(){
  background_property_tick();
  if(!background_pending)return;auto request=std::move(*background_pending);background_pending.reset();
@@ -610,7 +645,7 @@ extern "C" void ps_hub_prefab_palette(bool readonly){
 extern "C" void ps_hub_prefab_draft_preview(){
  if(!workspace||pending_prefab_place.active)return;std::string context;
  try{
-  if(!editing_current())return;const char* scene=level_file();const auto& registry=world_snapshot();auto* level=scene?registry.levels.by_scene(scene):nullptr;if(!level)return;context=workspace->root().u8string()+"/"+level->id;auto doc=workspace->open(level->id);auto record=parse(doc->source);const auto& props=record.at("properties");auto saved=registry.prefab_placements.find(level->id);bool has_saved=saved!=registry.prefab_placements.end()&&!saved->second.empty();bool has_draft=false;if(props.contains("prefab_placements")){const auto& rows=props.at("prefab_placements");if(!rows.is_array())throw std::runtime_error("Invalid prefab placement list");has_draft=!rows.empty();}if(!has_saved&&!has_draft){prefab_draft_preview={};return;}
+  if(!editing_current())return;const char* scene=level_file();const auto& registry=world_snapshot();auto* level=scene?registry.levels.by_scene(scene):nullptr;if(!level)return;context=workspace->root().u8string()+"/"+level->id;auto doc=workspace->open(level->id);const auto& record=cached_level_document(*doc);const auto& props=record.at("properties");auto saved=registry.prefab_placements.find(level->id);bool has_saved=saved!=registry.prefab_placements.end()&&!saved->second.empty();bool has_draft=false;if(props.contains("prefab_placements")){const auto& rows=props.at("prefab_placements");if(!rows.is_array())throw std::runtime_error("Invalid prefab placement list");has_draft=!rows.empty();}if(!has_saved&&!has_draft){prefab_draft_preview={};return;}
   struct Change {Json item;std::shared_ptr<Document> definition;};std::vector<Change> changed;std::vector<std::tuple<std::string,std::string,std::string,bool,bool>> versions;std::set<std::string> seen,seen_placements,stale;size_t removed=0;
   std::map<std::string,const LinkedPrefabPlacement*> indexed;if(saved!=registry.prefab_placements.end())for(const auto& placement:saved->second)indexed.emplace(placement.id,&placement);
   if(props.contains("prefab_placements")){
@@ -729,7 +764,7 @@ extern "C" bool ps_hub_prefab_place_view(bool enabled,bool canvas,bool focus,boo
 }
 namespace {
 struct PrefabCaptureRequest {bool pending=false;std::string project,level,terrain,name="Captured terrain",key="captured-terrain";Json decoration;};PrefabCaptureRequest prefab_capture_request;
-Json prefab_decoration_snapshot(){BslPrefabDecorationCapture capture{};if(!bsl_shell_capture_decoration(&capture))throw std::runtime_error("Select a project-folder decoration and finish any drag before capture");return {{"source",capture.source},{"name",capture.name},{"z",capture.z},{"brightness_factor",capture.brightness},{"flip_x",capture.flip_x},{"flip_y",capture.flip_y},{"quarter_turns",capture.quarter_turns},{"image_width",capture.image_width},{"image_height",capture.image_height},{"depth_step",capture.depth_step},{"x",capture.x},{"y",capture.y}};}
+Json prefab_decoration_snapshot(){BslPrefabDecorationCapture capture{};if(!bsl_shell_capture_decoration(&capture))throw std::runtime_error("Select a project-folder decoration and finish any drag before capture");return {{"source",capture.source},{"name",capture.name},{"z",capture.z},{"brightness_factor",capture.brightness},{"opacity",capture.opacity},{"flip_x",capture.flip_x},{"flip_y",capture.flip_y},{"quarter_turns",capture.quarter_turns},{"image_width",capture.image_width},{"image_height",capture.image_height},{"depth_step",capture.depth_step},{"x",capture.x},{"y",capture.y}};}
 }
 extern "C" void ps_hub_prefab_capture_prompt(){guarded([&]{
  attach();if(!editing_current())throw std::runtime_error("Prefab capture needs the active project");const char* scene=level_file();auto* level=scene?world_snapshot().levels.by_scene(scene):nullptr;if(!level)throw std::runtime_error("Register the current level before capturing terrain");const char* snapshot=bsl_shell_vector_capture();if(!snapshot)throw std::runtime_error("Select valid terrain before capturing");prefab_capture_request={true,workspace->root().u8string(),level->id,snapshot,"Captured terrain","captured-terrain",Json()};
@@ -762,7 +797,7 @@ extern "C" void ps_hub_prefab_capture_frame(){
    if(prefab_capture_request.decoration.is_null()){const char* current=bsl_shell_vector_capture();if(!current||prefab_capture_request.terrain!=current)throw std::runtime_error("Terrain selection or geometry changed; reopen capture");}else if(prefab_decoration_snapshot()!=prefab_capture_request.decoration)throw std::runtime_error("Decoration selection or properties changed; reopen capture");
    auto target=workspace->open(capture_target);workspace->verify_source(*target);if(target->recovery&&!target->dirty())throw std::runtime_error("Resolve the prefab recovery draft before capturing");Json copy=parse(target->source);validate_prefab(copy);prefab_capture_source_level(copy,level->id);std::string member;
    if(prefab_capture_request.decoration.is_null())member=prefab_capture_terrain(copy,capture_parent,prefab_capture_request.terrain);
-   else{const auto& d=prefab_capture_request.decoration;auto source=prefab_text(d,"source"),name=prefab_text(d,"name",true);if(!prefab_decoration_path(source))throw std::runtime_error("Decoration is not a project-folder PNG");auto path=workspace->root();for(const auto& part:fs::u8path(source)){path/=part;if(background_asset_link(path))throw std::runtime_error("Linked image refused");}if(!fs::is_regular_file(path))throw std::runtime_error("Decoration image is missing from this project");member=prefab_capture_decoration_at(copy,capture_parent,source,name,prefab_number(d.at("z")),brightness_read(d),d.at("flip_x").get<bool>(),d.at("flip_y").get<bool>(),{prefab_number(d.at("x")),prefab_number(d.at("y"))});copy["nodes"].back()["depth_step"]=d.value("depth_step",0);prefab_capture_decoration_orientation(copy["nodes"].back(),d.value("quarter_turns",0),d.value("image_width",0),d.value("image_height",0));}
+   else{const auto& d=prefab_capture_request.decoration;auto source=prefab_text(d,"source"),name=prefab_text(d,"name",true);if(!prefab_decoration_path(source))throw std::runtime_error("Decoration is not a project-folder PNG");auto path=workspace->root();for(const auto& part:fs::u8path(source)){path/=part;if(background_asset_link(path))throw std::runtime_error("Linked image refused");}if(!fs::is_regular_file(path))throw std::runtime_error("Decoration image is missing from this project");member=prefab_capture_decoration_at(copy,capture_parent,source,name,prefab_number(d.at("z")),brightness_read(d),d.at("flip_x").get<bool>(),d.at("flip_y").get<bool>(),{prefab_number(d.at("x")),prefab_number(d.at("y"))});copy["nodes"].back()["opacity"]=d.value("opacity",1.);copy["nodes"].back()["depth_step"]=d.value("depth_step",0);prefab_capture_decoration_orientation(copy["nodes"].back(),d.value("quarter_turns",0),d.value("image_width",0),d.value("image_height",0));}
    if(ps_lab_active()&&!ps_lab_retain_project(workspace->root().u8string().c_str(),"Prefab capture draft retained"))throw std::runtime_error("Cannot retain authoring source before capture");retain();workspace->finish_edits();workspace->edit(*target,copy.dump(2)+'\n');workspace->finish_edits();prefab_member_selection[workspace->root().u8string()+"/"+target->id]=member;try{workspace->checkpoint();}catch(const std::exception& e){ImGui::CloseCurrentPopup();throw std::runtime_error(std::string("Capture was added to the in-memory prefab draft, but recovery checkpointing failed. Open the prefab draft to resolve or save it; do not capture it again. ")+e.what());}bsl_shell_note("prefab","Added a copy to the shared prefab draft. Save it before placement.",0);ImGui::CloseCurrentPopup();
   });ImGui::EndDisabled();ImGui::SameLine();if(ps::ui::icon_button("Cancel"))ImGui::CloseCurrentPopup();ImGui::EndPopup();
  }
@@ -862,7 +897,21 @@ extern "C" void ps_hub_prefab_tree(bool readonly){
      auto member=std::find_if(members.begin(),members.end(),[&](const Json& node){return prefab_text(node,"id")==instance_view.member;});if(member!=members.end()){
       auto parent=prefab_text(*member,"parent",true),requested_parent=parent;bool reparent=false;auto blocked=prefab_blocked_parents(proposed,instance_view.member);ImGui::BeginDisabled(!ready);prefab_field_label("Parent group");if(ImGui::BeginCombo("##instance_parent",parent.empty()?"Root":parent.c_str())){if(ImGui::Selectable("Root",parent.empty())&&!parent.empty()){requested_parent.clear();reparent=true;}for(const auto& candidate:members){auto id=prefab_text(candidate,"id");if(prefab_text(candidate,"kind")!="group")continue;bool allowed=!blocked.count(id);ImGui::BeginDisabled(!allowed);ImGui::PushID(id.c_str());if(ImGui::Selectable(id.c_str(),parent==id)&&allowed&&parent!=id){requested_parent=id;reparent=true;}ImGui::PopID();ImGui::EndDisabled();}ImGui::EndCombo();}ImGui::EndDisabled();if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("Position is preserved between translation-only parent groups; rotated or scaled parent paths are not supported.");
       if(reparent)guarded([&]{prefab_reparent_in_place(proposed,instance_view.member,requested_parent);changed=true;});member=std::find_if(proposed["nodes"].begin(),proposed["nodes"].end(),[&](const Json& node){return prefab_text(node,"id")==instance_view.member;});
-     }if(member!=proposed["nodes"].end()){ImGui::BeginDisabled(!ready);std::string name=member->value("name",std::string{});prefab_field_label("Member name");if(input("##instance_name",name)){(*member)["name"]=name;changed=true;}auto& position=(*member)["transform"]["position"];for(int axis=0;axis<2;++axis){double v=prefab_number(position[axis]);prefab_field_label(axis?"Local Y (px)":"Local X (px)");if(ImGui::InputDouble(axis?"##instance_y":"##instance_x",&v,1.0,10.0,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(v)){position[axis]=v;changed=true;}}auto kind=prefab_text(*member,"kind");if(kind=="terrain"){auto& shape=(*member)["shape"];auto refresh_materials=[&]{instance_view.materials_loaded=true;instance_view.materials_error.clear();try{instance_view.materials=workspace->prefab_material_ids();}catch(const std::exception& e){instance_view.materials.clear();instance_view.materials_error=e.what();}};if(ready&&!instance_view.materials_loaded)refresh_materials();if(ps::ui::icon_button("Refresh materials##instance"))refresh_materials();if(!instance_view.materials_error.empty())ImGui::TextWrapped("Materials unavailable: %s",instance_view.materials_error.c_str());auto material=shape.at("material").get<std::string>();prefab_field_label("Material");if(ImGui::BeginCombo("##instance_material",material.c_str())){for(const auto& id:instance_view.materials){ImGui::PushID(id.c_str());if(ImGui::Selectable(id.c_str(),id==material)){shape["material"]=id;changed=true;}ImGui::PopID();}ImGui::EndCombo();}else if(ready&&!instance_view.materials.empty()&&ImGui::IsItemHovered()&&!ImGui::GetIO().KeyCtrl&&ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY)){auto at=std::find(instance_view.materials.begin(),instance_view.materials.end(),material);if(at!=instance_view.materials.end()){auto* storage=ImGui::GetStateStorage();auto key=ImGui::GetItemID()^0x9f3147u;float amount=storage->GetFloat(key,0)+ImGui::GetIO().MouseWheel;int steps=int(amount);storage->SetFloat(key,amount-steps);int current=int(at-instance_view.materials.begin()),next=std::clamp(current-steps,0,int(instance_view.materials.size())-1);if(next!=current){shape["material"]=instance_view.materials[size_t(next)];changed=true;}}}bool solid=shape.at("collision").get<bool>(),filled=shape.at("filled").get<bool>();if(ImGui::Checkbox("Solid collision##instance",&solid)){shape["collision"]=solid;changed=true;}if(ImGui::Checkbox("Filled##instance",&filled)){shape["filled"]=filled;changed=true;}double z=shape.at("z").get<double>();prefab_field_label("Z-layer");if(ImGui::InputDouble("##instance_terrain_z",&z,0.01,0.1,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(z)&&z>=0&&z<=1){shape["z"]=z;changed=true;}double brightness=brightness_read(shape);prefab_field_label("Brightness");if(ImGui::InputDouble("##instance_terrain_brightness",&brightness,.05,.25,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&brightness_valid(brightness)){brightness_write(shape,brightness);changed=true;}if(!filled){double width=shape.at("outline_width").get<double>();prefab_field_label("Outline width (px)");if(ImGui::InputDouble("##instance_outline_width",&width,1.0,10.0,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(width)&&width>0){shape["outline_width"]=width;changed=true;}}}else if(kind=="decoration"){auto refresh_images=[&]{instance_view.images_loaded=true;instance_view.images_error.clear();try{instance_view.images=prefab_decoration_images();}catch(const std::exception& e){instance_view.images.clear();instance_view.images_error=e.what();}};if(ready&&!instance_view.images_loaded)refresh_images();if(ps::ui::icon_button("Refresh images##instance")){prefab_instance_thumbnail_clear();refresh_images();}if(!instance_view.images_error.empty())ImGui::TextWrapped("Images unavailable: %s",instance_view.images_error.c_str());auto source=prefab_text(*member,"source");if(ready)prefab_instance_thumbnail_prepare(source);if(ready&&prefab_instance_thumb){float w=float(al_get_bitmap_width(prefab_instance_thumb)),h=float(al_get_bitmap_height(prefab_instance_thumb));float side=std::max(1.f,std::min(64.f,ImGui::GetContentRegionAvail().x));float scale=std::min(1.f,side/std::max(w,h));ImGui::Image((ImTextureID)(intptr_t)prefab_instance_thumb,ImVec2(w*scale,h*scale));}else if(ready&&!prefab_instance_thumb_error.empty())ImGui::TextWrapped("Thumbnail unavailable: %s",prefab_instance_thumb_error.c_str());prefab_field_label("Decoration image");if(ImGui::BeginCombo("##instance_image",source.c_str())){input("Filter##instance_image",instance_view.image_filter);std::vector<const std::string*> filtered;for(const auto& path:instance_view.images)if(instance_view.image_filter.empty()||ImStristr(path.c_str(),nullptr,instance_view.image_filter.c_str(),nullptr))filtered.push_back(&path);ImGuiListClipper clipper;clipper.Begin(int(filtered.size()));while(clipper.Step())for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i){const auto& path=*filtered[size_t(i)];ImGui::PushID(path.c_str());if(ImGui::Selectable(path.c_str(),path==source)){(*member)["source"]=path;changed=true;}ImGui::PopID();}ImGui::EndCombo();}else if(ready&&!instance_view.images.empty()&&ImGui::IsItemHovered()&&!ImGui::GetIO().KeyCtrl&&ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY)){auto at=std::find(instance_view.images.begin(),instance_view.images.end(),source);if(at!=instance_view.images.end()){auto* storage=ImGui::GetStateStorage();auto key=ImGui::GetItemID()^0x9f3147u;float amount=storage->GetFloat(key,0)+ImGui::GetIO().MouseWheel;int steps=int(amount);storage->SetFloat(key,amount-steps);int current=int(at-instance_view.images.begin()),next=std::clamp(current-steps,0,int(instance_view.images.size())-1);if(next!=current){(*member)["source"]=instance_view.images[size_t(next)];changed=true;}}}double z=member->value("z",.5);prefab_field_label("Z-layer");if(ImGui::InputDouble("##instance_z",&z,0.01,0.1,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(z)&&z>=0&&z<=1){(*member)["z"]=z;changed=true;}double brightness=brightness_read(*member);prefab_field_label("Brightness");if(ImGui::InputDouble("##instance_brightness",&brightness,.05,.25,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&brightness_valid(brightness)){brightness_write(*member,brightness);changed=true;}bool flip_x=member->value("flip_x",false),flip_y=member->value("flip_y",false);if(ImGui::Checkbox("Flip horizontally##instance",&flip_x)){(*member)["flip_x"]=flip_x;changed=true;}if(ImGui::Checkbox("Flip vertically##instance",&flip_y)){(*member)["flip_y"]=flip_y;changed=true;}}ImGui::EndDisabled();}
+     }if(member!=proposed["nodes"].end()){ImGui::BeginDisabled(!ready);std::string name=member->value("name",std::string{});prefab_field_label("Member name");if(input("##instance_name",name)){(*member)["name"]=name;changed=true;}auto& position=(*member)["transform"]["position"];for(int axis=0;axis<2;++axis){double v=prefab_number(position[axis]);prefab_field_label(axis?"Local Y (px)":"Local X (px)");if(ImGui::InputDouble(axis?"##instance_y":"##instance_x",&v,1.0,10.0,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(v)){position[axis]=v;changed=true;}}auto kind=prefab_text(*member,"kind");if(kind=="terrain"){auto& shape=(*member)["shape"];auto refresh_materials=[&]{instance_view.materials_loaded=true;instance_view.materials_error.clear();try{instance_view.materials=workspace->prefab_material_ids();}catch(const std::exception& e){instance_view.materials.clear();instance_view.materials_error=e.what();}};if(ready&&!instance_view.materials_loaded)refresh_materials();if(ps::ui::icon_button("Refresh materials##instance"))refresh_materials();if(!instance_view.materials_error.empty())ImGui::TextWrapped("Materials unavailable: %s",instance_view.materials_error.c_str());auto material=shape.at("material").get<std::string>();prefab_field_label("Material");if(ImGui::BeginCombo("##instance_material",material.c_str())){for(const auto& id:instance_view.materials){ImGui::PushID(id.c_str());if(ImGui::Selectable(id.c_str(),id==material)){shape["material"]=id;changed=true;}ImGui::PopID();}ImGui::EndCombo();}else if(ready&&!instance_view.materials.empty()&&ImGui::IsItemHovered()&&!ImGui::GetIO().KeyCtrl&&ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY)){auto at=std::find(instance_view.materials.begin(),instance_view.materials.end(),material);if(at!=instance_view.materials.end()){auto* storage=ImGui::GetStateStorage();auto key=ImGui::GetItemID()^0x9f3147u;float amount=storage->GetFloat(key,0)+ImGui::GetIO().MouseWheel;int steps=int(amount);storage->SetFloat(key,amount-steps);int current=int(at-instance_view.materials.begin()),next=std::clamp(current-steps,0,int(instance_view.materials.size())-1);if(next!=current){shape["material"]=instance_view.materials[size_t(next)];changed=true;}}}bool solid=shape.at("collision").get<bool>(),filled=shape.at("filled").get<bool>();if(ImGui::Checkbox("Solid collision##instance",&solid)){shape["collision"]=solid;changed=true;}if(ImGui::Checkbox("Filled##instance",&filled)){shape["filled"]=filled;changed=true;}double z=shape.at("z").get<double>();prefab_field_label("Z-layer");if(ImGui::InputDouble("##instance_terrain_z",&z,0.01,0.1,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(z)&&z>=0&&z<=1){shape["z"]=z;changed=true;}double brightness=brightness_read(shape);prefab_field_label("Brightness");if(ImGui::InputDouble("##instance_terrain_brightness",&brightness,.05,.25,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&brightness_valid(brightness)){brightness_write(shape,brightness);changed=true;}
+ double shape_opacity=shape.value("opacity",1.);
+ prefab_field_label("Opacity");
+ if(ImGui::InputDouble("##instance_shape_opacity",&shape_opacity,.05,.25,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(shape_opacity)&&shape_opacity>=0&&shape_opacity<=1){
+  shape["opacity"]=shape_opacity;
+  changed=true;
+ }
+ if(!filled){double width=shape.at("outline_width").get<double>();prefab_field_label("Outline width (px)");if(ImGui::InputDouble("##instance_outline_width",&width,1.0,10.0,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(width)&&width>0){shape["outline_width"]=width;changed=true;}}}else if(kind=="decoration"){auto refresh_images=[&]{instance_view.images_loaded=true;instance_view.images_error.clear();try{instance_view.images=prefab_decoration_images();}catch(const std::exception& e){instance_view.images.clear();instance_view.images_error=e.what();}};if(ready&&!instance_view.images_loaded)refresh_images();if(ps::ui::icon_button("Refresh images##instance")){prefab_instance_thumbnail_clear();refresh_images();}if(!instance_view.images_error.empty())ImGui::TextWrapped("Images unavailable: %s",instance_view.images_error.c_str());auto source=prefab_text(*member,"source");if(ready)prefab_instance_thumbnail_prepare(source);if(ready&&prefab_instance_thumb){float w=float(al_get_bitmap_width(prefab_instance_thumb)),h=float(al_get_bitmap_height(prefab_instance_thumb));float side=std::max(1.f,std::min(64.f,ImGui::GetContentRegionAvail().x));float scale=std::min(1.f,side/std::max(w,h));ImGui::Image((ImTextureID)(intptr_t)prefab_instance_thumb,ImVec2(w*scale,h*scale));}else if(ready&&!prefab_instance_thumb_error.empty())ImGui::TextWrapped("Thumbnail unavailable: %s",prefab_instance_thumb_error.c_str());prefab_field_label("Decoration image");if(ImGui::BeginCombo("##instance_image",source.c_str())){input("Filter##instance_image",instance_view.image_filter);std::vector<const std::string*> filtered;for(const auto& path:instance_view.images)if(instance_view.image_filter.empty()||ImStristr(path.c_str(),nullptr,instance_view.image_filter.c_str(),nullptr))filtered.push_back(&path);ImGuiListClipper clipper;clipper.Begin(int(filtered.size()));while(clipper.Step())for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i){const auto& path=*filtered[size_t(i)];ImGui::PushID(path.c_str());if(ImGui::Selectable(path.c_str(),path==source)){(*member)["source"]=path;changed=true;}ImGui::PopID();}ImGui::EndCombo();}else if(ready&&!instance_view.images.empty()&&ImGui::IsItemHovered()&&!ImGui::GetIO().KeyCtrl&&ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY)){auto at=std::find(instance_view.images.begin(),instance_view.images.end(),source);if(at!=instance_view.images.end()){auto* storage=ImGui::GetStateStorage();auto key=ImGui::GetItemID()^0x9f3147u;float amount=storage->GetFloat(key,0)+ImGui::GetIO().MouseWheel;int steps=int(amount);storage->SetFloat(key,amount-steps);int current=int(at-instance_view.images.begin()),next=std::clamp(current-steps,0,int(instance_view.images.size())-1);if(next!=current){(*member)["source"]=instance_view.images[size_t(next)];changed=true;}}}double z=member->value("z",.5);prefab_field_label("Z-layer");if(ImGui::InputDouble("##instance_z",&z,0.01,0.1,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(z)&&z>=0&&z<=1){(*member)["z"]=z;changed=true;}double brightness=brightness_read(*member);prefab_field_label("Brightness");if(ImGui::InputDouble("##instance_brightness",&brightness,.05,.25,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&brightness_valid(brightness)){brightness_write(*member,brightness);changed=true;}
+ double opacity=member->value("opacity",1.);
+ prefab_field_label("Opacity");
+ if(ImGui::InputDouble("##instance_opacity",&opacity,.05,.25,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue)&&std::isfinite(opacity)&&opacity>=0&&opacity<=1){
+  (*member)["opacity"]=opacity;
+  changed=true;
+ }
+ bool flip_x=member->value("flip_x",false),flip_y=member->value("flip_y",false);if(ImGui::Checkbox("Flip horizontally##instance",&flip_x)){(*member)["flip_x"]=flip_x;changed=true;}if(ImGui::Checkbox("Flip vertically##instance",&flip_y)){(*member)["flip_y"]=flip_y;changed=true;}}ImGui::EndDisabled();}
     }catch(const std::exception& e){ImGui::TextWrapped("Working copy needs recovery or revert: %s",e.what());}
     ImGui::BeginDisabled(!ready);if(ps::ui::icon_button("Add group##instance"))guarded([&]{std::string parent;for(const auto& node:proposed.at("nodes"))if(prefab_text(node,"id")==instance_view.member&&prefab_text(node,"kind")=="group")parent=instance_view.member;selection_after=prefab_add_group(proposed,parent);expand_after=parent;change_selection=true;changed=true;});auto begin_instance_add=[&](int kind){InstanceAdd next;next.kind=kind;next.project=instance_view.project;next.level=instance_view.level;next.placement=instance_view.placement;next.snapshot=instance_view.session->draft.dump();for(const auto& node:instance_view.session->draft.at("nodes"))if(prefab_text(node,"id")==instance_view.member&&prefab_text(node,"kind")=="group")next.parent=instance_view.member;if(kind==1){instance_view.materials=workspace->prefab_material_ids();instance_view.materials_loaded=true;instance_view.materials_error.clear();if(!instance_view.materials.empty())next.material=instance_view.materials.front();}else{instance_view.images=prefab_decoration_images();instance_view.images_loaded=true;instance_view.images_error.clear();}instance_add=std::move(next);message.clear();ImGui::OpenPopup("Add prefab instance member");};ImGui::SameLine();if(ps::ui::icon_button("Add terrain...##instance"))guarded([&]{begin_instance_add(1);});ImGui::SameLine();if(ps::ui::icon_button("Add decoration...##instance"))guarded([&]{begin_instance_add(2);});ImGui::EndDisabled();if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("Adds inside the selected group, or at the root when no group is selected.");ImGui::SameLine();ImGui::BeginDisabled(!ready||instance_view.member.empty());if(ps::ui::icon_button("Duplicate (+32 px)##instance"))guarded([&]{selection_after=prefab_duplicate_subtree(proposed,instance_view.member,32,32);change_selection=true;changed=true;});ImGui::SameLine();if(ps::ui::icon_button("Delete member...##instance")){message.clear();instance_view.delete_id=instance_view.member;instance_view.delete_source=instance_view.session->draft.dump();ImGui::OpenPopup("Delete prefab instance member?");}ImGui::EndDisabled();
     if(ImGui::BeginPopupModal("Add prefab instance member",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
@@ -961,6 +1010,168 @@ extern "C" bool ps_hub_prefab_inspector(bool readonly){
  }catch(const std::exception& e){ImGui::TextWrapped("Prefab inspector unavailable: %s",e.what());return true;}
 }
 namespace {std::shared_ptr<Document> current_level_record(){if(!workspace||!editing_current())return {};const char* scene=level_file();auto* level=scene?world_snapshot().levels.by_scene(scene):nullptr;if(!level)return {};auto found=std::find_if(workspace->entries().begin(),workspace->entries().end(),[&](const Entry& entry){return entry.id==level->id&&entry.kind=="level";});return found==workspace->entries().end()?std::shared_ptr<Document>{}:workspace->open(level->id);}}
+// Level files belong to the editing session. Signed: President.
+namespace {
+struct LevelFilesDialog {
+ bool requested=false,create=false;
+ unsigned long long generation=0;
+ std::string slug,name,id,error;
+ std::vector<Json> levels,records;
+ std::string inspected;
+ LevelShareInfo share;
+} level_files;
+void list_saved_levels(){
+ level_files.levels.clear();
+ level_files.inspected.clear();
+ std::vector<std::string> warnings;
+ auto records=project_records(workspace->root(),&warnings);
+ compile_world(records);
+ level_files.error.clear();
+ for(const auto& warning:warnings){
+  if(!level_files.error.empty())level_files.error+="\n";
+  level_files.error+=warning;
+  if(level_files.error.size()>512){level_files.error+="\nAdditional level files need attention.";break;}
+ }
+ for(auto& record:records)
+  if(record.at("kind")=="level"&&record.at("properties").value("editable",false))
+   level_files.levels.push_back(record);
+ level_files.records=std::move(records);
+}
+}
+extern "C" void ps_hub_level_files_request(bool create){
+ level_files=LevelFilesDialog{};
+ level_files.create=create;
+ level_files.requested=true;
+ level_files.generation=ps_lab_generation();
+}
+extern "C" void ps_hub_level_files_frame(){
+ auto& dialog=level_files;
+ const char* title=dialog.create?"New level###level-files":"Open level###level-files";
+ if(dialog.requested){
+  dialog.requested=false;
+  ImGui::OpenPopup(title);
+  try{
+   attach();
+   if(!editing_current())throw std::runtime_error("Open the current project before editing levels.");
+   if(!dialog.create)list_saved_levels();
+  }catch(const std::exception& e){dialog.error=e.what();}
+ }
+ if(!ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize))return;
+ if(!dialog.create&&ImGui::Button("Refresh levels")){
+  try{
+   dialog.id.clear();
+   dialog.share=LevelShareInfo{};
+   list_saved_levels();
+  }catch(const std::exception& e){dialog.error=e.what();}
+ }
+ if(dialog.create){
+  input("Level name",dialog.name);
+  input("File key",dialog.slug);
+  ImGui::TextWrapped("Use lowercase letters, digits and hyphens. Start with a letter.");
+  ImGui::Text("levels/user-%s.lev",dialog.slug.c_str());
+ }else{
+  if(ImGui::BeginListBox("##levels",ImVec2(480,240))){
+   for(const auto& record:dialog.levels){
+    auto id=record.at("id").get<std::string>();
+    auto label=record.at("name").get<std::string>()+"  |  "+record.at("scene").get<std::string>();
+    ImGui::PushID(id.c_str());
+    if(ImGui::Selectable(label.c_str(),dialog.id==id))dialog.id=id;
+    ImGui::PopID();
+    if(dialog.id==id){
+     auto& properties=record.at("properties");
+     if(properties.contains("terrain")&&properties.at("terrain").is_object())
+      ImGui::TextDisabled("%s",properties.at("terrain").at("document").get_ref<const std::string&>().c_str());
+    }
+   }
+   ImGui::EndListBox();
+  }
+  if(!dialog.id.empty()&&dialog.inspected!=dialog.id){
+   dialog.inspected.clear();
+   dialog.share=LevelShareInfo{};
+  }
+  for(const auto& record:dialog.levels){
+   if(record.at("id")!=dialog.id)continue;
+   auto scene=record.at("scene").get<std::string>();
+   if(scene.size()<4)break;
+   auto metadata=scene.substr(0,scene.size()-4)+".level.json";
+   std::error_code ec;
+   if(workspace&&fs::is_regular_file(workspace->root()/fs::u8path(metadata),ec)){
+    if(dialog.inspected!=dialog.id){
+     dialog.inspected=dialog.id;
+     dialog.share=LevelShareInfo{};
+     try{dialog.share=level_share_info(workspace->root(),record,dialog.records);}
+     catch(const std::exception& e){dialog.share.issues.insert(e.what());}
+    }
+    ImGui::SeparatorText("Files to share");
+    if(ImGui::BeginChild("##level-sharing",ImVec2(480,160))){
+     for(const auto& issue:dialog.share.issues)ImGui::TextWrapped("%s",issue.c_str());
+     for(const auto& path:dialog.share.files)ImGui::TextUnformatted(path.c_str());
+     if(!dialog.share.definitions.empty())ImGui::SeparatorText("Shared definitions");
+     for(const auto& key:dialog.share.definitions)ImGui::TextUnformatted(key.c_str());
+    }
+    ImGui::EndChild();
+    if(ImGui::Button("Copy list")){
+     std::string lines;
+     for(const auto& file:dialog.share.files)lines+=file+"\n";
+     for(const auto& id:dialog.share.definitions)lines+="Definition: "+id+"\n";
+     for(const auto& issue:dialog.share.issues)lines+="Check: "+issue+"\n";
+     ImGui::SetClipboardText(lines.c_str());
+    }
+    ImGui::SameLine();
+    if(ImGui::Button("Check again")){
+     dialog.share=LevelShareInfo{};
+     try{
+      auto records=project_records(workspace->root());
+      auto selected=std::find_if(records.begin(),records.end(),[&](const Json& row){return row.at("id")==dialog.id;});
+      if(selected==records.end())throw std::runtime_error("Definition changed. Reopen File > Open level.");
+      dialog.share=level_share_info(workspace->root(),*selected,records);
+     }catch(const std::exception& e){dialog.share.issues.insert(e.what());}
+    }
+    ImGui::TextWrapped("Keep paths and IDs. Check scripts, object definitions and assets loaded during play separately.");
+   }
+   break;
+  }
+ }
+ BslShellState state{};
+ bsl_shell_snapshot(&state);
+ PsLabTestInfo session{};
+ ps_lab_test_info(&session);
+ bool unavailable=state.readonly||!ps_lab_active()||session.active||session.pending;
+ if(unavailable)ImGui::TextWrapped("Return to the editable source before changing levels.");
+ bool dirty=state.terrain_dirty||state.placements_dirty||ps_hub_has_drafts()||ps_hub_level_record_dirty();
+ if(dirty)ImGui::TextWrapped("Save your level and any open drafts before switching.");
+ bool missing=!dialog.create&&dialog.inspected==dialog.id&&!dialog.share.issues.empty();
+ bool absent=!dialog.create&&!dialog.id.empty()&&
+  std::none_of(dialog.levels.begin(),dialog.levels.end(),[&](const Json& row){return row.at("id")==dialog.id;});
+ if(absent)ImGui::TextWrapped("The selected level is unavailable. Reopen this window.");
+ if(missing)ImGui::TextWrapped("Resolve the missing dependencies before opening this level.");
+ ImGui::BeginDisabled(unavailable||dirty||missing||absent||!workspace||(dialog.create?(dialog.slug.empty()||dialog.name.empty()):dialog.id.empty()));
+ if(ImGui::Button(dialog.create?"Create and open":"Open")){
+  try{
+   if(dialog.generation!=ps_lab_generation()||!editing_current()||!ps_lab_active())throw std::runtime_error("Project changed. Reopen this window.");
+   auto root=workspace->root().u8string();
+   if(dialog.create){
+    dialog.id=workspace->create_level_file(dialog.slug,dialog.name);
+    dialog.create=false;
+    list_saved_levels();
+   }
+   PsLabTestReply reply{};
+   if(ps_lab_edit_level(1,dialog.generation,root.c_str(),dialog.id.c_str(),&reply)==PS_TEST_ACCEPTED){
+    ps_hub_release_project();
+    ImGui::CloseCurrentPopup();
+   }else dialog.error=reply.message;
+  }catch(const std::exception& e){dialog.error=e.what();}
+ }
+ ImGui::EndDisabled();
+ ImGui::SameLine();
+ if(ImGui::Button("Cancel"))ImGui::CloseCurrentPopup();
+ if(!dialog.error.empty()){
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+460);
+  ImGui::TextUnformatted(dialog.error.c_str());
+  ImGui::PopTextWrapPos();
+ }
+ ImGui::EndPopup();
+}
 #include "scene_hierarchy_ui.inc"
 extern "C" int ps_hub_level_history_info(bool redo,uint64_t* step,uint64_t* applied){
  if(!step||!applied)return -1;*step=*applied=0;

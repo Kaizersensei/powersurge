@@ -7,14 +7,23 @@
 #include <functional>
 #include <memory>
 #include <map>
+#include <set>
 #include <utility>
 namespace ps::authoring {
 using Json=nlohmann::json;namespace fs=std::filesystem;
 using Read=std::function<std::string(const std::string&)>;
 Json parse(const std::string&);
 std::vector<Json> read_records(const Read&);
+void append_level_files(std::vector<Json>& records,const fs::path& root,const Read& read={},std::vector<std::string>* warnings=nullptr);
+std::vector<Json> project_records(const fs::path& root,std::vector<std::string>* warnings=nullptr);
+struct LevelShareInfo {
+ std::set<std::string> files,definitions,issues;
+};
+LevelShareInfo level_share_info(const fs::path& root,const Json& level,const std::vector<Json>& records);
 bsl::Catalog compile(const std::vector<Json>&);
 std::string read_file(const fs::path&);
+// Graphite: read one saved level layout without mutating the session registry or drafts.
+Json saved_wall_layout(const fs::path& root,const std::string& id,const std::string& scene);
 void atomic_file(const fs::path&,const std::string&);
 struct Entry {std::string id,file,kind,name,storage;};
 struct PrefabDependencyDiagnostic {std::string kind,id,status;};
@@ -30,6 +39,8 @@ struct Document {
 };
 struct WorkspaceLifetime {bool alive=true;};
 class Workspace {
+ std::map<fs::path,std::pair<fs::file_time_type,unsigned>> poll_stamps_;
+ bool index_external_=false;
  std::shared_ptr<WorkspaceLifetime> lifetime_=std::make_shared<WorkspaceLifetime>();
  fs::path root_,cache_;std::string project_baseline_;std::vector<Entry> entries_;std::map<std::string,std::shared_ptr<Document>> documents_;
  mutable std::map<std::string,std::pair<uintmax_t,fs::file_time_type>> validated_color_assets_;
@@ -76,6 +87,7 @@ public:
  bool creation_pending()const;
  void recover_creation();
  std::string create_level(const std::string& slug,const std::string& name,const std::string& parent="");
+ std::string create_level_file(const std::string& slug,const std::string& name);
  std::vector<RetainedPrefab> retained_prefabs()const;
  void restore_prefab_to_library(const RetainedPrefab&);
  void remove_prefab_from_library(const std::string& id,const std::string& expected_source);

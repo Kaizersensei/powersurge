@@ -52,6 +52,17 @@ if(NOT EXISTS "${bundled_manifest}")
  file(WRITE "${bundled_manifest}" "{\n  \"format\": 2,\n  \"kind\": \"powersurge-project\",\n  \"id\": \"${bundled_id}\",\n  \"name\": \"Bundled Project\",\n  \"entry_level\": \"level:editor-base\"\n}\n")
 endif()
 file(COPY "${PS_SOURCE}/LICENSE" DESTINATION "${PS_OUTPUT}")
+# Graphite. Preserve launch settings across portable updates.
+ps_content_plain("${PS_OUTPUT}/powersurge.ini")
+if(NOT EXISTS "${PS_OUTPUT}/powersurge.ini")
+ file(WRITE "${PS_OUTPUT}/powersurge.ini" [=[# PowerSurge portable settings. Save and restart to apply.
+# terrain_renderer = legacy, mesh or direct
+# collision = cached or bitmap
+[performance]
+terrain_renderer=mesh
+collision=cached
+]=])
+endif()
 file(WRITE "${PS_OUTPUT}/powersurge-preview.ini" "[preview]\nstartup=frontend\n")
 set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM "windows+pe")
 set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL "objdump")

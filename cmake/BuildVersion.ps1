@@ -14,7 +14,7 @@ function Get-PowerSurgeSourceFingerprint([string] $Root) {
             $files.Add($path.Substring($rootPath.Length + 1).Replace('\','/'))
         }
     }
-    foreach ($relative in @('CMakeLists.txt','CMakePresets.json','Build.ps1')) {
+    foreach ($relative in @('CMakeLists.txt','CMakePresets.json','cmake/Toolchain.lock.json','Build.ps1')) {
         if (Test-Path -LiteralPath (Join-Path $rootPath $relative) -PathType Leaf) { $files.Add($relative) }
     }
     $files.Sort([StringComparer]::Ordinal)

@@ -14,6 +14,8 @@ typedef struct PsBorActorDebug {
     bool controlled, placed, suspended, grounded, visible, has_platform_body;
     bool has_health_maximum, legacy_training_dummy;
 } PsBorActorDebug;
+/* Only the isolated automatic actor course can request this transition. Signed: President. */
+bool ps_bor_course_defeat(uint64_t lifetime);
 /* Engine thread only. Returns total live adapter entries; writes at most capacity snapshots. */
 int ps_bor_actor_debug_snapshot(PsBorActorDebug* output, int capacity);
 #ifdef __cplusplus

@@ -34,6 +34,7 @@ struct surgescript_object_t;
 
 /* initialization & deinitialization */
 void renderqueue_init(bool want_depth_buffer);
+bool renderqueue_owns_depth(void); /* Graphite: terrain pass isolation */
 void renderqueue_release();
 
 /* rendering */

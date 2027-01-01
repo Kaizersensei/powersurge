@@ -119,6 +119,7 @@ vertexcache_t* vertexcache_create();
 void vertexcache_destroy(vertexcache_t* cache);
 void vertexcache_clear(vertexcache_t* cache);
 void vertexcache_push(vertexcache_t* cache, int x, int y, color_t color);
+void vertexcache_push_float(vertexcache_t* cache, float x, float y, color_t color);
 void vertexcache_push_ex(vertexcache_t* cache, int x, int y, int u, int v, color_t color);
 
 #endif

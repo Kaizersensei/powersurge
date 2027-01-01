@@ -1,7 +1,10 @@
 # Rebuild the one test-ready PowerSurge installation. Signed: President.
 # Builds a clean starter project from source; previous build content is not carried forward.
 [CmdletBinding()]
-param()
+param(
+    [string] $SdkRoot = $env:POWERSURGE_SDK,
+    [switch] $ConfigureOnly
+)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)
 $output = [IO.Path]::GetFullPath((Join-Path $root 'build'))
@@ -15,15 +18,6 @@ function CacheValue([string] $key) {
     $match = Select-String -LiteralPath $cache -Pattern ('^' + [regex]::Escape($key) + ':[^=]*=(.*)$') | Select-Object -First 1
     if ($match) { return $match.Matches[0].Groups[1].Value }
     return $null
-}
-$compiler = CacheValue 'CMAKE_C_COMPILER'
-if ($compiler -and (Test-Path -LiteralPath $compiler -PathType Leaf)) {
-    $env:PATH = (Split-Path -Parent $compiler) + [IO.Path]::PathSeparator + $env:PATH
-}
-foreach ($tool in @('cmake', 'ninja', 'gcc', 'g++')) {
-    if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) {
-        throw "Required tool '$tool' not found. Put the MSYS2 UCRT64 toolchain, CMake and Ninja on PATH."
-    }
 }
 function Run([string] $program, [string[]] $arguments) {
     & $program @arguments
@@ -40,6 +34,14 @@ Start-Transcript -LiteralPath $buildLog -Force | Out-Null
 Push-Location -LiteralPath $root
 try {
     Write-Host "Build output is recorded in $buildLog"
+    $oldEnvironment = @{}
+    foreach ($name in 'PATH','TMP','TEMP','TMPDIR','CMAKE_BUILD_PARALLEL_LEVEL') {
+        $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    . (Join-Path $root 'cmake/NativeTools.ps1')
+    Write-Host 'Configuring PowerSurge...'
+    Run 'cmake' $configureArguments
+    if ($ConfigureOnly) { return }
     $originalVersionBytes = [IO.File]::ReadAllBytes($versionHeader)
     $originalHeader = [Text.Encoding]::UTF8.GetString($originalVersionBytes).TrimStart([char]0xFEFF)
     $version = Get-PowerSurgeVersion $originalHeader
@@ -66,8 +68,6 @@ try {
     }
     $version = Get-PowerSurgeVersion $preparedHeader
     Write-Host "Building PowerSurge $($version.STRING): $($decision.reason)."
-    Write-Host 'Configuring PowerSurge...'
-    Run 'cmake' @('--preset', 'native')
     Write-Host 'Compiling changed source...'
     Run 'cmake' @('--build', '--preset', 'native', '--target', 'opensurge')
     $exe = Join-Path $root 'out/native/opensurge.exe'
@@ -139,6 +139,9 @@ try {
             if ([IO.File]::ReadAllText($versionHeader).TrimStart([char]0xFEFF) -eq $preparedHeader) { Write-PowerSurgeFileAtomically $versionHeader $originalVersionBytes; Write-Host 'Unsuccessful build: restored the previous version number.' }
             else { Write-Warning 'The version header changed externally; it was not overwritten during recovery.' }
         } catch { Write-Warning "Could not restore the version header: $($_.Exception.Message)" }
+    }
+    foreach ($name in $oldEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
     }
     Pop-Location; Stop-Transcript | Out-Null; $buildLock.Dispose()
 }

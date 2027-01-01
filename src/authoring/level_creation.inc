@@ -28,13 +28,82 @@ void recover_creation_locked(const fs::path& root){
 }
 }
 bool Workspace::creation_pending()const{try{return fs::exists(root_/"database"/creation_marker)||link(root_/"database"/creation_marker)||fs::exists(root_/"database"/(std::string(creation_marker)+".create.pending"))||link(root_/"database"/(std::string(creation_marker)+".create.pending"));}catch(...){return true;}}
-void Workspace::refresh_index(){auto next=read_file(root_/"database/project.json");auto records=read_records([&](const std::string& p){return p=="project.json"?next:read_file(source_path(p));});compile(records);auto project=parse(next);std::vector<Entry> entries;size_t i=0;for(auto& e:project["records"]){auto& j=records.at(i++);entries.push_back({text(e,"id"),text(e,"file"),text(j,"kind"),text(j,"name"),text(j,"kind")=="item"?text(j,"storage"):std::string{}});}project_baseline_=std::move(next);entries_=std::move(entries);}
+void Workspace::refresh_index(){auto next=read_file(root_/"database/project.json");auto records=read_records([&](const std::string& p){return p=="project.json"?next:read_file(source_path(p));});append_level_files(records,root_);compile(records);auto project=parse(next);std::vector<Entry> entries;size_t i=0;for(auto& e:project["records"]){auto& j=records.at(i++);entries.push_back({text(e,"id"),text(e,"file"),text(j,"kind"),text(j,"name"),text(j,"kind")=="item"?text(j,"storage"):std::string{}});}for(;i<records.size();++i){
+  auto& level=records[i];
+  entries.push_back({text(level,"id"),level_file_key(level),"level",text(level,"name"),{}});
+ }
+ project_baseline_=std::move(next);entries_=std::move(entries);}
+namespace {
+void require_starter_assets(const fs::path& root,const std::vector<Json>& records,std::map<std::string,std::string>& inputs){
+ auto dependency=[&](const std::string& file){
+  auto raw=read_file(project_file(root,file));
+  inputs[file]=raw;
+  return raw;
+ };
+ auto projection=compile_render(records).legacy_materials("terrain/cell-materials.json");
+ auto materials=cell::decode_materials(projection.empty()?dependency("terrain/cell-materials.json"):projection);
+ auto stone=std::find_if(materials.begin(),materials.end(),[](const auto& m){return m.id=="material:stone";});
+ require(stone!=materials.end(),"Starter stone material is unavailable");
+ dependency(stone->texture);
+ for(auto* file:{"themes/presentation.brk","themes/template.bg","scripts/project_runtime.ss","scripts/bor.ss","scripts/core/camera.ss","images/presentation/transparent.png"})dependency(file);
+}
+}
+// Publish the portable definition only after its scene and terrain exist. Signed: President.
+std::string Workspace::create_level_file(const std::string& slug,const std::string& name){
+ require(!pending(),"Save edits and resolve recoveries before creating a level");
+ Lock lock(root_/"database");
+ require(!creation_pending(),"Resolve interrupted creation first");
+ auto plan=level_plan(parse(project_baseline_),slug,name,"",true,false,true);
+ const auto metadata="levels/user-"+slug+".level.json";
+ const auto scene="levels/user-"+slug+".lev";
+ const auto terrain="terrain/user-"+slug+".json";
+ const auto& definition=plan.files.at(metadata);
+ std::map<std::string,std::string> sources;
+ auto records=candidate(nullptr,&sources);
+ records.push_back(parse(definition));
+ compile(records);
+ std::map<std::string,std::string> assets;
+ require_starter_assets(root_,records,assets);
+ for(const auto& file:{scene,terrain,metadata}){
+  no_alias(project_file(root_,file));
+  no_alias(project_file(root_,file+".create.pending"));
+ }
+ install_new(project_file(root_,terrain),plan.files.at(terrain));
+ try{
+  install_new(project_file(root_,scene),plan.files.at(scene));
+  try{
+   for(const auto& source:sources){
+    auto path=source.first=="project.json"?root_/"database/project.json":source_path(source.first);
+    require(read_file(path)==source.second,"Project changed during level creation. Reopen the project.");
+   }
+   for(const auto& asset:assets)
+    require(read_file(project_file(root_,asset.first))==asset.second,"Starter asset changed during creation");
+   require(read_file(project_file(root_,terrain))==plan.files.at(terrain)&&read_file(project_file(root_,scene))==plan.files.at(scene),"Scene or terrain changed during creation");
+   install_new(project_file(root_,metadata),definition);
+  }catch(...){
+   auto path=project_file(root_,scene);
+   if(read_file(path)==plan.files.at(scene))fs::remove(path);
+   throw;
+  }
+ }catch(...){
+  auto path=project_file(root_,terrain);
+  if(read_file(path)==plan.files.at(terrain))fs::remove(path);
+  throw;
+ }
+ try{refresh_index();}
+ catch(const std::exception& e){
+  throw std::runtime_error("Level saved at "+scene+". Reopen the project before editing it. "+e.what());
+ }
+ return plan.id;
+}
 void Workspace::recover_creation(){require(!dirty(),"Keep/export or discard database drafts before structural recovery");Lock lock(root_/"database");if(creation_pending())recover_creation_locked(root_);refresh_index();}
 std::string Workspace::create_level(const std::string& slug,const std::string& name,const std::string& parent){
  require(!dirty(),"Save or discard database drafts before creating a level");Lock lock(root_/"database");require(!creation_pending(),"Resolve interrupted level creation first");require(read_file(root_/"database/project.json")==project_baseline_,"Project index changed externally; reopen before creation");for(auto& p:documents_)require(read_file(source_path(p.second->file))==p.second->baseline,"Open record changed externally; resolve before creation");
  require(project_baseline_.size()<=1024*1024,"Source index exceeds1MiB recovery limit; no creation started");auto plan=level_plan(parse(project_baseline_),slug,name,parent,true);std::map<std::string,std::string> inputs;
- auto records=read_records([&](const std::string& file){if(file=="project.json")return plan.index.dump();auto new_file=plan.files.find("database/"+file);if(new_file!=plan.files.end())return new_file->second;auto raw=read_file(source_path(file));inputs["database/"+file]=raw;return raw;});compile(records);
- auto dependency=[&](const std::string& file){auto raw=read_file(project_file(root_,file));inputs[file]=raw;return raw;};auto projection=compile_render(records).legacy_materials("terrain/cell-materials.json");auto materials=cell::decode_materials(projection.empty()?dependency("terrain/cell-materials.json"):projection);auto stone=std::find_if(materials.begin(),materials.end(),[](const auto& m){return m.id=="material:stone";});require(stone!=materials.end(),"Starter stone material is unavailable");dependency(stone->texture);for(auto* file:{"themes/presentation.brk","themes/template.bg","scripts/project_runtime.ss","scripts/bor.ss","scripts/core/camera.ss","images/presentation/transparent.png"})dependency(file);
+ auto records=read_records([&](const std::string& file){if(file=="project.json")return plan.index.dump();auto new_file=plan.files.find("database/"+file);if(new_file!=plan.files.end())return new_file->second;auto raw=read_file(source_path(file));inputs["database/"+file]=raw;return raw;});
+ append_level_files(records,root_,[&](const std::string& file){return inputs[file]=read_file(source_path(file));});
+ compile(records);
+ require_starter_assets(root_,records,inputs);
  for(auto& file:plan.files){no_alias(project_file(root_,file.first));no_alias(project_file(root_,file.first+".create.pending"));}
  const auto before=project_baseline_;auto after=plan.index.dump(2)+"\n";auto marker=project_file(root_,std::string("database/")+creation_marker);install_new(marker,creation_journal(plan,before,slug,name,parent,true).dump(2));bool committed=false;
  try{

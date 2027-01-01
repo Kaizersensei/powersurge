@@ -19,6 +19,7 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include "collisionmask.h"
 #include "../core/video.h"
 #include "../core/image.h"
@@ -41,6 +42,7 @@ struct collisionmask_t {
 
     /* ground maps for each ground direction */
     uint16_t* gmap[4];
+    bool cell_tables; /* vector samples cover aligned 2x2 pixel blocks */
 
 };
 
@@ -204,6 +206,7 @@ collisionmask_t *collisionmask_create(const image_t *image, int x, int y, int wi
     mask->width = clip(width, 1, image_width(image));
     mask->height = clip(height, 1, image_height(image));
     mask->pitch = MASK_ALIGN(mask->width);
+    mask->cell_tables = false;
 
     /* really?? */
     if(mask->width > MASK_MAXSIZE || mask->height > MASK_MAXSIZE) {
@@ -234,6 +237,98 @@ collisionmask_t *collisionmask_create(const image_t *image, int x, int y, int wi
     if(flags & CMF_CLOUDIFY)
         cloudify_mask(mask);
 
+    collisionmask_finish_cells(mask);
+
+    /* done! */
+    return mask;
+}
+
+/* Direct population of sampled vector terrain. Signed Graphite. */
+collisionmask_t* collisionmask_begin_cells(int width,int height)
+{
+    if(width <= 0 || height <= 0 || width > MASK_MAXSIZE || height > MASK_MAXSIZE || ((width | height) & 1))
+        return NULL;
+    collisionmask_t* mask=mallocx(sizeof *mask);
+    mask->width=width;
+    mask->height=height;
+    mask->pitch=MASK_ALIGN(width);
+    mask->cell_tables = true;
+    size_t bytes=(size_t)mask->pitch*height;
+    mask->mask=mallocx(bytes);
+    memset(mask->mask,0,bytes);
+    return mask;
+}
+
+void collisionmask_put_cells(collisionmask_t* mask,int x,int y,const uint8_t* cells)
+{
+    if(x < 0 || y < 0 || x > mask->width - 64 || y > mask->height - 64 || ((x | y) & 1))
+        return;
+    for(int row=0; row<32; ++row){
+        uint8_t* out=mask->mask+(size_t)(y+row*2)*mask->pitch+x;
+        for(int col=0; col<32; ++col)
+            out[col*2]=out[col*2+1]=cells[row*32+col]!=0;
+        memcpy(out+mask->pitch,out,64);
+    }
+}
+
+/* Graphite. For each solid run, a positive probe sees its first pixel
+ * from the preceding gap through the run. A negative probe sees its last
+ * pixel through the following gap. Store pixel answers once per 2x2 cell.
+ * Line-major writes also avoid striding a wide floor by its full pitch. */
+static void cell_ground_line(const uint8_t* pixels, int stride, int count,
+                             uint16_t* positive, uint16_t* negative)
+{
+    int cursor = 0, next = 0, previous = 0;
+    while(cursor < count) {
+        while(cursor < count && !pixels[cursor * stride])
+            negative[cursor++] = previous;
+        int first = cursor;
+        while(cursor < count && pixels[cursor * stride])
+            ++cursor;
+        int start = first == count ? 2 * count - 1 : 2 * first;
+        while(next < cursor)
+            positive[next++] = start;
+        previous = 2 * cursor - 1;
+        while(first < cursor)
+            negative[first++] = previous;
+    }
+}
+
+static void finish_vector_cells(collisionmask_t* mask)
+{
+    int w = mask->width / 2, h = mask->height / 2;
+    int rows = MASK_ALIGN(w), cols = MASK_ALIGN(h);
+    int pitch = MASK_ALIGN(w + 1);
+    mask->integral_mask = mallocx((size_t)pitch * (h + 1) * sizeof(uint32_t));
+    memset(mask->integral_mask, 0, pitch * sizeof(uint32_t));
+    mask->gmap[0] = mallocx((size_t)cols * w * sizeof(uint16_t));
+    mask->gmap[2] = mallocx((size_t)cols * w * sizeof(uint16_t));
+    mask->gmap[1] = mallocx((size_t)rows * h * sizeof(uint16_t));
+    mask->gmap[3] = mallocx((size_t)rows * h * sizeof(uint16_t));
+
+    for(int y = 0; y < h; ++y) {
+        const uint8_t* row = mask->mask + 2 * y * mask->pitch;
+        uint32_t* sums = mask->integral_mask + (y + 1) * pitch;
+        uint32_t total = 0;
+        sums[0] = 0;
+        for(int x = 0; x < w; ++x) {
+            total += row[2 * x];
+            sums[x + 1] = total + sums[x + 1 - pitch];
+        }
+        cell_ground_line(row, 2, w, mask->gmap[3] + y * rows, mask->gmap[1] + y * rows);
+    }
+    for(int x = 0; x < w; ++x)
+        cell_ground_line(mask->mask + 2 * x, 2 * mask->pitch, h,
+                         mask->gmap[0] + x * cols, mask->gmap[2] + x * cols);
+}
+
+void collisionmask_finish_cells(collisionmask_t* mask)
+{
+    if(mask->cell_tables) {
+        finish_vector_cells(mask);
+        return;
+    }
+
     /* create the integral mask */
     mask->integral_mask = create_integral_mask(mask);
 
@@ -243,8 +338,6 @@ collisionmask_t *collisionmask_create(const image_t *image, int x, int y, int wi
     mask->gmap[2] = create_groundmap(mask, GD_UP);
     mask->gmap[3] = create_groundmap(mask, GD_RIGHT);
 
-    /* done! */
-    return mask;
 }
 
 /*
@@ -260,6 +353,7 @@ collisionmask_t *collisionmask_create_box(int width, int height)
     mask->width = clip(width, 1, MASK_MAXSIZE);
     mask->height = clip(height, 1, MASK_MAXSIZE);
     mask->pitch = MASK_ALIGN(mask->width);
+    mask->cell_tables = false;
 
     /* create the collision mask */
     size_t mask_size = (mask->pitch * mask->height) * sizeof(*(mask->mask));
@@ -294,16 +388,18 @@ collisionmask_t* collisionmask_clone(const collisionmask_t* mask)
     clone->mask = mallocx(mask_size);
     memcpy(clone->mask, mask->mask, mask_size);
 
-    /* clone the integral mask */
-    clone->integral_mask = clone_integral_mask(mask->integral_mask, mask->width, mask->height);
+    int w = mask->cell_tables ? mask->width / 2 : mask->width;
+    int h = mask->cell_tables ? mask->height / 2 : mask->height;
+    clone->integral_mask = clone_integral_mask(mask->integral_mask, w, h);
 
-    /* clone the ground maps */
-    clone->gmap[0] = clone_groundmap(mask->gmap[0], mask->width, mask->height, GD_DOWN);
-    clone->gmap[1] = clone_groundmap(mask->gmap[1], mask->width, mask->height, GD_LEFT);
-    clone->gmap[2] = clone_groundmap(mask->gmap[2], mask->width, mask->height, GD_UP);
-    clone->gmap[3] = clone_groundmap(mask->gmap[3], mask->width, mask->height, GD_RIGHT);
+    /* Vector ground tables run along the probe axis, opposite the image layout. */
+    for(int i = 0; i < 4; ++i) {
+        bool vertical = (i == 0 || i == 2);
+        bool row_major = mask->cell_tables ? !vertical : vertical;
+        grounddir_t layout = row_major ? GD_DOWN : GD_LEFT;
+        clone->gmap[i] = clone_groundmap(mask->gmap[i], w, h, layout);
+    }
 
-    /* done! */
     return clone;
 }
 
@@ -401,8 +497,16 @@ bool collisionmask_area_test(const collisionmask_t* mask, int left, int top, int
     if(bottom > b)
         bottom = b;
 
-    /* super fast area test */
-    int p = MASK_ALIGN(mask->width + 1); /* pitch of the integral mask */
+    /* Inclusive bounds. Any touched part of a filled cell counts. */
+    int width = mask->width;
+    if(mask->cell_tables) {
+        left /= 2;
+        right /= 2;
+        top /= 2;
+        bottom /= 2;
+        width /= 2;
+    }
+    int p = MASK_ALIGN(width + 1); /* pitch of the integral mask */
     const uint32_t* s = mask->integral_mask;
     return s[(bottom+1)*p + (right+1)] - s[(bottom+1)*p + left] > s[top*p + (right+1)] - s[top*p + left];
 
@@ -451,6 +555,19 @@ int collisionmask_locate_ground(const collisionmask_t* mask, int x, int y, groun
             y = 0;
         else
             y = mask->height - 1;
+    }
+
+    if(mask->cell_tables) {
+        int col = x / 2, row = y / 2;
+        int vertical = MASK_ALIGN(mask->height / 2) * col + row;
+        int horizontal = MASK_ALIGN(mask->width / 2) * row + col;
+        switch(ground_direction) {
+            case GD_DOWN:  return mask->gmap[0][vertical];
+            case GD_LEFT:  return mask->gmap[1][horizontal];
+            case GD_UP:    return mask->gmap[2][vertical];
+            case GD_RIGHT: return mask->gmap[3][horizontal];
+        }
+        return 0;
     }
 
     /* this is very fast */

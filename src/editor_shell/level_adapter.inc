@@ -6,7 +6,7 @@ static int shell_tool=0;
 bool bsl_shell_mode_is_prefab(void){return shell_tool==5;}
 static bool shell_level_dirty=false;
 static bool shell_terrain_picked=true,shell_last_terrain_move=false;
-static BslGroupGesture* shell_group_drag=NULL;static double shell_group_x=0,shell_group_y=0,shell_group_dx=0,shell_group_dy=0;static int shell_group_grid=1;
+static BslGroupGesture* shell_group_drag=NULL;static double shell_group_dx=0,shell_group_dy=0;
 bool bsl_shell_group_drag_active(void){return shell_group_drag!=NULL;}
 bool bsl_shell_group_drag_cancel(void){if(!shell_group_drag)return false;bsl_shell_group_gesture_destroy(shell_group_drag);shell_group_drag=NULL;shell_group_dx=shell_group_dy=0;return true;}
 bool bsl_shell_group_drag_preview(double* x,double* y){if(!shell_group_drag||!x||!y)return false;*x=shell_group_dx;*y=shell_group_dy;return true;}
@@ -31,8 +31,8 @@ bool bsl_shell_capture_decoration_id(uint64_t id,BslPrefabDecorationCapture* out
  v2d_t position=brick_spawnpoint(brick),world=brick_position(brick);if(position.x!=world.x||position.y!=world.y)return false;
  const char* path=brick_decoration_path(brick_id(brick));if(!path||!*path||strlen(path)>=sizeof out->source)return false;
  const char* name=bsl_label_get(brick_placement_id(brick),2);if(strlen(name)>=sizeof out->name)return false;
- str_cpy(out->source,path,sizeof out->source);str_cpy(out->name,name,sizeof out->name);out->z=brick_zindex(brick);out->depth_step=brick_depth_step(brick);out->brightness=brick_brightness(brick);out->x=position.x;out->y=position.y;
- brickflip_t flip=brick_flip(brick);out->flip_x=(flip&BRF_HFLIP)!=0;out->flip_y=(flip&BRF_VFLIP)!=0;out->quarter_turns=(flip&BRF_ROT_MASK)>>2;const image_t* image=brick_image_preview(brick_id(brick));if(!image)return false;out->image_width=image_width(image);out->image_height=image_height(image);return true;
+ str_cpy(out->source,path,sizeof out->source);str_cpy(out->name,name,sizeof out->name);out->z=brick_zindex(brick);out->depth_step=brick_depth_step(brick);out->brightness=brick_brightness(brick);out->opacity=brick_opacity(brick);out->x=position.x;out->y=position.y;
+ brickflip_t flip=brick_flip(brick);out->flip_x=(flip&BRF_HFLIP)!=0;out->flip_y=(flip&BRF_VFLIP)!=0;out->depth_card=(flip&BRF_DEPTH_CARD)!=0;out->quarter_turns=(flip&BRF_ROT_MASK)>>2;const image_t* image=brick_image_preview(brick_id(brick));if(!image)return false;out->image_width=image_width(image);out->image_height=image_height(image);return true;
 }
 bool bsl_shell_capture_decoration(BslPrefabDecorationCapture* out){return bsl_shell_capture_decoration_id(shell_brick,out);}
 /* Capture authored placement data only; runtime state and runtime Z are not definitions. */
@@ -78,7 +78,7 @@ int bsl_shell_mixed_selection_count(void){return shell_mixed_count>INT_MAX?INT_M
 bool bsl_shell_mixed_selection_identity(int index,int* kind,uint64_t* identity){if(index<0||(size_t)index>=shell_mixed_count||!kind||!identity)return false;*kind=shell_mixed[index].kind;*identity=shell_mixed[index].id;return *identity!=0;}
 static void shell_mixed_outline(v2d_t p,v2d_t size){if(shell_group_drag)p=v2d_add(p,v2d_new((float)shell_group_dx,(float)shell_group_dy));v2d_t a=editor_world2screen(p),b=editor_world2screen(v2d_add(p,size));color_t c=color_rgb(90,220,240);image_line((int)a.x,(int)a.y,(int)b.x,(int)a.y,c);image_line((int)b.x,(int)a.y,(int)b.x,(int)b.y,c);image_line((int)b.x,(int)b.y,(int)a.x,(int)b.y,c);image_line((int)a.x,(int)b.y,(int)a.x,(int)a.y,c);}
 static bool shell_mixed_object_visit(surgescript_object_t* object,void* context){ShellMixedQuery* q=context;if(!surgescript_object_has_tag(object,"entity")||!entity_info_exists(object)||!entity_info_is_persistent(object)||surgescript_object_has_tag(object,"detached")||surgescript_object_is_killed(object))return true;uint64_t id=entity_info_id(object);if(!id||(q->draw&&!shell_mixed_has(id,BSL_SELECTION_OBJECT)))return true;const char* name=surgescript_object_name(object);const animation_t* anim=sprite_animation_exists(name,0)?sprite_get_animation(name,0):sprite_get_animation(NULL,0);const image_t* image=animation_image(anim,0);v2d_t p=v2d_subtract(scripting_util_world_position(object),animation_hot_spot(anim)),size=v2d_new(image_width(image),image_height(image));if(q->draw)shell_mixed_outline(p,size);else if(p.x<=q->right&&p.x+size.x>=q->left&&p.y<=q->bottom&&p.y+size.y>=q->top&&!shell_mixed_add(id,BSL_SELECTION_OBJECT))q->okay=false;return true;}
-static bool shell_mixed_select_rect(v2d_t a,v2d_t b){shell_mixed_clear();ShellMixedQuery q={min(a.x,b.x),min(a.y,b.y),max(a.x,b.x),max(a.y,b.y),true,false};if(!bsl_shell_pick_locked(BSL_PICK_OBJECT))surgescript_object_traverse_tree_ex(level_ssobject(),&q,shell_mixed_object_visit);iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);while(iterator_has_next(it)){brick_t* brick=iterator_next(it);if(bsl_shell_pick_locked(BSL_PICK_DECORATION)||!brick_is_alive(brick)||brick_role_preview(brick_id(brick))!=BRR_DECORATION)continue;v2d_t p=brick_render_position(brick,editor_camera),size=brick_size(brick);if(p.x<=q.right&&p.x+size.x>=q.left&&p.y<=q.bottom&&p.y+size.y>=q.top&&!shell_mixed_add(brick_placement_id(brick),BSL_SELECTION_DECORATION))q.okay=false;}iterator_destroy(it);if(!q.okay)shell_mixed_clear();return q.okay;}
+static bool shell_mixed_select_rect(v2d_t a,v2d_t b){shell_mixed_clear();ShellMixedQuery q={min(a.x,b.x),min(a.y,b.y),max(a.x,b.x),max(a.y,b.y),true,false};if(!bsl_shell_pick_locked(BSL_PICK_OBJECT))surgescript_object_traverse_tree_ex(level_ssobject(),&q,shell_mixed_object_visit);iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);while(iterator_has_next(it)){brick_t* brick=iterator_next(it);if(bsl_shell_pick_locked(BSL_PICK_DECORATION)||!brick_is_alive(brick)||brick_role_preview(brick_id(brick))!=BRR_DECORATION)continue;v2d_t p,size;brick_decoration_bounds(brick,editor_camera,&p,&size);if(p.x<=q.right&&p.x+size.x>=q.left&&p.y<=q.bottom&&p.y+size.y>=q.top&&!shell_mixed_add(brick_placement_id(brick),BSL_SELECTION_DECORATION))q.okay=false;}iterator_destroy(it);if(!q.okay)shell_mixed_clear();return q.okay;}
 static int shell_select_terrain_rect(v2d_t a,v2d_t b){
  if(bsl_shell_pick_locked(BSL_PICK_TERRAIN)){bsl_shell_terrain_deselect();return 0;}
  return bsl_shell_vector_select_rect(a.x,a.y,b.x,b.y);
@@ -87,16 +87,16 @@ static bool shell_mixed_hit(v2d_t at){
  if(bsl_shell_vector_selection_hit(at.x,at.y))return true;
  for(size_t i=0;i<shell_mixed_count;i++){
   v2d_t p,size;if(shell_mixed[i].kind==BSL_SELECTION_OBJECT){surgescript_object_t* object=bsl_inspect_drag_object(shell_mixed[i].id);if(!object)continue;const char* name=surgescript_object_name(object);const animation_t* anim=sprite_animation_exists(name,0)?sprite_get_animation(name,0):sprite_get_animation(NULL,0);const image_t* image=animation_image(anim,0);p=v2d_subtract(scripting_util_world_position(object),animation_hot_spot(anim));size=v2d_new(image_width(image),image_height(image));}
-  else{brick_t* brick=bsl_brick_by_uid(shell_mixed[i].id);if(!brick)continue;p=brick_render_position(brick,editor_camera);size=brick_size(brick);}
+  else{brick_t* brick=bsl_brick_by_uid(shell_mixed[i].id);if(!brick)continue;brick_decoration_bounds(brick,editor_camera,&p,&size);}
   if(at.x>=p.x&&at.x<=p.x+size.x&&at.y>=p.y&&at.y<=p.y+size.y)return true;
  }return false;
 }
-static void shell_mixed_draw(void){if(!shell_mixed_count)return;ShellMixedQuery q={0,0,0,0,true,true};surgescript_object_traverse_tree_ex(level_ssobject(),&q,shell_mixed_object_visit);iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);while(iterator_has_next(it)){brick_t* brick=iterator_next(it);if(brick_is_alive(brick)&&shell_mixed_has(brick_placement_id(brick),BSL_SELECTION_DECORATION))shell_mixed_outline(brick_render_position(brick,editor_camera),brick_size(brick));}iterator_destroy(it);}
+static void shell_mixed_draw(void){if(!shell_mixed_count)return;ShellMixedQuery q={0,0,0,0,true,true};surgescript_object_traverse_tree_ex(level_ssobject(),&q,shell_mixed_object_visit);iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);while(iterator_has_next(it)){brick_t* brick=iterator_next(it);if(brick_is_alive(brick)&&shell_mixed_has(brick_placement_id(brick),BSL_SELECTION_DECORATION)){v2d_t p,size;brick_decoration_bounds(brick,editor_camera,&p,&size);shell_mixed_outline(p,size);}}iterator_destroy(it);}
 static void bsl_shell_selection_outline(void){
  shell_mixed_draw();
  v2d_t p,size;surgescript_object_t* object=bsl_inspect_object();brick_t* brick=shell_selected_brick();
  if(object){const char* name=surgescript_object_name(object);const animation_t* anim=sprite_animation_exists(name,0)?sprite_get_animation(name,0):sprite_get_animation(NULL,0);const image_t* image=animation_image(anim,0);p=v2d_subtract(scripting_util_world_position(object),animation_hot_spot(anim));size=v2d_new(image_width(image),image_height(image));}
- else if(brick){p=brick_render_position(brick,editor_camera);size=brick_size(brick);}else return;
+ else if(brick){brick_decoration_bounds(brick,editor_camera,&p,&size);}else return;
  v2d_t a=editor_world2screen(p),b=editor_world2screen(v2d_add(p,size));color_t c=color_rgb(90,220,240);
  image_line((int)a.x,(int)a.y,(int)b.x,(int)a.y,c);image_line((int)b.x,(int)a.y,(int)b.x,(int)b.y,c);image_line((int)b.x,(int)b.y,(int)a.x,(int)b.y,c);image_line((int)a.x,(int)b.y,(int)a.x,(int)a.y,c);
 }
@@ -250,7 +250,7 @@ static bool shell_history_route(bool redo){
  return false;
 }
 struct BslGroupGesture {
- uint64_t generation,terrain_revision;double x,y;int grid,terrain_count,scene_count;int* terrain;BslSceneSelection* scene;BslSceneMovePlan* scene_snapshot;
+ uint64_t generation,terrain_revision;double x,y,anchor_x,anchor_y;int grid,terrain_count,scene_count;int* terrain;BslSceneSelection* scene;BslSceneMovePlan* scene_snapshot;
 };
 void bsl_shell_group_gesture_destroy(BslGroupGesture* gesture){if(!gesture)return;bsl_shell_scene_move_destroy(gesture->scene_snapshot);free(gesture->terrain);free(gesture->scene);free(gesture);}
 BslGroupGesture* bsl_shell_group_gesture_begin(double x,double y,int grid,char* error,int capacity){
@@ -266,8 +266,29 @@ BslGroupGesture* bsl_shell_group_gesture_begin(double x,double y,int grid,char* 
  for(int i=0;i<terrains;i++)if(!bsl_shell_vector_selection_token(i,&gesture->terrain[i])){shell_scene_move_error(error,capacity,"A selected terrain shape is unavailable");goto fail;}
  for(int i=0;i<scenes;i++)if(!bsl_shell_mixed_selection_identity(i,&gesture->scene[i].kind,&gesture->scene[i].identity)){shell_scene_move_error(error,capacity,"A selected scene element is unavailable");goto fail;}
  gesture->scene_snapshot=bsl_shell_scene_move_prepare(gesture->scene,scenes,0,0,error,capacity);if(!gesture->scene_snapshot)goto fail;
- gesture->generation=shell_level_generation;gesture->terrain_revision=bsl_shell_vector_revision();gesture->x=x;gesture->y=y;gesture->grid=grid;return gesture;
+ gesture->generation=shell_level_generation;gesture->terrain_revision=bsl_shell_vector_revision();gesture->x=x;gesture->y=y;gesture->grid=grid;
+ double right,bottom;
+ if(terrains&&grid>1){
+  if(!bsl_shell_vector_selection_bounds(&gesture->anchor_x,&gesture->anchor_y,&right,&bottom)){
+   shell_scene_move_error(error,capacity,"Cannot locate the selected terrain bounds");
+   goto fail;
+  }
+  // Mixed groups include pixel-locked decorations. Keep one shared integral translation.
+  if(scenes){
+   gesture->anchor_x=round(gesture->anchor_x);
+   gesture->anchor_y=round(gesture->anchor_y);
+  }
+ }
+ return gesture;
 fail:bsl_shell_group_gesture_destroy(gesture);return NULL;
+}
+// Preview and commit use the same frozen anchor. Signed: President.
+static void shell_group_delta(const BslGroupGesture* gesture,double x,double y,double* dx,double* dy){
+ double u=x-gesture->x,v=y-gesture->y;
+ if(gesture->terrain_count&&fabs(u)<.5&&fabs(v)<.5){*dx=*dy=0;return;}
+ double ax=gesture->anchor_x,ay=gesture->anchor_y;
+ *dx=round((u+ax)/gesture->grid)*gesture->grid-ax;
+ *dy=round((v+ay)/gesture->grid)*gesture->grid-ay;
 }
 int bsl_shell_group_gesture_finish(BslGroupGesture* gesture,double x,double y,char* error,int capacity){
  shell_scene_move_error(error,capacity,"");
@@ -276,7 +297,7 @@ int bsl_shell_group_gesture_finish(BslGroupGesture* gesture,double x,double y,ch
  for(int i=0;i<gesture->terrain_count;i++){int token=0;if(!bsl_shell_vector_selection_token(i,&token)||token!=gesture->terrain[i]){shell_scene_move_error(error,capacity,"Terrain selection changed during drag");return 0;}}
  for(int i=0;i<gesture->scene_count;i++){int kind=0;uint64_t id=0;if(!bsl_shell_mixed_selection_identity(i,&kind,&id)||kind!=gesture->scene[i].kind||id!=gesture->scene[i].identity){shell_scene_move_error(error,capacity,"Scene selection changed during drag");return 0;}}
  if(!bsl_shell_scene_move_valid(gesture->scene_snapshot,error,capacity))return 0;
- double dx=round((x-gesture->x)/gesture->grid)*gesture->grid,dy=round((y-gesture->y)/gesture->grid)*gesture->grid;
+ double dx,dy;shell_group_delta(gesture,x,y,&dx,&dy);
  if(!isfinite(dx)||!isfinite(dy)){shell_scene_move_error(error,capacity,"Group movement exceeds supported coordinates");return 0;}if(dx==0&&dy==0)return 0;
  return bsl_shell_group_move_record(gesture->terrain,gesture->terrain_count,gesture->scene,gesture->scene_count,dx,dy,error,capacity);
 }
@@ -323,13 +344,14 @@ void bsl_shell_level_end(void){bsl_shell_group_drag_cancel();++shell_level_gener
 void bsl_shell_enter(void){shell_tool=0;editor_selected_entity_type=EDT_INSPECT;bsl_shell_terrain_tool(false);editor_brush_reset();}
 void bsl_shell_snapshot(BslShellState* s){
  memset(s,0,sizeof *s);s->mixed_scene_count=shell_mixed_count>INT_MAX?INT_MAX:(int)shell_mixed_count;s->editing=editor_is_enabled();s->presentation=level_is_setup_object("BSL Presentation Only");s->ready_kind=-1;s->ready_index=-1;s->tool=shell_tool;s->grid=editor_grid_size;
- s->decoration_random_flip_h=editor_random_flip_h;s->decoration_random_flip_v=editor_random_flip_v;s->decoration_random_rotation=editor_random_rotation;s->decoration_orientation=shell_tool==4?editor_flip:(shell_selected_brick()?brick_flip(shell_selected_brick()):editor_flip);
+ s->decoration_random_flip_h=editor_random_flip_h;s->decoration_random_flip_v=editor_random_flip_v;s->decoration_random_rotation=editor_random_rotation;if(shell_tool==4)s->decoration_depth_step=editor_stamp_depth;
+ s->decoration_orientation=shell_tool==4?editor_flip:(shell_selected_brick()?brick_flip(shell_selected_brick()):editor_flip);
  s->placements_dirty=shell_level_dirty||bsl_inspect_unsaved;s->terrain_history=shell_tool==1||(shell_tool==0&&shell_last_terrain_move);s->readonly=readonly;s->zoom=editor_zoom;
  snprintf(s->level,sizeof s->level,"%.*s",(int)sizeof(s->level)-1,file);
  s->x=(editor_cursor.world_position.x-4096)/32;s->y=(editor_cursor.world_position.y-4096)/32;
  surgescript_object_t* o=bsl_inspect_object();
  if(o){s->selection_kind=BSL_SELECTION_OBJECT;s->status_z_available=true;s->status_z=scripting_util_object_zindex(o);s->selection=bsl_inspect_id;snprintf(s->name,sizeof s->name,"%s",surgescript_object_name(o));v2d_t p=entity_info_spawnpoint(o);s->selected_x=p.x;s->selected_y=p.y;if(bsl_event_is_anchor(o))str_cpy(s->definition,bsl_event_definition(entity_info_id(o)),sizeof s->definition);}
- else if(shell_selected_brick()){brick_t* b=shell_selected_brick();s->selection_kind=brick_role_preview(brick_id(b))==BRR_DECORATION?BSL_SELECTION_DECORATION:BSL_SELECTION_LEGACY_TERRAIN;s->selection=shell_brick;snprintf(s->name,sizeof s->name,brick_role_preview(brick_id(b))==BRR_DECORATION?"Decoration / %d":"Legacy terrain / %d",brick_id(b));v2d_t p=brick_position(b);s->selected_x=p.x;s->selected_y=p.y;s->brightness=brick_brightness(b);s->decoration_depth_step=brick_depth_step(b);s->status_z_available=true;s->status_z=brick_zindex(b);s->status_brightness_available=true;s->status_brightness=(float)s->brightness;}
+ else if(shell_selected_brick()){brick_t* b=shell_selected_brick();s->selection_kind=brick_role_preview(brick_id(b))==BRR_DECORATION?BSL_SELECTION_DECORATION:BSL_SELECTION_LEGACY_TERRAIN;s->selection=shell_brick;snprintf(s->name,sizeof s->name,brick_role_preview(brick_id(b))==BRR_DECORATION?"Decoration / %d":"Legacy terrain / %d",brick_id(b));v2d_t p=brick_position(b);s->selected_x=p.x;s->selected_y=p.y;s->brightness=brick_brightness(b);s->opacity=brick_opacity(b);s->decoration_depth_step=brick_depth_step(b);s->status_z_available=true;s->status_z=brick_zindex(b);s->status_brightness_available=true;s->status_brightness=(float)s->brightness;}
  if(*s->name){const char* label=bsl_label_get(s->selection,s->selection_kind==BSL_SELECTION_OBJECT?1:2);snprintf(s->placement_label,sizeof s->placement_label,"%s",label);snprintf(s->display_name,sizeof s->display_name,"%s",*label?label:s->name);}
  if((shell_tool==2||shell_tool==3)&&(editor_selected_entity_type==EDT_SSOBJ||editor_selected_entity_type==EDT_EVENTS)){s->ready_kind=0;s->ready_index=editor_selected_entity_id;}
  else if(shell_tool==4&&editor_selected_entity_type==EDT_BRICK){s->ready_kind=1;for(int i=0;i<editor_brick_count;i++)if(editor_brick_id(i)==editor_selected_entity_id){s->ready_index=i;break;}}
@@ -390,8 +412,8 @@ static bool shell_save_all(void){
 }
 static void shell_pick_brick(void){
  shell_brick=0;float z=-1e9;int best_depth=0;iterator_t* it=brickmanager_retrieve_all_bricks(brick_manager);
- while(iterator_has_next(it)){brick_t* b=iterator_next(it);if(!brick_is_alive(b))continue;brickrole_t role=brick_role_preview(brick_id(b));if(bsl_shell_pick_locked(role==BRR_DECORATION?BSL_PICK_DECORATION:BSL_PICK_TERRAIN))continue;v2d_t p=brick_render_position(b,editor_camera),size=brick_size(b);
-  if(editor_cursor.world_position.x>=p.x&&editor_cursor.world_position.x<p.x+size.x&&editor_cursor.world_position.y>=p.y&&editor_cursor.world_position.y<p.y+size.y&&(brick_zindex(b)>z||(brick_zindex(b)==z&&(!shell_brick||brick_depth_step(b)<=best_depth)))){shell_brick=brick_placement_id(b);z=brick_zindex(b);best_depth=brick_depth_step(b);}
+ while(iterator_has_next(it)){brick_t* b=iterator_next(it);if(!brick_is_alive(b))continue;brickrole_t role=brick_role_preview(brick_id(b));if(bsl_shell_pick_locked(role==BRR_DECORATION?BSL_PICK_DECORATION:BSL_PICK_TERRAIN))continue;
+  if(brick_decoration_hit(b,editor_camera,editor_cursor.world_position)&&(brick_zindex(b)>z||(brick_zindex(b)==z&&(!shell_brick||brick_depth_step(b)<=best_depth)))){shell_brick=brick_placement_id(b);z=brick_zindex(b);best_depth=brick_depth_step(b);}
  }iterator_destroy(it);
 }
 /* Match renderqueue's float Z tolerance, terrain priority and enqueue order. */
@@ -420,7 +442,7 @@ static void shell_sample(v2d_t point){
   if(b&&shell_tool==4&&!editor_brick_matches_filter(b)){shell_brick=0;b=NULL;}
   if(b){
    editor_selected_entity_id=brick_id(b);editor_layer=brick_layer(b);editor_flip=brick_flip(b);
-   editor_stamp_brightness=brick_brightness(b);editor_stamp_z=brick_z_override(b);str_cpy(editor_stamp_texture,brick_texture(b),sizeof editor_stamp_texture);
+   editor_stamp_brightness=brick_brightness(b);editor_stamp_opacity=brick_opacity(b);editor_stamp_z=brick_z_override(b);editor_stamp_depth=brick_depth_step(b);str_cpy(editor_stamp_texture,brick_texture(b),sizeof editor_stamp_texture);
    shell_tool=4;editor_selected_entity_type=EDT_BRICK;bsl_shell_terrain_tool(false);return;
   }
  }
@@ -452,7 +474,7 @@ static void shell_selection_bounds_add(ShellSelectionBounds* bounds,double left,
 static void shell_selection_bounds_object(ShellSelectionBounds* bounds,surgescript_object_t* object){
  if(!object)return;const char* name=surgescript_object_name(object);const animation_t* anim=sprite_animation_exists(name,0)?sprite_get_animation(name,0):sprite_get_animation(NULL,0);const image_t* image=animation_image(anim,0);v2d_t p=v2d_subtract(scripting_util_world_position(object),animation_hot_spot(anim));shell_selection_bounds_add(bounds,p.x,p.y,p.x+image_width(image),p.y+image_height(image));
 }
-static void shell_selection_bounds_decoration(ShellSelectionBounds* bounds,brick_t* brick){if(!brick)return;v2d_t p=brick_render_position(brick,editor_camera),size=brick_size(brick);shell_selection_bounds_add(bounds,p.x,p.y,p.x+size.x,p.y+size.y);}
+static void shell_selection_bounds_decoration(ShellSelectionBounds* bounds,brick_t* brick){if(!brick)return;v2d_t p,size;brick_decoration_bounds(brick,editor_camera,&p,&size);shell_selection_bounds_add(bounds,p.x,p.y,p.x+size.x,p.y+size.y);}
 static bool shell_view_selection(bool focus){
  ShellSelectionBounds bounds={0};double l,t,r,b;if(bsl_shell_vector_selection_bounds(&l,&t,&r,&b))shell_selection_bounds_add(&bounds,l,t,r,b);
  for(size_t i=0;i<shell_mixed_count;i++){if(shell_mixed[i].kind==BSL_SELECTION_OBJECT)shell_selection_bounds_object(&bounds,bsl_inspect_drag_object(shell_mixed[i].id));else if(shell_mixed[i].kind==BSL_SELECTION_DECORATION)shell_selection_bounds_decoration(&bounds,bsl_brick_by_uid(shell_mixed[i].id));}
@@ -483,16 +505,17 @@ static bool shell_view_command(const char* command,double value){
  return false;
 }
 /* Placement owns R while its tool is active, even if an older pick remains. */
-static bool shell_rotate_decoration(uint64_t target){
+static bool shell_orient_decoration(uint64_t target,bool yaw){
  if(readonly)return false;
  if(shell_tool==4&&editor_selected_entity_type==EDT_BRICK&&brick_exists(editor_selected_entity_id)&&brick_role_preview(editor_selected_entity_id)==BRR_DECORATION){
-  editor_flip=(brickflip_t)((editor_flip&BRF_VHFLIP)|((editor_flip+BRF_ROT90)&BRF_ROT_MASK));return true;
+  editor_flip=(brickflip_t)(yaw?(editor_flip^BRF_DEPTH_CARD):(editor_flip&(BRF_VHFLIP|BRF_DEPTH_CARD))|((editor_flip+BRF_ROT90)&BRF_ROT_MASK));return true;
  }
  if(shell_tool!=0)return false;
  brick_t* b=shell_selected_brick();
  if(!b||brick_role_preview(brick_id(b))!=BRR_DECORATION||shell_mixed_count||shell_decoration_drag.id||bsl_shell_group_drag_active()||target!=shell_brick||!editor_action_redo_preflight())return false;
- editor_action_t a=bsl_brick_style_action(b,brick_brightness(b),brick_texture(b));a.flip=(brickflip_t)((a.flip&BRF_VHFLIP)|((a.flip+BRF_ROT90)&BRF_ROT_MASK));a=editor_action_commit(a);if(a.rejected)return false;editor_action_register(a);return true;
+ editor_action_t a=bsl_brick_style_action(b,brick_brightness(b),brick_texture(b));a.flip=(brickflip_t)(yaw?(a.flip^BRF_DEPTH_CARD):(a.flip&(BRF_VHFLIP|BRF_DEPTH_CARD))|((a.flip+BRF_ROT90)&BRF_ROT_MASK));a=editor_action_commit(a);if(a.rejected)return false;editor_action_register(a);return true;
 }
+static bool shell_rotate_decoration(uint64_t target){return shell_orient_decoration(target,false);}
 bool bsl_shell_level_update(void){
  static char previous_bridge[512]="";
  bsl_editor_poll();
@@ -523,8 +546,10 @@ bool bsl_shell_level_update(void){
    bsl_shell_note("selection","Category locked for viewport picking and dragging.",0);continue;
   }
   if(!strcmp(command,"cancel")){shell_marquee_drag=false;bsl_shell_knife_cancel();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();shell_decoration_drag_cancel();editor_brush_reset();bsl_shell_terrain_command("finish",0);continue;}
-  if(!strcmp(command,"tool")){if(ps_hub_prefab_mixed_group_active()){ps_hub_prefab_deselect();bsl_shell_terrain_deselect();}shell_mixed_clear();
+  if(!strcmp(command,"tool")){
+   if(ps_hub_prefab_mixed_group_active()){ps_hub_prefab_deselect();bsl_shell_terrain_deselect();}shell_mixed_clear();
    BslShellState availability={0};bsl_shell_terrain_snapshot(&availability);if((int)value==1&&!availability.terrain){bsl_shell_note("tools","Terrain is unavailable: this level has no cell attachment.",1);continue;}
+   if(value!=0&&(ps_hub_wall_open()||ps_hub_wall_selected()))ps_hub_wall_detach();
    ps_hub_prefab_place_cancel();bsl_shell_knife_cancel();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();shell_decoration_drag_cancel();editor_brush_reset();shell_tool=clip((int)value,0,5);if(shell_tool!=0)shell_last_terrain_move=false;if(shell_tool==1){bsl_inspect_id=0;shell_brick=0;}
    bsl_shell_terrain_tool(shell_tool==1);
    editor_selected_entity_type=(shell_tool==0||shell_tool==5)?EDT_INSPECT:shell_tool==3?EDT_EVENTS:shell_tool==4?EDT_BRICK:EDT_SSOBJ;
@@ -533,7 +558,7 @@ bool bsl_shell_level_update(void){
   }else if(!strcmp(command,"deselect")){ps_hub_prefab_place_cancel();shell_mixed_clear();ps_hub_prefab_deselect();bsl_shell_terrain_deselect();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();shell_decoration_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_terrain_picked=false;ps_hub_wall_detach();shell_tool=0;editor_selected_entity_type=EDT_INSPECT;bsl_shell_terrain_tool(false);bsl_shell_note("selection","Selection cleared.",0);
   }else if(!strcmp(command,"scene.item")||!strcmp(command,"scene.item.delete")||!strcmp(command,"scene.item.duplicate")){if(shell_mixed_count&&strcmp(command,"scene.item")){bsl_shell_note("selection","Mixed selection editing is not available yet.",1);continue;}shell_mixed_clear();ps_hub_prefab_deselect();if(!isfinite(value)||value<0||floor(value)!=value||(size_t)value>=shell_scene_count){bsl_shell_note("selection","Scene entry is no longer available.",1);continue;}ShellSceneItem item=shell_scene_items[(size_t)value];shell_decoration_drag_cancel();shell_last_terrain_move=false;bsl_shell_terrain_deselect();bsl_shell_terrain_move_cancel();bsl_inspect_drag_cancel();ps_hub_wall_detach();shell_tool=0;editor_selected_entity_type=EDT_INSPECT;shell_terrain_picked=false;bsl_shell_terrain_tool(false);bsl_inspect_id=item.kind?0:item.id;shell_brick=item.kind?item.id:0;if(!strcmp(command,"scene.item"))continue;if(readonly)continue;
    if(item.kind==0){surgescript_object_t* object=bsl_inspect_object();if(!object)continue;int index=editor_ssobj_index(surgescript_object_name(object));if(index<0)continue;v2d_t pos=entity_info_spawnpoint(object);if(!strcmp(command,"scene.item.delete")){editor_action_t a=editor_action_entity_new(false,EDT_SSOBJ,index,pos);a.ssobj_id=item.id;a=editor_action_commit(a);if(!a.rejected){editor_action_register(a);bsl_inspect_id=0;}}else{editor_ssobj_picked_entity.id=item.id;str_cpy(editor_ssobj_picked_entity.name,surgescript_object_name(object),sizeof editor_ssobj_picked_entity.name);editor_action_t a=editor_action_entity_new(true,EDT_SSOBJ,index,v2d_add(pos,v2d_new(editor_grid_size,editor_grid_size)));a=editor_action_commit(a);if(!a.rejected){editor_action_register(a);bsl_inspect_id=a.ssobj_id;}}}
-   else{brick_t* brick=shell_selected_brick();if(!brick)continue;bool duplicate=!strcmp(command,"scene.item.duplicate");if(duplicate&&!bsl_label_copy_has_capacity(item.id,2)){bsl_shell_note("selection","Placement name limit reached; duplication cancelled.",1);continue;}editor_action_t a=editor_action_entity_new(duplicate,EDT_BRICK,brick_id(brick),duplicate?v2d_add(brick_spawnpoint(brick),v2d_new(editor_grid_size,editor_grid_size)):brick_spawnpoint(brick));a.brick_uid=duplicate?0:brick_placement_id(brick);a.rejected=false;a.layer=brick_layer(brick);a.flip=brick_flip(brick);a.brightness=brick_brightness(brick);a.z_override=brick_z_override(brick);a.depth_step=brick_depth_step(brick);str_cpy(a.texture_id,brick_texture(brick),sizeof a.texture_id);a=editor_action_commit(a);if(!a.rejected){if(duplicate)bsl_label_copy(item.id,a.brick_uid,2);editor_action_register(a);shell_brick=duplicate?a.brick_uid:0;}}
+   else{brick_t* brick=shell_selected_brick();if(!brick)continue;bool duplicate=!strcmp(command,"scene.item.duplicate");if(duplicate&&!bsl_label_copy_has_capacity(item.id,2)){bsl_shell_note("selection","Placement name limit reached; duplication cancelled.",1);continue;}editor_action_t a=editor_action_entity_new(duplicate,EDT_BRICK,brick_id(brick),duplicate?v2d_add(brick_spawnpoint(brick),v2d_new(editor_grid_size,editor_grid_size)):brick_spawnpoint(brick));a.brick_uid=duplicate?0:brick_placement_id(brick);a.rejected=false;a.layer=brick_layer(brick);a.flip=brick_flip(brick);a.brightness=brick_brightness(brick);a.opacity=brick_opacity(brick);a.z_override=brick_z_override(brick);a.depth_step=brick_depth_step(brick);str_cpy(a.texture_id,brick_texture(brick),sizeof a.texture_id);a=editor_action_commit(a);if(!a.rejected){if(duplicate)bsl_label_copy(item.id,a.brick_uid,2);editor_action_register(a);shell_brick=duplicate?a.brick_uid:0;}}
   }else if(!strcmp(command,"scene.terrain")){shell_mixed_clear();ps_hub_prefab_deselect();bsl_shell_terrain_move_cancel();if(!isfinite(value)||value<1||value>INT_MAX||floor(value)!=value){bsl_shell_note("selection","Invalid terrain shape identity.",1);continue;}bsl_shell_terrain_tool(false);if(!bsl_shell_terrain_select((int)value)){bsl_shell_note("selection","Terrain shape is no longer available.",1);continue;}bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;ps_hub_wall_detach();shell_tool=0;shell_terrain_picked=true;editor_selected_entity_type=EDT_INSPECT;
   }else if(!strcmp(command,"palette.entity")){if(value<0||value>=editor_ssobj_count)continue;bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_tool=2;bsl_shell_terrain_tool(false);editor_selected_entity_type=EDT_SSOBJ;editor_selected_entity_id=(int)value;}
   else if(!strcmp(command,"palette.brick")){if(value<0||value>=editor_brick_count)continue;bsl_inspect_drag_cancel();editor_brush_reset();bsl_inspect_id=0;shell_brick=0;shell_tool=4;bsl_shell_terrain_tool(false);editor_selected_entity_type=EDT_BRICK;editor_selected_entity_id=editor_brick_id((int)value);}
@@ -551,7 +576,7 @@ bool bsl_shell_level_update(void){
    editor_action_t placed=editor_action_entity_new(true,editor_selected_entity_type,editor_selected_entity_id,at);placed=editor_action_commit(placed);
    if(!placed.rejected){editor_action_register(placed);if(drop.kind==0)bsl_inspect_id=placed.ssobj_id;bsl_shell_note("placement","Placed. Undo is available.",0);}
   }
-  else if(!strncmp(command,"terrain.",8)){if(shell_mixed_count||ps_hub_prefab_mixed_group_active()){bsl_shell_note("selection","Mixed selection editing is not available yet.",1);continue;}bsl_shell_terrain_command(command+8,value);if(shell_tool==0&&(!strcmp(command,"terrain.vector.duplicate")||!strcmp(command,"terrain.vector.delete")||!strcmp(command,"terrain.vector.mark")||!strcmp(command,"terrain.vector.resimplify")||!strcmp(command,"terrain.vector.route")||!strcmp(command,"terrain.vector.z")||!strcmp(command,"terrain.vector.brightness")||!strcmp(command,"terrain.vector.rotation")||!strcmp(command,"terrain.vector.scale_x")||!strcmp(command,"terrain.vector.scale_y")||!strcmp(command,"terrain.vector.node_curve")||!strcmp(command,"terrain.vector.node_insert")||!strcmp(command,"terrain.vector.node_delete")||!strcmp(command,"terrain.vector.fill")||!strcmp(command,"terrain.vector.width")||!strcmp(command,"terrain.vector.path_width")||!strcmp(command,"terrain.vector.collision")||!strcmp(command,"terrain.vector.material")||!strncmp(command,"terrain.vector.group.",21)||!strncmp(command,"terrain.depth.",14)))shell_last_terrain_move=true;}
+  else if(!strncmp(command,"terrain.",8)){if(shell_mixed_count||ps_hub_prefab_mixed_group_active()){bsl_shell_note("selection","Mixed selection editing is not available yet.",1);continue;}bsl_shell_terrain_command(command+8,value);if(shell_tool==0&&(!strcmp(command,"terrain.vector.duplicate")||!strcmp(command,"terrain.vector.delete")||!strcmp(command,"terrain.vector.mark")||!strcmp(command,"terrain.vector.resimplify")||!strcmp(command,"terrain.vector.route")||!strcmp(command,"terrain.vector.z")||!strcmp(command,"terrain.vector.brightness")||!strcmp(command,"terrain.vector.opacity")||!strcmp(command,"terrain.vector.rotation")||!strcmp(command,"terrain.vector.scale_x")||!strcmp(command,"terrain.vector.scale_y")||!strcmp(command,"terrain.vector.node_curve")||!strcmp(command,"terrain.vector.node_insert")||!strcmp(command,"terrain.vector.node_delete")||!strcmp(command,"terrain.vector.fill")||!strcmp(command,"terrain.vector.width")||!strcmp(command,"terrain.vector.path_width")||!strcmp(command,"terrain.vector.collision")||!strcmp(command,"terrain.vector.material")||!strncmp(command,"terrain.vector.group.",21)||!strncmp(command,"terrain.depth.",14)))shell_last_terrain_move=true;}
   else if(!strcmp(command,"grid")){editor_grid_size=clip((int)value,8,128);bsl_shell_terrain_command("brush",editor_grid_size);}
   else if(!strcmp(command,"undo")){if(ps_hub_wall_history(false))continue;if(ps_hub_prefab_mixed_group_active()){if(!bsl_shell_scene_selection_replace(NULL,0,NULL,0)){bsl_shell_note("selection","Mixed selection could not be cleared; history was not changed.",1);continue;}}else if(shell_mixed_count){shell_mixed_clear();bsl_shell_terrain_deselect();shell_terrain_picked=false;}if(shell_history_route(false)){}else if(shell_tool==1||(shell_tool==0&&shell_last_terrain_move))bsl_shell_terrain_command("undo",0);else editor_action_undo();}
   else if(!strcmp(command,"redo")){if(ps_hub_wall_history(true))continue;if(ps_hub_prefab_mixed_group_active()){if(!bsl_shell_scene_selection_replace(NULL,0,NULL,0)){bsl_shell_note("selection","Mixed selection could not be cleared; history was not changed.",1);continue;}}else if(shell_mixed_count){shell_mixed_clear();bsl_shell_terrain_deselect();shell_terrain_picked=false;}if(shell_history_route(true)){}else if(shell_tool==1||(shell_tool==0&&shell_last_terrain_move))bsl_shell_terrain_command("redo",0);else editor_action_redo();}
@@ -571,8 +596,20 @@ bool bsl_shell_level_update(void){
   else if(!strcmp(command,"decoration.random_flip_h"))editor_random_flip_h=value!=0;
   else if(!strcmp(command,"decoration.random_flip_v"))editor_random_flip_v=value!=0;
   else if(!strcmp(command,"decoration.random_rotation"))editor_random_rotation=value!=0;
+  else if(!strcmp(command,"decoration.card"))shell_orient_decoration(bsl_shell_command_target(),true);
   else if(!strcmp(command,"decoration.rotate"))shell_rotate_decoration(bsl_shell_command_target());
   else if(!strcmp(command,"zlayer")){brick_t* b=shell_selected_brick();if(b&&brick_role_preview(brick_id(b))==BRR_DECORATION&&value>=0&&value<=1){editor_action_t a=bsl_brick_style_action(b,brick_brightness(b),brick_texture(b));a.z_override=(int)lround(value*100.0);editor_action_register(editor_action_commit(a));}}
+  else if(!strcmp(command,"decoration.opacity")){
+   brick_t* b=shell_selected_brick();
+   if(b&&brick_role_preview(brick_id(b))==BRR_DECORATION&&isfinite(value)&&value>=0&&value<=1&&value!=brick_opacity(b)){
+    editor_action_t a=bsl_brick_style_action(b,brick_brightness(b),brick_texture(b));
+    a.opacity=value;
+    editor_action_register(editor_action_commit(a));
+   }
+  }
+  else if(!strcmp(command,"decoration.stamp_depth")){
+   if(shell_tool==4&&isfinite(value)&&value>=INT_MIN&&value<=INT_MAX&&floor(value)==value)editor_stamp_depth=(int)value;
+  }
   else if(!strcmp(command,"decoration.depth")){brick_t* b=shell_selected_brick();if(b&&brick_role_preview(brick_id(b))==BRR_DECORATION&&isfinite(value)&&value>=INT_MIN&&value<=INT_MAX){editor_action_t a=bsl_brick_style_action(b,brick_brightness(b),brick_texture(b));a.depth_step=(int)value;editor_action_register(editor_action_commit(a));}}
   else if(!strcmp(command,"brightness")){brick_t* b=shell_selected_brick();if(b&&brick_role_preview(brick_id(b))==BRR_DECORATION&&isfinite(value)&&value>=0&&value<=FLT_MAX){editor_action_t a=bsl_brick_style_action(b,value,brick_texture(b));editor_action_register(editor_action_commit(a));}}
   else if(!strcmp(command,"delete")){if(shell_mixed_count){bsl_shell_note("selection","Mixed selection deletion is not available yet.",1);continue;}if(bsl_inspect_object()){int index=editor_ssobj_index(surgescript_object_name(bsl_inspect_object()));if(index>=0){editor_action_t a=editor_action_entity_new(false,EDT_SSOBJ,index,entity_info_spawnpoint(bsl_inspect_object()));a.ssobj_id=bsl_inspect_id;editor_action_register(editor_action_commit(a));bsl_inspect_id=0;}}}
@@ -584,7 +621,7 @@ bool bsl_shell_level_update(void){
  if(shell_tool==0&&!getenv("BSL_SHELL_CHECK")){
   editor_cursor_update();
   if(shell_group_drag){
-   shell_group_dx=round((editor_cursor.world_position.x-shell_group_x)/shell_group_grid)*shell_group_grid;shell_group_dy=round((editor_cursor.world_position.y-shell_group_y)/shell_group_grid)*shell_group_grid;
+   shell_group_delta(shell_group_drag,editor_cursor.world_position.x,editor_cursor.world_position.y,&shell_group_dx,&shell_group_dy);
    if(!editorcmd_is_triggered(editor_cmd,"paint-item")){char failure[512]="";int result=bsl_shell_group_gesture_finish(shell_group_drag,editor_cursor.world_position.x,editor_cursor.world_position.y,failure,sizeof failure);bsl_shell_group_drag_cancel();if(result==1)bsl_shell_note("selection","Group moved. Undo is available.",0);else if(*failure)bsl_shell_note("selection",failure,result<0?2:1);}
    return true;
   }
@@ -601,7 +638,7 @@ bool bsl_shell_level_update(void){
   }
   if(!readonly&&shell_mixed_count&&(shell_mixed_count+(size_t)bsl_shell_vector_selection_count())>1&&editorcmd_is_triggered(editor_cmd,"put-item")&&shell_mixed_hit(editor_cursor.world_position)){
    ALLEGRO_KEYBOARD_STATE modifiers;al_get_keyboard_state(&modifiers);bool modified=al_key_down(&modifiers,ALLEGRO_KEY_ALT)||al_key_down(&modifiers,ALLEGRO_KEY_ALTGR)||al_key_down(&modifiers,ALLEGRO_KEY_LCTRL)||al_key_down(&modifiers,ALLEGRO_KEY_RCTRL)||al_key_down(&modifiers,ALLEGRO_KEY_LSHIFT)||al_key_down(&modifiers,ALLEGRO_KEY_RSHIFT);
-   if(!modified){char failure[512]="";int grid=editor_grid_is_enabled()?editor_grid_size:1;shell_group_drag=bsl_shell_group_gesture_begin(editor_cursor.world_position.x,editor_cursor.world_position.y,grid,failure,sizeof failure);if(shell_group_drag){shell_group_x=editor_cursor.world_position.x;shell_group_y=editor_cursor.world_position.y;shell_group_grid=grid;shell_group_dx=shell_group_dy=0;return true;}if(*failure)bsl_shell_note("selection",failure,1);}
+   if(!modified){char failure[512]="";int grid=editor_grid_is_enabled()?editor_grid_size:1;shell_group_drag=bsl_shell_group_gesture_begin(editor_cursor.world_position.x,editor_cursor.world_position.y,grid,failure,sizeof failure);if(shell_group_drag){shell_group_dx=shell_group_dy=0;return true;}if(*failure)bsl_shell_note("selection",failure,1);}
   }
   if(editorcmd_is_triggered(editor_cmd,"put-item")){if(shell_mixed_count)bsl_shell_terrain_deselect();shell_mixed_clear();shell_brick=0;}
   bsl_inspect_update();

@@ -42,11 +42,11 @@ object "Default Camera" is "entity", "awake", "private"
 
             // compute a dynamic speed cap
             // the camera will lag behind if the player is too fast
-            cap = 16; // suitable when |gsp| <= 960 px/s (default cap speed)
-            if(Math.abs(player.speed) > 960) {
+            cap = 1920 * Time.delta; // responsive and frame-rate independent
+            if(Math.abs(player.speed) > 1920) {
                 // don't let the player move too far away from the camera (ROI)
                 if(Math.abs(delta.x - 8) >= Screen.width / 2 + 100)
-                    cap = Math.abs(player.speed) / 60;
+                    cap = Math.max(cap, Math.abs(player.speed) * Time.delta);
             }
 
             // move within a box
@@ -62,7 +62,7 @@ object "Default Camera" is "entity", "awake", "private"
                     transform.translateBy(0, Math.max(-cap, delta.y + 32));
             }
             else {
-                dy = Math.abs(player.gsp) >= 480 ? cap : 6;
+                dy = Math.abs(player.gsp) >= 480 ? cap : 720 * Time.delta;
                 if(delta.y >= 1)
                     transform.translateBy(0, Math.min(dy, delta.y - 1));
                 else if(delta.y <= -1)

@@ -1,6 +1,8 @@
 // Staged prefab decoration image resources and world-space quads. Signed: President.
 #pragma once
-#include "documents.hpp"
+// Graphite: projected quad elements must be complete for scene and editor callers.
+#include "prefab_records.hpp"
+#include <array>
 #include <memory>
 #include <string>
 namespace ps::authoring {
@@ -19,6 +21,8 @@ public:
  const std::string& member_id(size_t index)const;
  bool contains(size_t index,double x,double y)const;
  bool visible(size_t index,double left,double top,double right,double bottom)const;
- void draw(size_t index,double camera_x,double camera_y,double width,double height)const;
+ bool depth_card(size_t index)const;
+ std::array<PrefabDecorationVertex,4> projected(size_t index,double dx,double dy)const;
+ void draw(size_t index,double camera_x,double camera_y,double width,double height,double dx=0,double dy=0)const;
 };
 }

@@ -75,6 +75,7 @@ public:
  bool set_route(const std::string& id,int route);
  bool set_z(const std::string& id,double z);
  bool set_brightness(const std::string& id,double brightness);
+ bool set_opacity(const std::string& id,double opacity);
  bool set_material(const std::string& id,const std::string& material);
  bool duplicate(const std::string& id,const std::string& new_id,double dx,double dy);
  bool erase(const std::string& id);

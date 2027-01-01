@@ -36,6 +36,8 @@ void brick_set_z_override(struct brick_t*,int);
 /* Relocation is restricted to non-moving decorations. */
 bool brick_set_decoration_position(struct brick_t*,int,int);
 double brick_brightness(const struct brick_t*);
+double brick_opacity(const struct brick_t*);
+void brick_set_opacity(struct brick_t*,double);
 void brick_set_brightness(struct brick_t*,double);
 const char* brick_texture(const struct brick_t*);
 bool brick_set_texture(struct brick_t*,const char*);
@@ -94,7 +96,8 @@ enum brickflip_t {
     BRF_ROT90 = 0x4,
     BRF_ROT180 = 0x8,
     BRF_ROT270 = 0xC,
-    BRF_ROT_MASK = 0xC
+    BRF_ROT_MASK = 0xC,
+    BRF_DEPTH_CARD = 0x10 /* Graphite: visual yaw after the flat stamp transform */
 };
 
 /* forward declarations */
@@ -152,6 +155,9 @@ v2d_t brick_layer_offset(const brick_t* brk, v2d_t camera);
 v2d_t brick_render_position(const brick_t* brk, v2d_t camera);
 v2d_t brick_decoration_offset(float z, v2d_t camera);
 v2d_t brick_spawnpoint(const brick_t* brk); /* brick spawn point */
+void brick_project_card(v2d_t camera, float x, float width);
+bool brick_decoration_hit(const brick_t* brk, v2d_t camera, v2d_t point);
+void brick_decoration_bounds(const brick_t* brk, v2d_t camera, v2d_t* origin, v2d_t* size);
 v2d_t brick_size(const brick_t* brk); /* brick size, in pixels */
 void brick_kill(brick_t* brk); /* kills a brick */
 int brick_is_alive(const brick_t* brk); /* checks if a brick is alive */

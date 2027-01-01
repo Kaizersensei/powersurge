@@ -1,6 +1,7 @@
 #include "../editor_shell/shell.h"
 #include "../ui/widgets.h"
 #include "../labs/lab.h"
+#include "../labs/portable.h"
 #include "spatial_audio.h"
 // Native service host for one disposable loaded-level laboratory. Signed: Atlas.
 #include "foundation.hpp"
@@ -42,6 +43,7 @@ namespace bsl {const Catalog& database_snapshot();}
 #include "actor_placement_records.hpp"
 #include "actor_template_records.hpp"
 #include "foundation_host.h"
+#include "../vector_terrain/frame_metrics.h"
 #include "host_fault_debug.h"
 #include "../presentation/selection_catalog.h"
 #include <allegro5/allegro.h>
@@ -105,8 +107,14 @@ std::string level_identity(){
  if(!input.eof())throw std::runtime_error("Cannot read loaded level.");
  std::ostringstream key;key<<bsl_engine_level_file()<<":"<<std::hex<<hash;return key.str();
 }
-std::filesystem::path save_path(){const char* override_path=std::getenv("BOR_SESSION_DATA_PATH");return override_path?std::filesystem::u8path(override_path):(std::getenv("LOCALAPPDATA")?std::filesystem::u8path(std::getenv("LOCALAPPDATA"))/"PowerSurge"/"session-data":std::filesystem::u8path(bsl_engine_data_dir()))/"lab-data"/"slot1.bsl";}
-std::filesystem::path progress_path(){const char* path=std::getenv("BSL_PROGRESS_PATH");if(path)return std::filesystem::u8path(path);const char* local=std::getenv("LOCALAPPDATA");if(!local)throw std::runtime_error("Progress save directory unavailable.");return std::filesystem::u8path(local)/"PowerSurge"/"progress"/"lab-gameplay"/"slot1.bsp";}
+std::filesystem::path save_path(){
+ if(ps_lab_active())if(auto* path=std::getenv("BOR_SESSION_DATA_PATH"))return std::filesystem::u8path(path);
+ return std::filesystem::u8path(ps_portable_data())/"session-data"/"slot1.bsl";
+}
+std::filesystem::path progress_path(){
+ if(ps_lab_active())if(auto* path=std::getenv("BSL_PROGRESS_PATH"))return std::filesystem::u8path(path);
+ return std::filesystem::u8path(ps_portable_data())/"progress"/"slot1.bsp";
+}
 // Registered actor command adapter uses the existing script factory. Signed: Mech.
 class HostActorEvents final:public bsl::EventActorPort {public:bsl::Result spawn(const bsl::EventContext&,const bsl::EventCommand&) override;};
 struct Session {
@@ -707,7 +715,16 @@ bool preupdate(){
  if(s.barrier||s.modal()||consume_frame)bsl_bor_capture_input();
  double dt=bsl_engine_delta();if(!std::isfinite(dt)||dt<0)dt=0;
  auto slice=s.policies.sample(dt);s.ui_seconds+=slice.ui;s.simulation_seconds+=slice.simulation;if(s.clock){if(s.clock->advance(slice.calendar)!=bsl::Code::ok)s.notice="Calendar limit reached; time retained.";}else s.calendar_seconds+=slice.calendar;++s.ui_frames;
- bsl_particles_tick(slice.simulation);bsl_ambient_tick(slice.simulation,s.policies.paused());bsl_acoustic_tick(0,s.policies.paused());
+ // Graphite. Preserve the service order and clock policy while profiling.
+ const double particles_start=al_get_time();
+ bsl_particles_tick(slice.simulation);
+ const double ambient_start=al_get_time();
+ bsl_ambient_tick(slice.simulation,s.policies.paused());
+ const double acoustic_start=al_get_time();
+ bsl_acoustic_tick(0,s.policies.paused());
+ ps_perf_add(PS_PARTICLES,ambient_start-particles_start);
+ ps_perf_add(PS_AMBIENT,acoustic_start-ambient_start);
+ ps_perf_add(PS_ACOUSTICS,al_get_time()-acoustic_start);
  s.dialogue_presentation();
  bool show_dialogue=s.dialogue_open()&&!s.menu&&!bsl_ui_menu_visible();
  bool show_help=show_dialogue&&!s.conversation.definition()->choice_help.empty()&&!s.conversation.definition()->choice_help.at(static_cast<std::size_t>(s.choice)).empty();

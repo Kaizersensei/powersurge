@@ -27,7 +27,21 @@ void terrain_shape_faces(uint8_t hidden){
 void terrain_shape_depth(BslTerrainDepthState& settings){
  if(!ImGui::CollapsingHeader("Shape depth"))return;
  ImGui::BeginDisabled(state.readonly);
- editor_field_label("Depth step");
+ editor_field_label("Thickness");
+ int unit=settings.extrusion_mode;
+ ImGui::SetNextItemWidth(-1);
+ if(ImGui::Combo("##shape_thickness",&unit,"Level\0Pixels\0Steps\0")){
+  if(unit==0)submit("terrain.depth.inherit",0);
+  else if(unit==1)submit("terrain.depth.depth_pixels",std::min(1024.,settings.pixels*(settings.extrusion_mode==2?settings.extrusion_value:1.)));
+  else submit("terrain.depth.depth_steps",1);
+ }
+ if(settings.extrusion_mode==2&&settings.pixels==0)
+  ImGui::TextDisabled("Set a nonzero level depth for steps.");
+ if(settings.extrusion_mode==1)
+  terrain_depth_input("Depth (px)","terrain.depth.depth_pixels",settings.extrusion_value,1,16,"%.1f");
+ if(settings.extrusion_mode==2)
+  terrain_depth_input("Depth steps","terrain.depth.depth_steps",settings.extrusion_value,1,4,"%.0f");
+ editor_field_label("Layer step");
  ImGui::SetNextItemWidth(-1);
  if(ImGui::InputInt("##shape_depth_step",&settings.depth_step,1,4,ImGuiInputTextFlags_EnterReturnsTrue))
   submit("terrain.depth.step",settings.depth_step);

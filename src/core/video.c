@@ -40,6 +40,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include "video.h"
+#include "../vector_terrain/frame_metrics.h"
+#include "../labs/portable.h"
+#include "../vector_terrain/scene.h"
 #include "../presentation/video_presentation.h"
 #include "image.h"
 #include "shader.h"
@@ -426,7 +429,9 @@ void video_render(void (*render_overlay)())
     /* Shared editor renders at display resolution, above engine overlays. */
     bsl_shell_render();
     /* flip display */
+    double flip_begin = al_get_time();
     al_flip_display();
+    ps_perf_add(PS_FLIP, al_get_time()-flip_begin);
 
     /* update the FPS counter */
     fps_update();
@@ -1267,6 +1272,7 @@ void a5_handle_video_event(const ALLEGRO_EVENT* event, void* data)
             break;
 
         case ALLEGRO_EVENT_DISPLAY_HALT_DRAWING:
+            ps_vector_scene_discard_gpu();
             al_acknowledge_drawing_halt(event->display.source);
             destroy_backbuffer(); /* the backbuffer has the ALLEGRO_NO_PRESERVE_TEXTURE flag enabled */
             shader_discard_all();
@@ -1315,7 +1321,8 @@ bool create_backbuffer()
 
     /* create the images */
     int flags = IC_BACKBUFFER;
-    if(settings.quality < VIDEOQUALITY_MEDIUM)
+    const char* terrain_mode = ps_terrain_renderer();
+    if(settings.quality < VIDEOQUALITY_MEDIUM || (terrain_mode && !strcmp(terrain_mode,"direct")))
         flags |= IC_DEPTH;
 
     if(NULL == (backbuffer[0] = image_create_ex(screen_width, screen_height, flags))) {
